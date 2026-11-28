@@ -10,11 +10,13 @@ import {
   getSystemAiProvider,
   withAiCreditProtection,
   AllowanceResult,
-  ConsumeAiCreditOptions
+  ConsumeAiCreditOptions,
+  getCurrentYearMonth
 } from "./starterAllowance";
 import { adapterFor, ProviderReplyError, Turn, Usage } from "./providers";
 import { ACTION_DRAFT_SYSTEM_PROMPT, actionDraftUserPrompt, ModelContext } from "./prompt";
 import { DraftActionReply } from "./schema";
+import { recordAiUsageRow } from "./usageMetering";
 
 const MAX_IDEA_LENGTH = 4000;
 
@@ -66,9 +68,11 @@ export async function draftActionWithCreditProtection(params: {
       usage: Usage;
     }>;
   };
+  recordUsage?: boolean;
+  month?: string;
 }): Promise<{
   proposal: DraftActionReply;
-  usage: { inputTokens: number; outputTokens: number };
+  usage: Usage;
   allowance: AllowanceResult | null;
 }> {
   const { result, allowance } = await withAiCreditProtection(
@@ -93,12 +97,22 @@ export async function draftActionWithCreditProtection(params: {
     params.creditOptions ? { creditOptions: params.creditOptions } : undefined
   );
 
+  if (params.recordUsage !== false) {
+    await recordAiUsageRow(params.db, {
+      entryPoint: "action draft",
+      orgId: params.orgId,
+      month: params.month || getCurrentYearMonth(),
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: result.usage.cacheWriteTokens,
+      calls: 1
+    });
+  }
+
   return {
     proposal: result.reply,
-    usage: {
-      inputTokens: result.usage.inputTokens,
-      outputTokens: result.usage.outputTokens
-    },
+    usage: result.usage,
     allowance
   };
 }

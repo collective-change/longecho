@@ -12,11 +12,13 @@ import {
   getSystemAiProvider,
   withAiCreditProtection,
   AllowanceResult,
-  ConsumeAiCreditOptions
+  ConsumeAiCreditOptions,
+  getCurrentYearMonth
 } from "./starterAllowance";
 import { adapterFor, ProviderReplyError, Turn, Usage } from "./providers";
 import { SYSTEM_PROMPT, contextText, repairText, ModelContext } from "./prompt";
 import { DraftReply } from "./schema";
+import { recordAiUsageRow, AiEntryPoint } from "./usageMetering";
 
 const MAX_TEXT = 8000;
 const MAX_REQUESTS_PER_DRAFT = 6;
@@ -80,6 +82,9 @@ export async function draftModelWithCreditProtection(params: {
       kindHint: "draft" | "questions-or-draft";
     }) => Promise<{ reply: DraftReply; usage: Usage }>;
   };
+  entryPoint?: AiEntryPoint;
+  recordUsage?: boolean;
+  month?: string;
 }): Promise<{ reply: DraftReply; usage: Usage; requests: number; allowance: AllowanceResult | null }> {
   const { result, allowance } = await withAiCreditProtection(
     params.db,
@@ -115,6 +120,22 @@ export async function draftModelWithCreditProtection(params: {
     },
     params.creditOptions ? { creditOptions: params.creditOptions } : undefined
   );
+
+  if (params.recordUsage) {
+    const ep =
+      params.entryPoint ||
+      (result.reply.kind === "questions" ? "question round" : "model draft");
+    await recordAiUsageRow(params.db, {
+      entryPoint: ep,
+      orgId: params.orgId,
+      month: params.month || getCurrentYearMonth(),
+      inputTokens: result.usage.inputTokens,
+      outputTokens: result.usage.outputTokens,
+      cacheReadTokens: result.usage.cacheReadTokens,
+      cacheWriteTokens: result.usage.cacheWriteTokens,
+      calls: result.requests
+    });
+  }
 
   return { ...result, allowance };
 }
@@ -214,6 +235,25 @@ export const draftModel = onCall(
       turns,
       mustDraft,
       adapter
+    });
+
+    // Record usage row for metering: parser repair, question round, or model draft
+    const entryPoint: AiEntryPoint =
+      errors.length > 0
+        ? "parser repair"
+        : reply.kind === "questions"
+          ? "question round"
+          : "model draft";
+
+    await recordAiUsageRow(db, {
+      entryPoint,
+      orgId,
+      month: getCurrentYearMonth(),
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cacheReadTokens,
+      cacheWriteTokens: usage.cacheWriteTokens,
+      calls: requests
     });
 
     await sessionRef.set(
