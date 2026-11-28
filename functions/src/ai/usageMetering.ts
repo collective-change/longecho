@@ -66,7 +66,7 @@ export function computeUsageCostUsd(
   const readTok = Math.max(0, usage.cacheReadTokens || 0);
   const writeTok = Math.max(0, usage.cacheWriteTokens || 0);
 
-  let inCost = 0;
+  let inCost: number;
   if (inTok <= pricing.inputTierThreshold) {
     inCost = (inTok / 1_000_000) * pricing.inputPerMillionBase;
   } else {
