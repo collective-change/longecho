@@ -7,6 +7,7 @@ import {
 } from "./providers";
 import { systemAiProviderKey } from "./keyBox";
 import { FALLBACK_TIER_PRICES } from "../billing/lemonSqueezy";
+import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -29,6 +30,7 @@ export interface AllowanceResult {
   reason?: string;
   auditKey?: string;
   yearMonth?: string;
+  creditsCharged?: number;
 }
 
 export interface SystemProviderInfo {
@@ -61,13 +63,8 @@ export const DEFAULT_AI_MEASUREMENT_DATE = null;
 export const DEFAULT_AI_CEILING_FLOOR = 5000;
 export const DEFAULT_AI_CEILING_ABSOLUTE_CAP = 100000;
 
-export const AI_OPERATION_WEIGHTS: Record<string, number> = {
-  "question round": 0.5,
-  "action draft": 0.8,
-  "review": 1.2,
-  "parser repair": 1.5,
-  "model draft": 2.5
-};
+// Per-operation weights live in ONE table: AI_METER_TABLE in usageMetering.ts (todo356). They used to be
+// duplicated here and in usageMetering.ts; nothing read this copy. Import from there.
 
 export const DEFAULT_GLOBAL_MONTHLY_AI_CEILING = DEFAULT_AI_CEILING_FLOOR;
 
@@ -126,7 +123,15 @@ export function getGlobalMonthlyCeiling(): number {
 }
 
 export interface CeilingComputationResult {
+  // Total monthly capacity the margin rule allows, from one revenue basis.
+  capacityOps: number;
+  // Same number as capacityOps; kept for existing readers.
   ceilingOps: number;
+  // Free-tier headroom = max(floor, half of capacity). This is what the global (free) counter is held to.
+  freeHeadroomOps: number;
+  // Paid headroom = the remainder of capacity, or the operations sold, whichever is larger. Informational:
+  // the paid pool is bounded by each tier's own allowance, not by this number.
+  paidHeadroomOps: number;
   revenueBasis: number;
   marginPct: number;
   unitCostUsd: number;
@@ -144,6 +149,7 @@ export function computeMarginGuardCeiling(params: {
   unitCostUsd?: number;
   floor?: number;
   absoluteCap?: number;
+  paidSoldOps?: number;
 }): CeilingComputationResult {
   const marginPct = params.marginPct ?? getMarginPct();
   const unitCostUsd = params.unitCostUsd ?? getUnitCostUsd();
@@ -155,8 +161,15 @@ export function computeMarginGuardCeiling(params: {
   const rawOps = unitCostUsd > 0 ? allocatedBudgetUsd / unitCostUsd : 0;
   const ceilingOps = Math.min(absoluteCap, Math.max(floor, Math.round(rawOps)));
 
+  // One revenue basis feeds capacity, floor and both headrooms (A5).
+  const freeHeadroomOps = Math.max(floor, Math.round(ceilingOps / 2));
+  const paidHeadroomOps = Math.max(ceilingOps - freeHeadroomOps, Math.max(0, params.paidSoldOps || 0));
+
   return {
+    capacityOps: ceilingOps,
     ceilingOps,
+    freeHeadroomOps,
+    paidHeadroomOps,
     revenueBasis,
     marginPct,
     unitCostUsd,
@@ -232,10 +245,11 @@ export async function resolveGlobalMonthlyCeiling(
   const guard = computeMarginGuardCeiling({ revenueBasis });
 
   console.log(
-    `[AI Margin Guard] Evaluated dynamic ceiling: revenue_basis=$${guard.revenueBasis.toFixed(2)}, margin_pct=${(guard.marginPct * 100).toFixed(1)}%, unit_cost=$${guard.unitCostUsd}, resulting_ceiling=${guard.ceilingOps} ops (floor=${guard.floor}, cap=${guard.absoluteCap})`
+    `[AI Margin Guard] Evaluated dynamic ceiling: revenue_basis=$${guard.revenueBasis.toFixed(2)}, margin_pct=${(guard.marginPct * 100).toFixed(1)}%, unit_cost=$${guard.unitCostUsd}, capacity=${guard.capacityOps} ops, free_headroom=${guard.freeHeadroomOps}, paid_headroom=${guard.paidHeadroomOps} (floor=${guard.floor}, cap=${guard.absoluteCap})`
   );
 
-  return guard.ceilingOps;
+  // The global counter now counts free-tier use only, so it is held to the free headroom (A5).
+  return guard.freeHeadroomOps;
 }
 
 export function getCurrentYearMonth(d: Date = new Date(), timeZone = "Asia/Taipei"): string {
@@ -261,7 +275,27 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
     };
   }
 
-  // 2. Global hard monthly ceiling check (if provided in params)
+  // 2. Paid tier pool, checked BEFORE the global ceiling (A5). The ceiling guards the free tiers only.
+  const tier = (params.subscriptionTier || "community").toLowerCase();
+  if (tier !== "community" && TIER_AI_ALLOWANCES[tier]) {
+    const tierLimit = TIER_AI_ALLOWANCES[tier];
+    // The pool is monthly (A4): read this month's counter; fall back to the lifetime one only for callers that
+    // do not supply a monthly figure.
+    const used = params.orgMonthlyUsed ?? params.orgCreditsUsed ?? 0;
+    const allowed = used < tierLimit;
+    return {
+      allowed,
+      maxCredits: tierLimit,
+      creditsUsed: used,
+      creditsRemaining: Math.max(0, tierLimit - used),
+      source: "tier_pooled",
+      reason: allowed
+        ? undefined
+        : `Organizational AI quota (${tierLimit} operations/month) reached for the ${tier} tier. Please connect a custom API key in AI Settings or upgrade.`
+    };
+  }
+
+  // 3. Global hard monthly ceiling (free tiers only; paid organizations returned above)
   if (
     params.globalMonthlyUsed !== undefined &&
     params.globalMonthlyCeiling !== undefined &&
@@ -275,24 +309,6 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
       source: "tier_pooled",
       reason:
         "System AI monthly capacity ceiling reached for this month. To continue immediately, please connect your organization's own Anthropic or OpenAI API key in AI Settings."
-    };
-  }
-
-  // 3. If organization has a paid subscription tier, check pooled tier allowance
-  const tier = (params.subscriptionTier || "community").toLowerCase();
-  if (tier !== "community" && TIER_AI_ALLOWANCES[tier]) {
-    const tierLimit = TIER_AI_ALLOWANCES[tier];
-    const used = params.orgCreditsUsed || 0;
-    const allowed = used < tierLimit;
-    return {
-      allowed,
-      maxCredits: tierLimit,
-      creditsUsed: used,
-      creditsRemaining: Math.max(0, tierLimit - used),
-      source: "tier_pooled",
-      reason: allowed
-        ? undefined
-        : `Organizational AI quota (${tierLimit} operations/month) reached for the ${tier} tier. Please connect a custom API key in AI Settings or upgrade.`
     };
   }
 
@@ -414,6 +430,8 @@ export interface SystemAuditLogData {
   uid: string;
   type?: "global" | "org" | "user" | "system";
   creditsUsed?: number;
+  creditsCharged?: number;
+  pool?: "paid" | "free";
   ceiling?: number;
   reason?: string;
   refunded?: boolean;
@@ -498,10 +516,20 @@ export interface ConsumeAiCreditOptions {
   orgMonthlyCeiling?: number;
   auditKey?: string;
   revenueBasis?: number;
+  // Credits to reserve up front. Defaults to 1. withAiCreditProtection settles it to the measured weight
+  // once the provider has replied.
+  weight?: number;
+}
+
+function isPaidTier(tier: string): boolean {
+  const t = tier.toLowerCase();
+  return t !== "community" && Boolean(TIER_AI_ALLOWANCES[t]);
 }
 
 /**
- * Verifies and atomically consumes 1 AI credit in Firestore for user, org, and global ceiling.
+ * Verifies and atomically consumes AI credit in Firestore for user, org, and the global counters.
+ * The paid pool is month-keyed and checked before the global ceiling; the global ceiling and the paid
+ * counter are separate documents fields (systemUsage.creditsUsed = free tiers, paidCreditsUsed = paid).
  * Audit logging is handled outside the transaction boundary to ensure audit records survive transaction rollback.
  */
 export async function verifyAndConsumeAiCredit(
@@ -512,6 +540,7 @@ export async function verifyAndConsumeAiCredit(
   options: ConsumeAiCreditOptions = {}
 ): Promise<AllowanceResult> {
   const yearMonth = options.yearMonth || getCurrentYearMonth();
+  const weight = options.weight !== undefined && options.weight >= 0 ? options.weight : 1;
   const globalCeiling = options.globalMonthlyCeiling ?? (await resolveGlobalMonthlyCeiling(db, { revenueBasis: options.revenueBasis }));
   const orgStarterCeiling = options.orgMonthlyCeiling ?? getOrgStarterMonthlyCeiling();
 
@@ -530,7 +559,7 @@ export async function verifyAndConsumeAiCredit(
   const globalUsageRef = db.doc(`systemUsage/${yearMonth}`);
 
   try {
-    const evaluation = await db.runTransaction(async (tx) => {
+    const { evaluation, pool } = await db.runTransaction(async (tx) => {
       const [userDoc, orgDoc, globalDoc] = await Promise.all([
         tx.get(userRef),
         tx.get(orgRef),
@@ -542,33 +571,36 @@ export async function verifyAndConsumeAiCredit(
       const subscriptionTier = (orgDoc.get("subscriptionTier") as string) || "community";
       const isEmailVerified = Boolean(auth.token?.email_verified);
 
-      // Monthly usage counters
+      // Monthly usage counters. creditsUsed is the FREE counter the ceiling guards; paid use is counted apart.
       const globalMonthlyUsed = (globalDoc.get("creditsUsed") as number) || 0;
       const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number>) || {};
       const orgMonthlyUsed = monthlyUsageMap[yearMonth] || 0;
 
-      // 1. Check Global Spend Ceiling (Margin guard dynamic spend cap)
-      if (globalMonthlyUsed >= globalCeiling) {
-        console.warn(`[AI Spend Ceiling] Global ceiling reached: ${globalMonthlyUsed}/${globalCeiling} in ${yearMonth}`);
-        throw new HttpsError(
-          "resource-exhausted",
-          `System AI monthly capacity ceiling reached for this month. To continue drafting models immediately, please connect your organization's own Anthropic or OpenAI API key in AI Settings.`,
-          { reason: "global-ceiling-reached", degraded: true, yearMonth, globalMonthlyUsed, globalCeiling }
-        );
+      const paid = isPaidTier(subscriptionTier);
+
+      // 1. Paid pool first: a paying organization is never refused by the free tier's ceiling (A5).
+      // 2. Global ceiling and the per-organization starter ceiling guard the free tiers only.
+      if (!paid) {
+        if (globalMonthlyUsed >= globalCeiling) {
+          console.warn(`[AI Spend Ceiling] Global ceiling reached: ${globalMonthlyUsed}/${globalCeiling} in ${yearMonth}`);
+          throw new HttpsError(
+            "resource-exhausted",
+            `System AI monthly capacity ceiling reached for this month. To continue drafting models immediately, please connect your organization's own Anthropic or OpenAI API key in AI Settings.`,
+            { reason: "global-ceiling-reached", degraded: true, yearMonth, globalMonthlyUsed, globalCeiling }
+          );
+        }
+
+        if (orgMonthlyUsed >= orgStarterCeiling) {
+          console.warn(`[AI Spend Ceiling] Org ceiling reached for ${orgId}: ${orgMonthlyUsed}/${orgStarterCeiling} in ${yearMonth}`);
+          throw new HttpsError(
+            "resource-exhausted",
+            `Organization monthly starter AI quota reached (${orgStarterCeiling} operations for ${yearMonth}). Please connect your own API key in AI Settings or upgrade.`,
+            { reason: "org-ceiling-reached", degraded: true, yearMonth, orgMonthlyUsed, orgStarterCeiling }
+          );
+        }
       }
 
-      // 2. Check Per-Organization Monthly Ceiling for free tier
-      const isCommunity = subscriptionTier.toLowerCase() === "community";
-      if (isCommunity && orgMonthlyUsed >= orgStarterCeiling) {
-        console.warn(`[AI Spend Ceiling] Org ceiling reached for ${orgId}: ${orgMonthlyUsed}/${orgStarterCeiling} in ${yearMonth}`);
-        throw new HttpsError(
-          "resource-exhausted",
-          `Organization monthly starter AI quota reached (${orgStarterCeiling} operations for ${yearMonth}). Please connect your own API key in AI Settings or upgrade.`,
-          { reason: "org-ceiling-reached", degraded: true, yearMonth, orgMonthlyUsed, orgStarterCeiling }
-        );
-      }
-
-      // 3. User & Paid Tier Allowance Check
+      // 3. User & paid tier allowance check
       const evalResult = evaluateAiAllowance({
         userCreditsUsed,
         orgCreditsUsed,
@@ -589,11 +621,11 @@ export async function verifyAndConsumeAiCredit(
         });
       }
 
-      // 4. Atomically increment all counters
+      // 4. Atomically increment all counters by the weight
       tx.set(
         userRef,
         {
-          aiCreditsUsed: FieldValue.increment(1),
+          aiCreditsUsed: FieldValue.increment(weight),
           lastAiUsedAt: FieldValue.serverTimestamp()
         },
         { merge: true }
@@ -602,8 +634,8 @@ export async function verifyAndConsumeAiCredit(
       tx.set(
         orgRef,
         {
-          aiCreditsUsed: FieldValue.increment(1),
-          [`monthlyAiUsage.${yearMonth}`]: FieldValue.increment(1),
+          aiCreditsUsed: FieldValue.increment(weight),
+          [`monthlyAiUsage.${yearMonth}`]: FieldValue.increment(weight),
           lastAiUsedAt: FieldValue.serverTimestamp()
         },
         { merge: true }
@@ -613,25 +645,28 @@ export async function verifyAndConsumeAiCredit(
         globalUsageRef,
         {
           yearMonth,
-          creditsUsed: FieldValue.increment(1),
+          [paid ? "paidCreditsUsed" : "creditsUsed"]: FieldValue.increment(weight),
           lastUsedAt: FieldValue.serverTimestamp()
         },
         { merge: true }
       );
 
-      return evalResult;
+      return { evaluation: evalResult, pool: (paid ? "paid" : "free") as "paid" | "free" };
     });
 
     // 2. Transaction succeeded: backfill outcome = 'success'
     await backfillAuditRecord(auditRef, {
       outcome: "success",
-      creditsUsed: evaluation.creditsUsed
+      creditsUsed: evaluation.creditsUsed,
+      creditsCharged: weight,
+      pool
     });
 
     return {
       ...evaluation,
       auditKey,
-      yearMonth
+      yearMonth,
+      creditsCharged: weight
     };
   } catch (error) {
     // 3. Transaction failed or threw: backfill outcome = 'failure'
@@ -661,14 +696,46 @@ export interface RefundAiCreditResult {
   reason?: string;
 }
 
+// Applies a signed credit delta to the user, org, monthly and pool counters. Negative deltas never push a
+// counter below zero.
+function applyCreditDelta(
+  tx: { set: (ref: never, data: Record<string, unknown>, opts: { merge: boolean }) => unknown },
+  refs: { userRef: unknown; orgRef: unknown; globalUsageRef: unknown },
+  current: { user: number; org: number; monthly: number; pool: number },
+  delta: number,
+  yearMonth: string,
+  pool: "paid" | "free"
+): void {
+  const clamp = (have: number) => (delta < 0 ? -Math.min(have, -delta) : delta);
+  const set = (ref: unknown, data: Record<string, unknown>) => tx.set(ref as never, data, { merge: true });
+  const du = clamp(current.user);
+  const dorg = clamp(current.org);
+  const dm = clamp(current.monthly);
+  const dp = clamp(current.pool);
+  if (du) set(refs.userRef, { aiCreditsUsed: FieldValue.increment(du) });
+  if (dorg || dm) {
+    const orgUpdate: Record<string, unknown> = {};
+    if (dorg) orgUpdate.aiCreditsUsed = FieldValue.increment(dorg);
+    if (dm) orgUpdate[`monthlyAiUsage.${yearMonth}`] = FieldValue.increment(dm);
+    set(refs.orgRef, orgUpdate);
+  }
+  if (dp) {
+    set(refs.globalUsageRef, {
+      yearMonth,
+      [pool === "paid" ? "paidCreditsUsed" : "creditsUsed"]: FieldValue.increment(dp)
+    });
+  }
+}
+
 /**
- * Atomically refunds 1 previously reserved AI credit on provider failure.
+ * Atomically refunds the credit previously reserved/charged on provider failure.
  *
  * Uses `systemAuditLogs/{auditKey}` inside the Firestore transaction as an
  * idempotency lock: only an audit record with `outcome === "success"` and
  * `refunded !== true` can transition to `outcome: "refunded"`, preventing
  * double-refunds even under concurrent retries, and counter decrements are
- * guarded above zero to prevent underflow.
+ * guarded above zero to prevent underflow. The refund returns exactly the weight
+ * that was charged (audit `creditsCharged`, 1 for records written before weights).
  */
 export async function refundAiCredit(
   db: Firestore,
@@ -712,6 +779,9 @@ export async function refundAiCredit(
       allowance.yearMonth ||
       getCurrentYearMonth();
     const globalUsageRef = db.doc(`systemUsage/${resolvedYearMonth}`);
+    const pool: "paid" | "free" = auditDoc.get("pool") === "paid" ? "paid" : "free";
+    const charged = auditDoc.get("creditsCharged");
+    const amount = typeof charged === "number" && charged >= 0 ? charged : 1;
 
     const [userDoc, orgDoc, globalDoc] = await Promise.all([
       tx.get(userRef),
@@ -719,42 +789,21 @@ export async function refundAiCredit(
       tx.get(globalUsageRef)
     ]);
 
-    const userCreditsUsed = (userDoc.get("aiCreditsUsed") as number) || 0;
-    const orgCreditsUsed = (orgDoc.get("aiCreditsUsed") as number) || 0;
-    const globalMonthlyUsed = (globalDoc.get("creditsUsed") as number) || 0;
     const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
     const orgMonthlyDirect = orgDoc.get(`monthlyAiUsage.${resolvedYearMonth}`) as number | undefined;
-    const orgMonthlyUsed = monthlyUsageMap[resolvedYearMonth] ?? orgMonthlyDirect ?? 0;
-
-    if (userCreditsUsed > 0) {
-      tx.set(
-        userRef,
-        { aiCreditsUsed: FieldValue.increment(-1) },
-        { merge: true }
-      );
-    }
-
-    if (orgCreditsUsed > 0 || orgMonthlyUsed > 0) {
-      const orgUpdate: Record<string, unknown> = {};
-      if (orgCreditsUsed > 0) {
-        orgUpdate.aiCreditsUsed = FieldValue.increment(-1);
-      }
-      if (orgMonthlyUsed > 0) {
-        orgUpdate[`monthlyAiUsage.${resolvedYearMonth}`] = FieldValue.increment(-1);
-      }
-      tx.set(orgRef, orgUpdate, { merge: true });
-    }
-
-    if (globalMonthlyUsed > 0) {
-      tx.set(
-        globalUsageRef,
-        {
-          yearMonth: resolvedYearMonth,
-          creditsUsed: FieldValue.increment(-1)
-        },
-        { merge: true }
-      );
-    }
+    applyCreditDelta(
+      tx as never,
+      { userRef, orgRef, globalUsageRef },
+      {
+        user: (userDoc.get("aiCreditsUsed") as number) || 0,
+        org: (orgDoc.get("aiCreditsUsed") as number) || 0,
+        monthly: monthlyUsageMap[resolvedYearMonth] ?? orgMonthlyDirect ?? 0,
+        pool: (globalDoc.get(pool === "paid" ? "paidCreditsUsed" : "creditsUsed") as number) || 0
+      },
+      -amount,
+      resolvedYearMonth,
+      pool
+    );
 
     tx.set(
       auditRef,
@@ -772,6 +821,67 @@ export async function refundAiCredit(
   });
 }
 
+/**
+ * Settles a reserved charge to the weight the request actually measured. Moves every counter by the
+ * difference (up or down) and records the final weight in the audit record. A zero weight leaves the
+ * balance exactly where it was before the request. Idempotent per audit record: it always moves from the
+ * recorded `creditsCharged` to the new value, so repeating the same settlement changes nothing.
+ */
+export async function settleAiCredit(
+  db: Firestore,
+  uid: string,
+  orgId: string,
+  allowance: Pick<AllowanceResult, "auditKey" | "yearMonth"> | null | undefined,
+  finalWeight: number
+): Promise<{ settled: boolean; delta: number }> {
+  const auditKey = allowance?.auditKey;
+  if (!auditKey) return { settled: false, delta: 0 };
+  const weight = Math.max(0, finalWeight);
+
+  const auditRef = db.doc(`systemAuditLogs/${auditKey}`);
+  const userRef = db.doc(`users/${uid}`);
+  const orgRef = db.doc(`orgs/${orgId}`);
+
+  return db.runTransaction(async (tx) => {
+    const auditDoc = await tx.get(auditRef);
+    if (auditDoc.get("outcome") !== "success") return { settled: false, delta: 0 };
+    const yearMonth =
+      (auditDoc.get("yearMonth") as string | undefined) || allowance.yearMonth || getCurrentYearMonth();
+    const pool: "paid" | "free" = auditDoc.get("pool") === "paid" ? "paid" : "free";
+    const charged = auditDoc.get("creditsCharged");
+    const reserved = typeof charged === "number" ? charged : 1;
+    const delta = Math.round((weight - reserved) * 1e6) / 1e6;
+    if (delta === 0) return { settled: true, delta: 0 };
+
+    const globalUsageRef = db.doc(`systemUsage/${yearMonth}`);
+    const [userDoc, orgDoc, globalDoc] = await Promise.all([
+      tx.get(userRef),
+      tx.get(orgRef),
+      tx.get(globalUsageRef)
+    ]);
+    const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
+    applyCreditDelta(
+      tx as never,
+      { userRef, orgRef, globalUsageRef },
+      {
+        user: (userDoc.get("aiCreditsUsed") as number) || 0,
+        org: (orgDoc.get("aiCreditsUsed") as number) || 0,
+        monthly: monthlyUsageMap[yearMonth] ?? 0,
+        pool: (globalDoc.get(pool === "paid" ? "paidCreditsUsed" : "creditsUsed") as number) || 0
+      },
+      delta,
+      yearMonth,
+      pool
+    );
+    tx.set(
+      auditRef,
+      { creditsCharged: weight, settledAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() },
+      { merge: true }
+    );
+    return { settled: true, delta };
+  });
+}
+
 export interface CreditProtectionResult<T> {
   result: T;
   allowance: AllowanceResult | null;
@@ -784,6 +894,9 @@ export interface CreditProtectionResult<T> {
  * prevents concurrent requests near the ration boundary (e.g. 9/10 starter credits) from
  * double-spending past the limit, while the transactional `refundAiCredit` rollback on
  * any thrown error ensures failed calls never cost a credit.
+ *
+ * The reservation is `reserveEntryPoint`'s weight from AI_METER_TABLE (or options.reserveWeight). When
+ * `settle` is given, it returns the weight the finished request measured, and the charge is moved to it.
  */
 export async function withAiCreditProtection<T>(
   db: Firestore,
@@ -795,14 +908,35 @@ export async function withAiCreditProtection<T>(
   options: {
     creditOptions?: ConsumeAiCreditOptions;
     onRefundError?: (error: unknown) => void;
+    reserveEntryPoint?: AiEntryPoint;
+    reserveWeight?: number;
+    settle?: (result: T) => number;
   } = {}
 ): Promise<CreditProtectionResult<T>> {
+  const reserve =
+    options.reserveWeight ??
+    (options.reserveEntryPoint ? AI_METER_TABLE.reserveWeights[options.reserveEntryPoint] : undefined) ??
+    options.creditOptions?.weight;
   const allowance = useSystemFallback
-    ? await verifyAndConsumeAiCredit(db, uid, orgId, auth, options.creditOptions)
+    ? await verifyAndConsumeAiCredit(db, uid, orgId, auth, {
+        ...options.creditOptions,
+        ...(reserve !== undefined ? { weight: reserve } : {})
+      })
     : null;
 
   try {
     const result = await work(allowance);
+    if (allowance && options.settle) {
+      try {
+        const finalWeight = options.settle(result);
+        const settled = await settleAiCredit(db, uid, orgId, allowance, finalWeight);
+        if (settled.settled) allowance.creditsCharged = Math.max(0, finalWeight);
+      } catch (settleError) {
+        // The reservation stands (it is never lower than a failed settlement's intent by more than one op).
+        console.error("[AI Credit Settle] Failed to settle credit to measured weight:", settleError);
+        options.onRefundError?.(settleError);
+      }
+    }
     return { result, allowance };
   } catch (error) {
     if (allowance) {
@@ -817,7 +951,6 @@ export async function withAiCreditProtection<T>(
     throw error;
   }
 }
-
 /**
  * Callable endpoint to inspect the current AI allowance status for a user/org.
  */

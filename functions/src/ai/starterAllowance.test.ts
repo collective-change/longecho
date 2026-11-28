@@ -20,9 +20,16 @@ import {
   DEFAULT_AI_MARGIN_PCT,
   DEFAULT_AI_UNIT_COST_USD,
   UNIT_COST_USD,
-  DEFAULT_AI_MEASUREMENT_DATE,
-  AI_OPERATION_WEIGHTS
+  DEFAULT_AI_MEASUREMENT_DATE
 } from "./starterAllowance";
+import {
+  AI_METER_TABLE,
+  EXAMPLE_AI_OPERATION_WEIGHTS,
+  AiEntryPoint,
+  computeChargeWeight,
+  computeUsageCostUsd
+} from "./usageMetering";
+import { chargedJudge, Judge } from "../review/assurance";
 import {
   DEFAULT_SYSTEM_ANTHROPIC_MODEL,
   DEFAULT_SYSTEM_OPENAI_MODEL,
@@ -756,8 +763,8 @@ test("MIPA-27: computeMarginGuardCeiling clamps to floor, scales with margin, an
   assert.equal(DEFAULT_AI_UNIT_COST_USD, 0.005);
   assert.equal(UNIT_COST_USD, 0.005);
   assert.equal(DEFAULT_AI_MEASUREMENT_DATE, null);
-  assert.equal(AI_OPERATION_WEIGHTS["model draft"], 2.5);
-  assert.equal(AI_OPERATION_WEIGHTS["question round"], 0.5);
+  assert.equal(AI_METER_TABLE.reserveWeights["model draft"], 2.5);
+  assert.equal(AI_METER_TABLE.reserveWeights["question round"], 0.5);
 
   // Case 1: Pre-revenue ($0 MRR) -> floor of 5,000 ops
   const zeroRev = computeMarginGuardCeiling({ revenueBasis: 0 });
@@ -848,7 +855,7 @@ test("MIPA-27 Fixture Cases: revenue 0 (floor), normal revenue (10%), and revenu
     emptyDb as unknown as import("firebase-admin/firestore").Firestore,
     { revenueBasis: 1000 }
   );
-  assert.equal(normalCeiling, 20000, "MRR of $1000 with 10% margin at $0.005 must evaluate to 20,000 ops");
+  assert.equal(normalCeiling, 10000, "MRR of $1000 -> capacity 20,000 ops; the free counter is held to half of it (A5)");
 
   // Fixture Case 3: Revenue read failure (Fails closed to floor)
   const failingDb = createTransactionalMockDb({ throwOnOrgsQuery: true });
@@ -1072,7 +1079,7 @@ test("MIPA-47 (draftModel): too-long, refusal, and exhausted invalid-reply refun
   assert.equal(retryAttempts, 2);
   assert.equal(succeeded.requests, 2);
   assert.equal(succeeded.reply.kind, "questions");
-  assert.equal(mockUserStore.aiCreditsUsed, 3, "successful retry must consume 1 credit");
+  assert.ok(Math.abs((mockUserStore.aiCreditsUsed as number) - 2.1) < 1e-9, "successful retry is charged once, at the measured weight of the accepted reply only");
   assert.equal(auditLogs[3].outcome, "success");
 });
 
@@ -1311,5 +1318,254 @@ test("MIPA-47 safety: atomic reserve prevents double-spend at ration boundary an
   assert.equal(rejected.length, 1, "second concurrent request is rejected by quota");
   assert.equal(winnersInvoked, 1, "blocked request must never invoke the AI provider");
   assert.equal(fulfilled[0].value.allowance?.creditsRemaining, 1);
-  assert.equal(mockUserStore.aiCreditsUsed, STARTER_VERIFIED_ALLOWANCE);
+  near(mockUserStore.aiCreditsUsed, STARTER_VERIFIED_ALLOWANCE - 1 + 0.1, "winner settled to its measured weight (0.1 minimum for a tiny request)");
+});
+
+// ---------------------------------------------------------------------------
+// todo356: the AI meter. Cost-proportional charges, a monthly paid pool, paid pool before the ceiling.
+
+const USER_OK = { token: { email_verified: true } };
+const near = (actual: unknown, expected: number, msg?: string) =>
+  assert.ok(Math.abs((actual as number) - expected) < 1e-9, `${msg ?? "value"}: expected ${expected}, got ${String(actual)}`);
+
+// Token sizes below are ILLUSTRATIVE test inputs (a 1,000-factor graph is large, a compact action is small).
+// They are not measurements; the weights asserted are what the rate table turns them into.
+const TOKENS: Record<"question round" | "model draft" | "action draft" | "review", { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number }> = {
+  "question round": { inputTokens: 20000, outputTokens: 1500, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  "model draft": { inputTokens: 60000, outputTokens: 5000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  "action draft": { inputTokens: 8000, outputTokens: 800, cacheReadTokens: 0, cacheWriteTokens: 0 },
+  "review": { inputTokens: 40000, outputTokens: 3000, cacheReadTokens: 0, cacheWriteTokens: 0 }
+};
+
+function freshDb(org: Record<string, unknown>, global: Record<string, unknown> = {}, user: Record<string, unknown> = {}) {
+  const userStore: Record<string, unknown> = { aiCreditsUsed: 0, ...user };
+  const orgStore: Record<string, unknown> = { aiCreditsUsed: 0, ...org };
+  const globalStore: Record<string, unknown> = { ...global };
+  const auditLogs: Record<string, unknown>[] = [];
+  const db = createTransactionalMockDb({ userStore, orgStore, globalStore, auditLogs });
+  return { db, userStore, orgStore, globalStore, auditLogs };
+}
+const monthly = (orgStore: Record<string, unknown>, ym: string) =>
+  ((orgStore.monthlyAiUsage as Record<string, number> | undefined) || {})[ym] || 0;
+
+test("todo356: question round, model draft, action draft and review each debit the weight their tokens measure, from one table", async () => {
+  const unit = DEFAULT_AI_UNIT_COST_USD;
+  const expected = (ep: keyof typeof TOKENS) => Math.round((computeUsageCostUsd(TOKENS[ep]) / unit) * 100) / 100;
+
+  // The one table: the example weights are the table's reserve column, not a second copy.
+  assert.equal(EXAMPLE_AI_OPERATION_WEIGHTS, AI_METER_TABLE.reserveWeights);
+
+  const cases: Array<[keyof typeof TOKENS, number]> = [
+    ["question round", 0.55],
+    ["model draft", 1.7],
+    ["action draft", 0.24],
+    ["review", 1.1]
+  ];
+  for (const [ep, want] of cases) {
+    near(computeChargeWeight(ep, TOKENS[ep], 1), want, `${ep} weight`);
+    near(computeChargeWeight(ep, TOKENS[ep], 1), expected(ep), `${ep} weight equals cost / unit cost`);
+  }
+  // A heavier request weighs more; a trivial one still costs the per-call minimum; calls count.
+  assert.ok(computeChargeWeight("model draft", TOKENS["model draft"]) > computeChargeWeight("action draft", TOKENS["action draft"]));
+  near(computeChargeWeight("action draft", { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }), 0.1, "minimum");
+  near(computeChargeWeight("action draft", { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }, 3), 0.3, "calls");
+
+  // Real flows against the credit wrapper debit exactly that weight on the balance.
+  const q = freshDb({ subscriptionTier: "community" });
+  await draftModelWithCreditProtection({
+    db: q.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 },
+    turns: [{ role: "user", text: "x" }], mustDraft: false,
+    adapter: { draft: async () => ({ reply: SAMPLE_DRAFT_REPLY, usage: TOKENS["question round"] }) }
+  });
+  near(q.userStore.aiCreditsUsed, 0.55, "question round debit");
+  near(monthly(q.orgStore, "2026-11"), 0.55, "question round monthly");
+  near(q.globalStore.creditsUsed, 0.55, "question round free counter");
+
+  const d = freshDb({ subscriptionTier: "community" });
+  const draftReply: DraftReply = { ...SAMPLE_DRAFT_REPLY, kind: "draft" };
+  await draftModelWithCreditProtection({
+    db: d.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 },
+    turns: [{ role: "user", text: "x" }], mustDraft: true,
+    adapter: { draft: async () => ({ reply: draftReply, usage: TOKENS["model draft"] }) }
+  });
+  near(d.userStore.aiCreditsUsed, 1.7, "model draft debit");
+
+  const a = freshDb({ subscriptionTier: "community" });
+  await draftActionWithCreditProtection({
+    db: a.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 },
+    userPrompt: "idea",
+    adapter: { draftAction: async () => ({ reply: SAMPLE_ACTION_REPLY, usage: TOKENS["action draft"] }) }
+  });
+  near(a.userStore.aiCreditsUsed, 0.24, "action draft debit");
+});
+
+test("todo356: a paid organization's allowance returns at the start of a calendar month", async () => {
+  const tierLimit = TIER_AI_ALLOWANCES.starter;
+  // Lifetime counter is large and cumulative; only the month key may govern the pool.
+  const s = freshDb({ subscriptionTier: "starter", aiCreditsUsed: 4000, monthlyAiUsage: { "2026-10": 100 } });
+  const opts = { globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 };
+
+  // Drain November.
+  await verifyAndConsumeAiCredit(s.db, "u", "o", USER_OK, { ...opts, yearMonth: "2026-11", weight: tierLimit });
+  near(monthly(s.orgStore, "2026-11"), tierLimit, "November drained");
+  await assert.rejects(
+    () => verifyAndConsumeAiCredit(s.db, "u", "o", USER_OK, { ...opts, yearMonth: "2026-11", weight: 1 }),
+    /quota/i
+  );
+
+  // Advance the month key: the pool is whole again.
+  const december = await verifyAndConsumeAiCredit(s.db, "u", "o", USER_OK, { ...opts, yearMonth: "2026-12", weight: 1 });
+  assert.equal(december.allowed, true);
+  assert.equal(december.creditsUsed, 0, "December pool read back untouched");
+  assert.equal(december.creditsRemaining, tierLimit);
+  near(monthly(s.orgStore, "2026-12"), 1, "December counts from zero");
+  near(monthly(s.orgStore, "2026-11"), tierLimit, "November's figure is kept");
+
+  // Pure evaluation: monthly figure governs, lifetime figure does not.
+  assert.equal(evaluateAiAllowance({ userCreditsUsed: 0, orgCreditsUsed: 9999, orgMonthlyUsed: 0, isEmailVerified: true, subscriptionTier: "growth", hasByoKey: false }).allowed, true);
+});
+
+test("todo356: a paying organization is served while the global ceiling is exhausted", async () => {
+  const ceilingZero = { yearMonth: "2026-11", globalMonthlyCeiling: 0, orgMonthlyCeiling: 50 };
+
+  // Pure: paid pool is checked before the ceiling; the free tier is still refused by it.
+  const paidPure = evaluateAiAllowance({ userCreditsUsed: 0, orgCreditsUsed: 0, isEmailVerified: true, subscriptionTier: "growth", hasByoKey: false, globalMonthlyUsed: 9, globalMonthlyCeiling: 0 });
+  assert.equal(paidPure.allowed, true);
+  assert.equal(paidPure.source, "tier_pooled");
+  const freePure = evaluateAiAllowance({ userCreditsUsed: 0, orgCreditsUsed: 0, isEmailVerified: true, subscriptionTier: "community", hasByoKey: false, globalMonthlyUsed: 9, globalMonthlyCeiling: 0 });
+  assert.equal(freePure.allowed, false);
+
+  // End to end: draft on a paid tier with the ceiling at zero.
+  const paid = freshDb({ subscriptionTier: "growth" }, { creditsUsed: 123 });
+  const draftReply: DraftReply = { ...SAMPLE_DRAFT_REPLY, kind: "draft" };
+  const served = await draftModelWithCreditProtection({
+    db: paid.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true, creditOptions: ceilingZero,
+    turns: [{ role: "user", text: "x" }], mustDraft: true,
+    adapter: { draft: async () => ({ reply: draftReply, usage: TOKENS["model draft"] }) }
+  });
+  assert.equal(served.reply.kind, "draft");
+  // Two separate counters: the free one is untouched, the paid one moved.
+  assert.equal(paid.globalStore.creditsUsed, 123, "free counter untouched by paid use");
+  near(paid.globalStore.paidCreditsUsed, 1.7, "paid counter");
+
+  // The same call from a free organization is refused by the same ceiling.
+  const free = freshDb({ subscriptionTier: "community" });
+  await assert.rejects(
+    () => draftModelWithCreditProtection({
+      db: free.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true, creditOptions: ceilingZero,
+      turns: [{ role: "user", text: "x" }], mustDraft: true,
+      adapter: { draft: async () => ({ reply: draftReply, usage: TOKENS["model draft"] }) }
+    }),
+    /capacity ceiling/
+  );
+
+  // A refund of a paid charge returns the paid counter, not the free one.
+  const refund = freshDb({ subscriptionTier: "growth" }, { creditsUsed: 5 });
+  await assert.rejects(
+    () => withAiCreditProtection(refund.db, "u", "o", USER_OK, true, async () => { throw new Error("boom"); }, { creditOptions: ceilingZero, reserveEntryPoint: "model draft" }),
+    /boom/
+  );
+  assert.equal(refund.globalStore.creditsUsed, 5);
+  near(refund.globalStore.paidCreditsUsed ?? 0, 0, "paid counter returned");
+  near(refund.userStore.aiCreditsUsed, 0, "user returned the 2.5 reserve");
+});
+
+test("todo356: a repair forced by our own parser leaves the balance unchanged", async () => {
+  const s = freshDb({ subscriptionTier: "growth", aiCreditsUsed: 7, monthlyAiUsage: { "2026-11": 7 } }, { paidCreditsUsed: 7 }, { aiCreditsUsed: 3 });
+  const draftReply: DraftReply = { ...SAMPLE_DRAFT_REPLY, kind: "draft" };
+  let calls = 0;
+  const result = await draftModelWithCreditProtection({
+    db: s.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 },
+    turns: [{ role: "user", text: "repair these errors" }], mustDraft: true, repair: true,
+    adapter: { draft: async () => { calls++; return { reply: draftReply, usage: TOKENS["model draft"] }; } }
+  });
+  assert.equal(calls, 1);
+  assert.equal(result.reply.kind, "draft", "the repair still runs and returns");
+  assert.equal(s.userStore.aiCreditsUsed, 3);
+  assert.equal(s.orgStore.aiCreditsUsed, 7);
+  assert.equal(monthly(s.orgStore, "2026-11"), 7);
+  assert.equal(s.globalStore.paidCreditsUsed, 7);
+  assert.equal(computeChargeWeight("parser repair", TOKENS["model draft"], 2), 0);
+
+  // The retry our parser forces inside one draft is not charged either: only the accepted reply is.
+  const r = freshDb({ subscriptionTier: "community" });
+  let attempts = 0;
+  await draftModelWithCreditProtection({
+    db: r.db, uid: "u", orgId: "o", auth: USER_OK, useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 },
+    turns: [{ role: "user", text: "x" }], mustDraft: true,
+    adapter: {
+      draft: async () => {
+        attempts++;
+        if (attempts === 1) throw new ProviderReplyError("bad schema", "invalid-reply");
+        return { reply: draftReply, usage: TOKENS["model draft"] };
+      }
+    }
+  });
+  assert.equal(attempts, 2);
+  near(r.userStore.aiCreditsUsed, 1.7, "one accepted reply, not two calls");
+});
+
+test("todo356: the review debits the balance and appears in monthlyAiUsage", async () => {
+  const s = freshDb({ subscriptionTier: "growth" });
+  let providerCalls = 0;
+  const judge: Judge = async () => {
+    providerCalls++;
+    return { scores: {}, findings: [], usage: TOKENS["review"] };
+  };
+  const credit = {
+    uid: "u",
+    auth: USER_OK,
+    useSystemFallback: true,
+    creditOptions: { yearMonth: "2026-11", globalMonthlyCeiling: 5000, orgMonthlyCeiling: 50 }
+  };
+  await chargedJudge(judge, s.db, "o", credit)({} as never, {} as never);
+  assert.equal(providerCalls, 1);
+  near(s.userStore.aiCreditsUsed, 1.1, "review debit");
+  near(s.orgStore.aiCreditsUsed, 1.1, "review on the org balance");
+  near(monthly(s.orgStore, "2026-11"), 1.1, "review in monthlyAiUsage");
+  assert.equal(s.auditLogs.length, 1);
+  near(s.auditLogs[0].creditsCharged, 1.1, "audit carries the charge");
+
+  // A review on the organization's own key is not charged; a failed review is refunded.
+  const own = freshDb({ subscriptionTier: "growth" });
+  await chargedJudge(judge, own.db, "o", { ...credit, useSystemFallback: false })({} as never, {} as never);
+  assert.equal(own.userStore.aiCreditsUsed, 0);
+  const failing = freshDb({ subscriptionTier: "growth" });
+  await assert.rejects(
+    () => chargedJudge(async () => { throw new Error("judge down"); }, failing.db, "o", credit)({} as never, {} as never),
+    /judge down/
+  );
+  assert.equal(failing.userStore.aiCreditsUsed, 0);
+  assert.equal(monthly(failing.orgStore, "2026-11"), 0);
+});
+
+test("todo356: the margin guard computes capacity, floor and paid headroom from one revenue basis after the split", () => {
+  const entryPoints: AiEntryPoint[] = ["question round", "model draft", "action draft", "review", "parser repair"];
+  assert.equal(entryPoints.length, Object.keys(AI_METER_TABLE.reserveWeights).length);
+
+  const rows: Array<[number, number, number, number]> = [
+    // revenue, capacity, free headroom, paid headroom
+    [0, 5000, 5000, 0],
+    [500, 10000, 5000, 5000],
+    [1000, 20000, 10000, 10000],
+    [2500, 50000, 25000, 25000]
+  ];
+  for (const [revenue, capacity, free, paid] of rows) {
+    const g = computeMarginGuardCeiling({ revenueBasis: revenue });
+    assert.equal(g.revenueBasis, revenue);
+    assert.equal(g.capacityOps, capacity, `capacity at $${revenue}`);
+    assert.equal(g.ceilingOps, capacity);
+    assert.equal(g.floor, DEFAULT_AI_CEILING_FLOOR);
+    assert.equal(g.freeHeadroomOps, free, `free headroom at $${revenue}`);
+    assert.equal(g.paidHeadroomOps, paid, `paid headroom at $${revenue}`);
+    assert.ok(g.freeHeadroomOps + g.paidHeadroomOps >= g.capacityOps, "the split never loses capacity");
+  }
+  // Paid headroom is the remainder or the operations sold, whichever is larger.
+  assert.equal(computeMarginGuardCeiling({ revenueBasis: 1000, paidSoldOps: 30000 }).paidHeadroomOps, 30000);
+  assert.equal(computeMarginGuardCeiling({ revenueBasis: 1000, paidSoldOps: 100 }).paidHeadroomOps, 10000);
 });

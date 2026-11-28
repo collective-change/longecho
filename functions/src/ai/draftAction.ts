@@ -16,7 +16,7 @@ import {
 import { adapterFor, ProviderReplyError, Turn, Usage } from "./providers";
 import { ACTION_DRAFT_SYSTEM_PROMPT, actionDraftUserPrompt, ModelContext } from "./prompt";
 import { DraftActionReply } from "./schema";
-import { recordAiUsageRow } from "./usageMetering";
+import { recordAiUsageRow, computeChargeWeight } from "./usageMetering";
 
 const MAX_IDEA_LENGTH = 4000;
 
@@ -94,7 +94,11 @@ export async function draftActionWithCreditProtection(params: {
         throw error;
       }
     },
-    params.creditOptions ? { creditOptions: params.creditOptions } : undefined
+    {
+      ...(params.creditOptions ? { creditOptions: params.creditOptions } : {}),
+      reserveEntryPoint: "action draft",
+      settle: (r) => computeChargeWeight("action draft", r.usage, 1)
+    }
   );
 
   if (params.recordUsage !== false) {
