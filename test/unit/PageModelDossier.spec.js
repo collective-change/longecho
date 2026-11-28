@@ -98,7 +98,7 @@ describe("PageModelDossier.vue", () => {
     await wrapper.vm.fetchDossierData();
 
     expect(wrapper.vm.dossier.actionsCount).toBe(0);
-    expect(wrapper.vm.dossier.factorsCount).toBe(2);
+    expect(wrapper.vm.dossier.factorsCount).toBe(0);
     expect(wrapper.vm.topLeverageFormatted).toBe("-");
   });
 
@@ -113,6 +113,7 @@ describe("PageModelDossier.vue", () => {
     });
     const wrapper = mountDossier("en-us");
     await wrapper.vm.fetchDossierData();
+    wrapper.vm.rawNodes = [{ id: "n1", symbol: "MC", name: "Mobile Clinics", initialValue: 10, units: "clinics" }];
     const before = wrapper.vm.dossier;
     expect(before.factors[0].perturbedValue).toBe(10);
 
@@ -131,7 +132,7 @@ describe("PageModelDossier.vue", () => {
     const text = wrapper.text();
     expect(text).toContain("Public Strategic Dossier");
     expect(text).toContain("Emergency Mobile Health Model");
-    expect(text).toContain("System Factors");
+    expect(text).not.toContain("System Factors"); // factor graph is not public (todo357)
     expect(text).toContain("Strategic Actions");
     expect(text).toContain("Print / Export PDF");
 
@@ -146,7 +147,6 @@ describe("PageModelDossier.vue", () => {
     const text = wrapper.text();
     expect(text).toContain("公開策略決策檔案");
     expect(text).toContain("訪客唯讀模擬沙盒");
-    expect(text).toContain("系統因素");
     expect(text).toContain("策略行動方案");
     expect(text).toContain("最高效應比");
   });
@@ -154,6 +154,7 @@ describe("PageModelDossier.vue", () => {
   it("resets factor perturbations when requested", async () => {
     const wrapper = mountDossier("en-us");
     await wrapper.vm.fetchDossierData();
+    wrapper.vm.rawNodes = [{ id: "n1", symbol: "MC", name: "Mobile Clinics", initialValue: 10, units: "clinics" }];
 
     wrapper.vm.perturbations["n1"] = 30;
     expect(wrapper.vm.perturbations["n1"]).toBe(30);
@@ -342,19 +343,19 @@ describe("PageModelDossier.vue", () => {
     expect(wrapper.vm.rawModel.currency).toBe("USD");
   });
 
-  it("MIPA-60: falls back cleanly when getDoc or fetchNodes rejects with permission-denied", async () => {
+  it("MIPA-60: falls back cleanly when getDoc rejects, and never reads nodes directly", async () => {
     getDoc.mockRejectedValueOnce(new Error("permission-denied"));
     const firstWrapper = mountDossier("en-us");
     await flushPromises();
     expect(firstWrapper.vm.rawOrg?.isSample).toBe(true);
     expect(firstWrapper.vm.dossier.actionsCount).toBe(3);
 
-    getDocs.mockRejectedValueOnce(new Error("permission-denied"));
-    const secondWrapper = mountDossier("zh-tw");
+    // todo357: the public page never reads nodes/snapshots directly; the callable alone feeds it.
+    getDocs.mockClear();
+    const secondWrapper = mountDossier("en-us");
     await flushPromises();
-    expect(secondWrapper.vm.rawOrg?.isSample).toBe(true);
-    expect(secondWrapper.vm.rawModel.name).toBe("河濱食物銀行（範例）");
-    expect(secondWrapper.vm.dossier.actionsCount).toBe(3);
+    expect(getDocs).not.toHaveBeenCalled();
+    expect(secondWrapper.vm.rawNodes).toEqual([]);
   });
 
   it("todo236: dossier table headers carry units for benefit (currency) and roi (dimensionless multiple)", async () => {
