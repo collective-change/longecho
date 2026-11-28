@@ -68,22 +68,28 @@ service cloud.firestore {
       allow update: if request.auth != null && request.auth.uid in resource.data.editors.users;
       allow delete: if request.auth != null && request.auth.uid in resource.data.owners.users;
     
+      // NOTE: there is deliberately NO isPublic clause here. Publishing a model
+      // exposes only the curated public view (title + leverage) through the
+      // getPublicDossierActions callable, never the factor graph (formulas,
+      // influencers) or history. Do not add it back (todo357).
       // Match any document in a model's nodes collection
       match /nodes/{node} {
         allow read: if (request.auth != null && (
             request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users
             || isModelViewer(get(/databases/$(database)/documents/models/$(model)).data)
-          ))
-          || get(/databases/$(database)/documents/models/$(model)).data.isPublic == true;
+          ));
         allow write: if request.auth != null && request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users;
       }
 
+      // NOTE: there is deliberately NO isPublic clause here. Publishing a model
+      // exposes only the curated public view (title + leverage) through the
+      // getPublicDossierActions callable, never the factor graph (formulas,
+      // influencers) or history. Do not add it back (todo357).
       // Immutable model snapshots for decision provenance & governance
       match /snapshots/{snapshot} {
         allow read: if request.auth != null && (
             request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users
             || isModelViewer(get(/databases/$(database)/documents/models/$(model)).data)
-            || get(/databases/$(database)/documents/models/$(model)).data.isPublic == true
           );
         allow create: if request.auth != null && request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users;
         allow update, delete: if false;

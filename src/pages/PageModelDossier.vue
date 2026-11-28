@@ -64,14 +64,13 @@
 
           <!-- Key Metrics Row -->
           <div class="row q-col-gutter-sm q-mt-md">
-            <div class="col-6 col-sm-3">
+            <div v-if="rawNodes.length" class="col-6 col-sm-3">
               <q-card flat class="metric-card bg-blue-1 text-primary q-pa-sm text-center">
                 <div class="text-h6 text-weight-bolder">
-                  {{ isPartialView ? `${dossier.factorsCount} / ${nodesTotalCount}` : dossier.factorsCount }}
+                  {{ dossier.factorsCount }}
                 </div>
                 <div class="text-caption">
                   {{ $t("dossierFactorsMetric") }}
-                  <span v-if="isPartialView" class="text-weight-bold q-ml-xs">({{ $t("partialViewBadge") }})</span>
                 </div>
               </q-card>
             </div>
@@ -81,7 +80,7 @@
                 <div class="text-caption">{{ $t("dossierActionsMetric") }}</div>
               </q-card>
             </div>
-            <div class="col-6 col-sm-3">
+            <div v-if="rawNodes.length" class="col-6 col-sm-3">
               <q-card flat class="metric-card bg-purple-1 text-accent q-pa-sm text-center">
                 <div class="text-h6 text-weight-bolder">{{ dossier.loopsCount }}</div>
                 <div class="text-caption">{{ $t("dossierFeedbackLoopsMetric") }}</div>
@@ -108,41 +107,6 @@
             </div>
           </div>
         </div>
-
-        <!-- Partial View Notice Banner -->
-        <q-banner
-          v-if="isPartialView"
-          rounded
-          class="bg-amber-1 text-grey-9 q-mb-lg border-amber"
-        >
-          <template v-slot:avatar>
-            <q-icon name="info" color="warning" />
-          </template>
-          <div class="row items-center justify-between full-width">
-            <div class="col-12 col-md-8">
-              <div class="text-weight-bold">
-                {{ $t("showingBoundedFactors", { loaded: rawNodes.length, total: nodesTotalCount }) }}
-                <span class="text-weight-regular text-grey-8">({{ $t("partialViewBadge") }})</span>
-              </div>
-              <div class="text-caption text-grey-7">
-                {{ $t("partialViewExplanation") }}
-              </div>
-            </div>
-            <div class="col-12 col-md-4 text-right q-mt-xs-sm q-mt-md-none">
-              <q-btn
-                unelevated
-                dense
-                no-caps
-                color="primary"
-                icon="unfold_more"
-                :label="$t('showAllFactors', { total: nodesTotalCount })"
-                :loading="loadingMoreNodes"
-                @click="loadAllNodes"
-                class="no-print"
-              />
-            </div>
-          </div>
-        </q-banner>
 
         <!-- Section 1: Top Leverage Strategic Actions -->
         <div class="q-mb-lg bg-white q-pa-md rounded-borders border-grey">
@@ -291,14 +255,11 @@
         </div>
 
         <!-- Section 2: Interactive Factor Perturbation Sandbox -->
-        <div class="q-mb-lg bg-white q-pa-md rounded-borders border-grey">
+        <div v-if="rawNodes.length" class="q-mb-lg bg-white q-pa-md rounded-borders border-grey">
           <div class="row items-center justify-between q-mb-xs">
             <div class="text-subtitle1 text-weight-bold text-grey-9 row items-center">
               <q-icon name="tune" color="primary" class="q-mr-xs" size="20px" />
               {{ $t("dossierSandboxTitle") }}
-              <q-badge v-if="isPartialView" color="warning" text-color="dark" class="q-ml-sm">
-                {{ $t("showingBoundedFactors", { loaded: rawNodes.length, total: nodesTotalCount }) }}
-              </q-badge>
             </div>
             <q-btn
               flat
@@ -585,11 +546,10 @@
 </template>
 
 <script>
-import { doc, getDoc, collection, getDocs, query, limit, getCountFromServer } from "firebase/firestore";
+import { doc, getDoc } from "firebase/firestore";
 import { firebaseDb, firebaseFunctions } from "@/boot/firebase";
 import { httpsCallable } from "firebase/functions";
 import { buildDossierSummary, buildSampleDossierData, printDossierBrief } from "@/utils/modelDossier";
-import { DEFAULT_NODES_LIMIT } from "@/store/store-model";
 
 export default {
   name: "PageModelDossier",
@@ -598,20 +558,12 @@ export default {
       loading: true,
       rawModel: null,
       rawNodes: [],
-      nodesTotalCount: null,
-      nodesLimit: DEFAULT_NODES_LIMIT,
-      showingAllNodes: false,
-      loadingMoreNodes: false,
       rawActions: [],
       rawOrg: null,
       perturbations: {}
     };
   },
   computed: {
-    isPartialView() {
-      return !this.showingAllNodes && typeof this.nodesTotalCount === "number" &&
-        this.nodesTotalCount > this.rawNodes.length;
-    },
     modelId() {
       return this.$route.params.modelId;
     },
@@ -729,44 +681,6 @@ export default {
     await this.fetchDossierData();
   },
   methods: {
-    async fetchNodes(showAll = false) {
-      const nodesCol = collection(firebaseDb, "models", this.modelId, "nodes");
-      try {
-        const countSnap = await getCountFromServer(nodesCol);
-        this.nodesTotalCount =
-          countSnap && typeof countSnap.data === "function" ? countSnap.data().count : null;
-      } catch {
-        this.nodesTotalCount = null;
-      }
-
-      try {
-        const nodesQuery = showAll ? nodesCol : query(nodesCol, limit(this.nodesLimit));
-        const nodesSnap = await getDocs(nodesQuery);
-        this.rawNodes = nodesSnap.docs.map(d => ({ id: d.id, ...d.data() }));
-        this.showingAllNodes = Boolean(showAll);
-      } catch {
-        this.applySampleFallback();
-        return;
-      }
-
-      const initialPerturbations = { ...this.perturbations };
-      for (const n of this.rawNodes) {
-        if (initialPerturbations[n.id] === undefined) {
-          initialPerturbations[n.id] = 0;
-        }
-      }
-      this.perturbations = initialPerturbations;
-    },
-    async loadAllNodes() {
-      this.loadingMoreNodes = true;
-      try {
-        await this.fetchNodes(true);
-      } catch (err) {
-        console.warn("Could not load all model factors:", err);
-      } finally {
-        this.loadingMoreNodes = false;
-      }
-    },
     async fetchDossierData() {
       this.loading = true;
       try {
@@ -786,11 +700,8 @@ export default {
           return;
         }
 
-        // Fetch nodes (bounded with count query, show-all support)
-        await this.fetchNodes(false);
-        if (this.rawOrg && this.rawOrg.isSample) {
-          return;
-        }
+        // The factor graph is deliberately NOT read here: Firestore rules no longer
+        // serve nodes/snapshots to the public (todo357). Only the callable below runs.
 
         // Fetch actions. Actions are not publicly readable by Firestore rules
         // (MIPA-4); this callable returns only title + computed leverage for
@@ -885,8 +796,6 @@ export default {
       this.rawModel = model;
       this.rawNodes = nodes;
       this.rawActions = actions;
-      this.nodesTotalCount = nodes.length;
-      this.showingAllNodes = true;
 
       const initialPerturbations = { ...this.perturbations };
       for (const n of nodes) {

@@ -61,9 +61,10 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toContain("allow delete: if request.auth != null && request.auth.uid in resource.data.owners.users;");
     });
 
-    it("gates nodes subcollection on parent model isPublic flag and forbids unauthenticated writes", () => {
-      // Read must inspect parent model isPublic flag
-      expect(rulesContent).toMatch(/get\(\/databases\/\$\(database\)\/documents\/models\/\$\(model\)\)\.data\.isPublic == true/);
+    it("keeps nodes off the public flag (todo357) and forbids unauthenticated writes", () => {
+      // Public flag must NOT open nodes or snapshots; the callable is the public path
+      expect(rulesContent).not.toMatch(/get\(\/databases\/\$\(database\)\/documents\/models\/\$\(model\)\)\.data\.isPublic == true/);
+      expect(rulesContent).toContain("deliberately NO isPublic clause");
       // Write must require authenticated editor
       expect(rulesContent).toContain("allow write: if request.auth != null && request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users;");
       // Must not allow unauthenticated write

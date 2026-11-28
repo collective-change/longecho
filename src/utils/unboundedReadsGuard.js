@@ -34,12 +34,6 @@ export const KNOWN_FIXED_INSTANCES = [
     file: "src/store/store-model.js",
     lines: [389, 398],
     description: "Model graph query (bindNodes) enforces DEFAULT_NODES_LIMIT = 50 unless explicitly expanded."
-  },
-  {
-    id: "MIPA-38",
-    file: "src/pages/PageModelDossier.vue",
-    lines: [743, 744],
-    description: "Public shared model dossier (fetchNodes) enforces nodesLimit = 50 by default."
   }
 ];
 
@@ -65,14 +59,6 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
     anchor: 'isUnbounded ? collection(firebaseDb, "models", modelId, "nodes")',
     date: "2026-11-20",
     reason: "MIPA-23: Explicit user-triggered 'Load all factors' opt-in branch (isUnbounded) after default limit(50) bounded graph load."
-  },
-  {
-    id: "MIPA-38-LOAD-ALL",
-    file: "src/pages/PageModelDossier.vue",
-    line: 743,
-    anchor: "showAll ? nodesCol : query(nodesCol, limit(this.nodesLimit))",
-    date: "2026-11-20",
-    reason: "MIPA-38: Explicit user-triggered 'Load all factors' opt-in branch (showAll) on public dossier after default limit(50) partial view."
   },
   {
     id: "USER-UNREAD-CHATS",

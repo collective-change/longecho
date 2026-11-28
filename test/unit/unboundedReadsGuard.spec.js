@@ -26,8 +26,8 @@ describe("MIPA-45: Unbounded Firestore Read Guard & Read Cost Measurement", () =
     expect(report.violations, report.violations.map((v) => v.message).join("\n")).toEqual([]);
   });
 
-  it("verifies all three historical instances (MIPA-10, MIPA-23, MIPA-38) pass on their default bounded paths", () => {
-    expect(KNOWN_FIXED_INSTANCES.map((i) => i.id)).toEqual(["MIPA-10", "MIPA-23", "MIPA-38"]);
+  it("verifies both remaining historical instances (MIPA-10, MIPA-23) pass on their default bounded paths", () => {
+    expect(KNOWN_FIXED_INSTANCES.map((i) => i.id)).toEqual(["MIPA-10", "MIPA-23"]);
 
     // 1. MIPA-10: store-actions.js passes completely with zero exceptions needed
     const actionsSource = fs.readFileSync(path.resolve(process.cwd(), "src/store/store-actions.js"), "utf8");
@@ -41,12 +41,6 @@ describe("MIPA-45: Unbounded Firestore Read Guard & Read Cost Measurement", () =
     const modelScan = scanSourceForUnboundedReads(modelSource, "src/store/store-model.js");
     expect(modelScan.violations).toEqual([]);
     expect(modelScan.approvedExceptionsHit.some((e) => e.id === "MIPA-23-LOAD-ALL" && e.line === 388)).toBe(true);
-
-    // 3. MIPA-38: PageModelDossier.vue default fetchNodes branch passes; explicit Load-All branch is dated/explained
-    const dossierSource = fs.readFileSync(path.resolve(process.cwd(), "src/pages/PageModelDossier.vue"), "utf8");
-    const dossierScan = scanSourceForUnboundedReads(dossierSource, "src/pages/PageModelDossier.vue");
-    expect(dossierScan.violations).toEqual([]);
-    expect(dossierScan.approvedExceptionsHit.some((e) => e.id === "MIPA-38-LOAD-ALL" && e.line === 743)).toBe(true);
   });
 
   it("ensures every registered exception has a valid reason, ISO date, and existing file/line", () => {
