@@ -283,21 +283,167 @@
           </div>
         </div>
 
-        <div v-if="viewerEmails.length" class="q-gutter-xs">
-          <q-chip
+        <div v-if="viewerEmails.length" class="q-gutter-xs q-mb-sm">
+          <div
             v-for="email in viewerEmails"
             :key="email"
-            removable
-            @remove="removeViewer(email)"
-            color="grey-2"
-            text-color="grey-9"
-            icon="visibility"
+            class="row items-center inline-block q-mr-xs q-mb-xs"
           >
-            {{ email }}
-          </q-chip>
+            <q-chip
+              removable
+              @remove="removeViewer(email)"
+              color="grey-2"
+              text-color="grey-9"
+              icon="visibility"
+            >
+              {{ email }}
+            </q-chip>
+            <q-btn
+              flat
+              dense
+              no-caps
+              size="sm"
+              color="primary"
+              icon="mail_outline"
+              :label="$t('sendModelLinkBtn')"
+              :loading="sendingViewerLinkEmail === email"
+              data-testid="send-model-link-btn"
+              @click="sendViewerModelLink(email)"
+            />
+          </div>
+        </div>
+        <div v-else class="text-caption text-grey-6 italic q-mb-xs">
+          {{ $t("noViewersConfigured") }}
+        </div>
+        <div class="text-caption text-grey-7">
+          {{ $t("stakeholderViewersRevokeHint") }}
+        </div>
+      </q-card-section>
+
+      <q-separator />
+
+      <q-card-section>
+        <div class="row items-center justify-between q-mb-xs">
+          <div class="text-h6 row items-center">
+            <q-icon name="link" color="primary" class="q-mr-xs" size="22px" />
+            {{ $t("decisionLinksTitle") }}
+          </div>
+        </div>
+        <div class="text-body2 text-grey-8 q-mb-md">
+          {{ $t("decisionLinksHelp") }}
+        </div>
+
+        <div class="row q-col-gutter-sm items-start q-mb-md">
+          <div class="col-12 col-sm">
+            <q-input
+              v-model="newDecisionLinkLabel"
+              :label="$t('decisionLinkLabelInput')"
+              :placeholder="$t('decisionLinkLabelPlaceholder')"
+              dense
+              filled
+            />
+          </div>
+          <div class="col-12 col-sm-auto" style="min-width: 150px;">
+            <q-select
+              v-model="newDecisionLinkExpiryDays"
+              :options="decisionLinkExpiryOptions"
+              :label="$t('decisionLinkExpiryLabel')"
+              :option-label="(opt) => $t(opt.label)"
+              emit-value
+              map-options
+              dense
+              filled
+            />
+          </div>
+          <div class="col-12 col-sm-auto">
+            <q-btn
+              no-caps
+              unelevated
+              color="primary"
+              icon="add_link"
+              :label="$t('createDecisionLinkBtn')"
+              :loading="creatingDecisionLink"
+              data-testid="create-decision-link-btn"
+              @click="createDecisionLink"
+            />
+          </div>
+        </div>
+
+        <q-banner
+          v-if="newlyCreatedDecisionLink"
+          rounded
+          dense
+          class="bg-green-1 text-grey-9 q-mb-md"
+          data-testid="created-decision-link-banner"
+        >
+          <div class="text-caption text-weight-bold q-mb-xs">
+            {{ $t("decisionLinkCreatedNotice") }}
+          </div>
+          <div class="row items-center q-gutter-sm">
+            <code class="col ellipsis text-caption">{{ newlyCreatedDecisionLink.url }}</code>
+            <q-btn
+              unelevated
+              dense
+              no-caps
+              size="sm"
+              color="primary"
+              icon="content_copy"
+              :label="$t('copyLinkBtn')"
+              @click="copyDecisionLink(newlyCreatedDecisionLink.url)"
+            />
+          </div>
+        </q-banner>
+
+        <div v-if="decisionShares.length" class="q-gutter-xs">
+          <q-item
+            v-for="share in decisionShares"
+            :key="share.shareId"
+            dense
+            class="bg-grey-1 rounded-borders"
+          >
+            <q-item-section>
+              <q-item-label class="text-body2 text-weight-medium">
+                {{ share.label || $t("decisionShareBadge") }}
+                <q-badge
+                  class="q-ml-xs"
+                  :color="share.revoked ? 'negative' : share.isExpired ? 'warning' : 'positive'"
+                >
+                  {{
+                    share.revoked
+                      ? $t("decisionLinkStatusRevoked")
+                      : share.isExpired
+                        ? $t("decisionLinkStatusExpired")
+                        : $t("decisionLinkStatusActive")
+                  }}
+                </q-badge>
+              </q-item-label>
+              <q-item-label caption>
+                {{
+                  share.expiresAt
+                    ? $t("decisionShareExpiresOn", { date: share.expiresAt.slice(0, 10) })
+                    : $t("decisionShareNoExpiry")
+                }}
+              </q-item-label>
+            </q-item-section>
+            <q-item-section side>
+              <q-btn
+                v-if="!share.revoked"
+                flat
+                dense
+                no-caps
+                size="sm"
+                color="negative"
+                icon="block"
+                :label="$t('revokeDecisionLinkBtn')"
+                :loading="revokingShareId === share.shareId"
+                data-testid="revoke-decision-link-btn"
+                @click="revokeDecisionLink(share.shareId)"
+              />
+            </q-item-section>
+          </q-item>
         </div>
         <div v-else class="text-caption text-grey-6 italic">
-          {{ $t("noViewersConfigured") }}
+          {{ $t("noDecisionLinksYet") }}
         </div>
       </q-card-section>
 
@@ -358,6 +504,8 @@
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useOrgsStore } from "@/store/store-orgs";
 import { useModelStore } from "@/store/store-model";
+import { httpsCallable } from "firebase/functions";
+import { firebaseFunctions } from "@/boot/firebase";
 import ModalHeader from "@/components/Shared/ModalComponents/ModalHeader.vue";
 import ModalButtons from "@/components/Shared/ModalComponents/ModalButtons.vue";
 import ModalOrgName from "@/components/Orgs/Modals/Shared/ModalOrgName.vue";
@@ -376,6 +524,20 @@ export default {
       },
       newViewerEmail: "",
       viewerEmailError: "",
+      sendingViewerLinkEmail: null,
+      newDecisionLinkLabel: "",
+      newDecisionLinkExpiryDays: 7,
+      decisionLinkExpiryOptions: [
+        { label: "decisionLinkExpiry1d", value: 1 },
+        { label: "decisionLinkExpiry7d", value: 7 },
+        { label: "decisionLinkExpiry30d", value: 30 },
+        { label: "decisionLinkExpiry90d", value: 90 },
+        { label: "decisionLinkExpiryNone", value: null }
+      ],
+      creatingDecisionLink: false,
+      newlyCreatedDecisionLink: null,
+      decisionShares: [],
+      revokingShareId: null,
       timeUnitOptions: [
         { label: "seconds", value: "seconds" },
         { label: "minutes", value: "minutes" },
@@ -476,6 +638,126 @@ export default {
         );
       }
     },
+    async sendViewerModelLink(email) {
+      if (!this.currentModel?.id || !email) return;
+      this.sendingViewerLinkEmail = email;
+      try {
+        const sendInvite = httpsCallable(firebaseFunctions, "sendModelViewerInvite");
+        await sendInvite({
+          modelId: this.currentModel.id,
+          email,
+          locale: this.$i18n ? String(this.$i18n.locale || "en-us") : "en-us"
+        });
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "positive",
+            message: this.$t("modelLinkSentToast", { email })
+          });
+        }
+      } catch (err) {
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "negative",
+            message: err?.message || this.$t("modelLinkSendFailed")
+          });
+        }
+      } finally {
+        this.sendingViewerLinkEmail = null;
+      }
+    },
+    async loadDecisionShares() {
+      if (!this.currentModel?.id) return;
+      try {
+        const listFn = httpsCallable(firebaseFunctions, "listDecisionShares");
+        const res = await listFn({ modelId: this.currentModel.id });
+        this.decisionShares = Array.isArray(res?.data?.shares) ? res.data.shares : [];
+      } catch {
+        // Non-fatal in offline/unit-test contexts
+      }
+    },
+    async createDecisionLink() {
+      if (!this.currentModel?.id) return;
+      this.creatingDecisionLink = true;
+      try {
+        const createFn = httpsCallable(firebaseFunctions, "createDecisionShare");
+        const res = await createFn({
+          modelId: this.currentModel.id,
+          expiresInDays: this.newDecisionLinkExpiryDays,
+          label: this.newDecisionLinkLabel.trim() || null
+        });
+        if (res?.data) {
+          this.newlyCreatedDecisionLink = res.data;
+          this.decisionShares = [
+            {
+              shareId: res.data.shareId,
+              label: res.data.label || null,
+              createdAt: res.data.createdAt,
+              expiresAt: res.data.expiresAt,
+              revoked: false,
+              revokedAt: null,
+              isExpired: false
+            },
+            ...this.decisionShares
+          ];
+          this.newDecisionLinkLabel = "";
+        }
+      } catch (err) {
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "negative",
+            message: err?.message || this.$t("decisionLinkCreateFailed")
+          });
+        }
+      } finally {
+        this.creatingDecisionLink = false;
+      }
+    },
+    async copyDecisionLink(url) {
+      if (!url) return;
+      try {
+        if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(url);
+        }
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "positive",
+            message: this.$t("decisionLinkCopiedToast")
+          });
+        }
+      } catch {
+        // Clipboard permission unavailable
+      }
+    },
+    async revokeDecisionLink(shareId) {
+      if (!shareId) return;
+      this.revokingShareId = shareId;
+      try {
+        const revokeFn = httpsCallable(firebaseFunctions, "revokeDecisionShare");
+        const res = await revokeFn({ shareId });
+        const revokedAt = res?.data?.revokedAt || new Date().toISOString();
+        this.decisionShares = this.decisionShares.map((s) =>
+          s.shareId === shareId ? { ...s, revoked: true, revokedAt } : s
+        );
+        if (this.newlyCreatedDecisionLink?.shareId === shareId) {
+          this.newlyCreatedDecisionLink = null;
+        }
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "info",
+            message: this.$t("decisionLinkRevokedToast")
+          });
+        }
+      } catch (err) {
+        if (this.$q && typeof this.$q.notify === "function") {
+          this.$q.notify({
+            type: "negative",
+            message: err?.message || this.$t("decisionLinkRevokeFailed")
+          });
+        }
+      } finally {
+        this.revokingShareId = null;
+      }
+    },
     filterFn(val, update, abort) {
       update(() => {
         if (val === "") {
@@ -518,6 +800,9 @@ export default {
       if (!Array.isArray(this.modelToSubmit.viewers.users)) this.modelToSubmit.viewers.users = [];
       if (!Array.isArray(this.modelToSubmit.viewers.emails)) this.modelToSubmit.viewers.emails = [];
       delete this.modelToSubmit.viewers.org;
+    }
+    if (import.meta.env.MODE !== "test" && this.currentModel?.id) {
+      this.loadDecisionShares();
     }
   },
 
