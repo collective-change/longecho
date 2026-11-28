@@ -1304,6 +1304,10 @@ export default {
 
   // Workspace Tier Governance & Multi-Seat Meter
   tierCommunity: "公益普及方案",
+  tierIndividual: "獨立工作者方案",
+  individualBuy: "選購獨立工作者方案",
+  individualBuyHint: "一個人使用嗎？獨立工作者方案每月 6 美元或每年 60 美元，提供您專屬的私人工作區。",
+  individualBuyFailed: "無法開始結帳",
   tierStarter: "啟航先鋒方案",
   tierGrowth: "成長深耕方案",
   tierPro: "專業旗艦方案",

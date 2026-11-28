@@ -3,6 +3,7 @@ import {
   TIER_DEFINITIONS,
   formatSeatLimit,
   requestCheckoutUrl,
+  requestPersonalCheckout,
   requestCustomerPortalUrl
 } from "@/utils/billing";
 
@@ -34,6 +35,27 @@ vi.mock("firebase/functions", () => ({
 describe("billing.js utility", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("requestPersonalCheckout (todo360)", () => {
+    it("checks out the individual tier against the person's own org, same call shape as a team", async () => {
+      const createPersonalOrg = vi.fn(async () => ({ orgId: "org-solo" }));
+      const result = await requestPersonalCheckout({ createPersonalOrg });
+      expect(createPersonalOrg).toHaveBeenCalledOnce();
+      expect(mockCallable).toHaveBeenCalledWith({ orgId: "org-solo", tier: "individual", billingCycle: "monthly" });
+      expect(result.orgId).toBe("org-solo");
+      expect(result.checkoutUrl).toContain("lemonsqueezy.com");
+    });
+
+    it("does not start a checkout when no org can be created", async () => {
+      const createPersonalOrg = vi.fn(async () => { throw new Error("no org"); });
+      await expect(requestPersonalCheckout({ createPersonalOrg })).rejects.toThrow("no org");
+      expect(mockCallable).not.toHaveBeenCalled();
+    });
+
+    it("defines the individual tier at US$6 / US$60 with one seat", () => {
+      expect(TIER_DEFINITIONS.individual).toMatchObject({ seatLimit: 1, priceMonthly: 6, priceAnnual: 60 });
+    });
   });
 
   describe("TIER_DEFINITIONS", () => {

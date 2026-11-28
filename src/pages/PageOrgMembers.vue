@@ -298,6 +298,7 @@ export default {
     tierDisplayTitle() {
       const titles = {
         community: this.$t("tierCommunity"),
+        individual: this.$t("tierIndividual"),
         starter: this.$t("tierStarter"),
         growth: this.$t("tierGrowth"),
         pro: this.$t("tierPro"),
@@ -353,7 +354,8 @@ export default {
     async onUpgradeClick() {
       this.upgrading = true;
       try {
-        const nextTier = this.tierKey === "community" ? "starter" : this.tierKey === "starter" ? "growth" : "pro";
+        const ladder = { community: "starter", individual: "starter", starter: "growth" };
+        const nextTier = ladder[this.tierKey] || "pro";
         const result = await requestCheckoutUrl({
           orgId: this.orgId,
           tier: nextTier,

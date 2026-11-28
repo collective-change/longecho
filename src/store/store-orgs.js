@@ -9,6 +9,8 @@ import {
   setDoc,
   addDoc,
   deleteDoc,
+  getDocs,
+  limit,
   query,
   where,
   orderBy,
@@ -135,10 +137,35 @@ export const useOrgsStore = defineStore("orgs", {
             });
           }
           Notify.create(i18n.global.t("toastOrgAdded"));
+          return { orgId: docRef.id, nameSlug: org.nameSlug };
         })
         .catch(function (error) {
           showErrorMessage("Error adding organization", error.message);
         });
+    },
+
+    // Returns the person's own organization for a solo purchase, creating it
+    // if they do not have one yet. Reuses an earlier one so a retried checkout
+    // never leaves a second empty organization behind.
+    async createPersonalOrg() {
+      const user = firebaseAuth.currentUser;
+      const existing = await getDocs(
+        query(collection(firebaseDb, "orgs"), where("users", "array-contains", user.uid), limit(200))
+      );
+      const mine = existing.docs.find(
+        (d) => d.get("isPersonal") === true && (d.get("superAdmins") || []).includes(user.uid)
+      );
+      if (mine) return { orgId: mine.id, nameSlug: mine.get("nameSlug") };
+
+      const name = user.displayName || (user.email || "").split("@")[0] || "Personal";
+      const org = {
+        name,
+        currency: sampleCurrencyFor(unref(i18n.global.locale)),
+        isPersonal: true
+      };
+      const made = await this.addOrg(org);
+      if (!made) throw new Error("Could not create your personal workspace.");
+      return made;
     },
 
     // Creates the person's own copy of the sample organization, with its model

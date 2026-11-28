@@ -1323,6 +1323,10 @@ export default {
 
   // Workspace Tier Governance & Multi-Seat Meter
   tierCommunity: "Community Tier",
+  tierIndividual: "Independent Tier",
+  individualBuy: "Get the Independent plan",
+  individualBuyHint: "Working on your own? The Independent plan is US$6 a month or US$60 a year and gives you a private workspace of your own.",
+  individualBuyFailed: "Could not start checkout",
   tierStarter: "Starter Tier",
   tierGrowth: "Growth Tier",
   tierPro: "Pro Tier",
