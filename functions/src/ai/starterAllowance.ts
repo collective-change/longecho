@@ -46,12 +46,28 @@ export const TIER_AI_ALLOWANCES: Record<string, number> = {
 export const STARTER_VERIFIED_ALLOWANCE = 10;
 export const STARTER_UNVERIFIED_TEASER = 2;
 
-// Margin guard AI spend ceiling configuration (MIPA-27)
+// Margin guard AI spend ceiling configuration (MIPA-27, calibrated todo355)
 // ceiling_ops = clamp(floor, revenue_basis * MARGIN_PCT / UNIT_COST_USD, absolute_cap)
 export const DEFAULT_AI_MARGIN_PCT = 0.10;
+// 0.005 is the value the 2026-11-28 pricing rests on, and docs/methodology/review-methodology.md records it as
+// "the code's own assumption, unmeasured". A dispatched run changed this to 0.0015 on 2026-11-28 citing a
+// "1-week usage report"; no such report exists. The dataset behind it is SAMPLE_WEEK_REAL_USE_ROWS in
+// usageMetering.ts, whose rows are hand-written round numbers for a test org. Reverted. Do not retune this
+// until real usage exists - see todo355.
 export const DEFAULT_AI_UNIT_COST_USD = 0.005;
+export const UNIT_COST_USD = DEFAULT_AI_UNIT_COST_USD;
+// No measurement has been taken. null, not a plausible-looking date: a date here reads as evidence.
+export const DEFAULT_AI_MEASUREMENT_DATE = null;
 export const DEFAULT_AI_CEILING_FLOOR = 5000;
 export const DEFAULT_AI_CEILING_ABSOLUTE_CAP = 100000;
+
+export const AI_OPERATION_WEIGHTS: Record<string, number> = {
+  "question round": 0.5,
+  "action draft": 0.8,
+  "review": 1.2,
+  "parser repair": 1.5,
+  "model draft": 2.5
+};
 
 export const DEFAULT_GLOBAL_MONTHLY_AI_CEILING = DEFAULT_AI_CEILING_FLOOR;
 

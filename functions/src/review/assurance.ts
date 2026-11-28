@@ -28,6 +28,9 @@ import {
   ProvenanceError,
 } from "./provenance";
 import { CRITERIA, TIERS, DISCLOSURE, LIMITS, CriterionId, TierId, totalWeight } from "./rubric";
+import type { Firestore } from "firebase-admin/firestore";
+import type { Usage } from "../ai/providers";
+import { recordAiUsageRow } from "../ai/usageMetering";
 
 // ---------------------------------------------------------------------------
 // What the review reads: a projection of the published dossier.
@@ -145,6 +148,7 @@ export type Judge = (
   scores: Partial<Record<CriterionId, number>>;
   findings: Finding[];
   resolvedModel?: string | null;
+  usage?: Usage;
 }>;
 
 // ---------------------------------------------------------------------------
@@ -707,7 +711,10 @@ export function scoreReview(
   return { score, tier, criteria, findings, omissionRecords, decisionSupport };
 }
 
-export function dossierReviewer(judge: Judge): Reviewer<ReviewInput, ReviewConclusion> {
+export function dossierReviewer(
+  judge: Judge,
+  deps?: { db?: Firestore; orgId?: string; month?: string }
+): Reviewer<ReviewInput, ReviewConclusion> {
   return async (input, settings) => {
     const mech = mechanicalChecks(input);
     const judged = await judge(input, settings);
@@ -720,15 +727,54 @@ export function dossierReviewer(judge: Judge): Reviewer<ReviewInput, ReviewConcl
       omissionRecords: checkOmissionRecords(input).omissionRecords,
       decisionSupport: checkIgnoranceSensitivity(input).decisionSupport,
     });
+
+    if (judged.usage && deps?.db) {
+      const orgId = deps.orgId || (input as unknown as { orgId?: string }).orgId || "system";
+      await recordAiUsageRow(deps.db, {
+        entryPoint: "review",
+        orgId,
+        month: deps.month,
+        inputTokens: judged.usage.inputTokens,
+        outputTokens: judged.usage.outputTokens,
+        cacheReadTokens: judged.usage.cacheReadTokens,
+        cacheWriteTokens: judged.usage.cacheWriteTokens,
+        calls: 1,
+      });
+    }
+
     return { conclusion, resolvedModel: judged.resolvedModel };
   };
 }
 
 export async function reviewDossier(
-  deps: { judge: Judge; store: ReviewStore<ReviewConclusion>; now?: () => Date },
-  args: { input: ReviewInput; provider: string; model: string; methodologyVersion?: string }
+  deps: { judge: Judge; store: ReviewStore<ReviewConclusion>; now?: () => Date; db?: Firestore; orgId?: string; month?: string },
+  args: { input: ReviewInput; provider: string; model: string; methodologyVersion?: string; orgId?: string; month?: string }
 ) {
-  return runReview({ reviewer: dossierReviewer(deps.judge), store: deps.store, now: deps.now }, args);
+  const db = deps.db;
+  const orgId = args.orgId || deps.orgId;
+  const month = args.month || deps.month;
+  return runReview({ reviewer: dossierReviewer(deps.judge, { db, orgId, month }), store: deps.store, now: deps.now }, args);
+}
+
+export async function recordReviewUsage(
+  db: Firestore,
+  params: {
+    orgId: string;
+    month?: string;
+    usage: Usage;
+    calls?: number;
+  }
+) {
+  return recordAiUsageRow(db, {
+    entryPoint: "review",
+    orgId: params.orgId,
+    month: params.month,
+    inputTokens: params.usage.inputTokens,
+    outputTokens: params.usage.outputTokens,
+    cacheReadTokens: params.usage.cacheReadTokens,
+    cacheWriteTokens: params.usage.cacheWriteTokens,
+    calls: params.calls ?? 1,
+  });
 }
 
 // ---------------------------------------------------------------------------

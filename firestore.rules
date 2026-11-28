@@ -107,6 +107,12 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // AI operation usage metering (todo355): written strictly via Admin SDK in Cloud Functions.
+    // Closed to direct browser reads and writes.
+    match /aiUsage/{docId} {
+      allow read, write: if false;
+    }
+
     // Operator issue store (todo281): server-only subtree in mipa-2.
     // All writes go exclusively through the opsStoreManager Cloud Function write gate,
     // and no client (unauthenticated or signed-in user) may read or write ops/.

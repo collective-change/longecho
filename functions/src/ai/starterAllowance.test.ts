@@ -18,7 +18,10 @@ import {
   DEFAULT_AI_CEILING_FLOOR,
   DEFAULT_AI_CEILING_ABSOLUTE_CAP,
   DEFAULT_AI_MARGIN_PCT,
-  DEFAULT_AI_UNIT_COST_USD
+  DEFAULT_AI_UNIT_COST_USD,
+  UNIT_COST_USD,
+  DEFAULT_AI_MEASUREMENT_DATE,
+  AI_OPERATION_WEIGHTS
 } from "./starterAllowance";
 import {
   DEFAULT_SYSTEM_ANTHROPIC_MODEL,
@@ -751,6 +754,10 @@ test("evaluateAiAllowance: Independent per-org and global ceiling evaluation", (
 test("MIPA-27: computeMarginGuardCeiling clamps to floor, scales with margin, and respects absolute cap", () => {
   assert.equal(DEFAULT_AI_MARGIN_PCT, 0.10);
   assert.equal(DEFAULT_AI_UNIT_COST_USD, 0.005);
+  assert.equal(UNIT_COST_USD, 0.005);
+  assert.equal(DEFAULT_AI_MEASUREMENT_DATE, null);
+  assert.equal(AI_OPERATION_WEIGHTS["model draft"], 2.5);
+  assert.equal(AI_OPERATION_WEIGHTS["question round"], 0.5);
 
   // Case 1: Pre-revenue ($0 MRR) -> floor of 5,000 ops
   const zeroRev = computeMarginGuardCeiling({ revenueBasis: 0 });
