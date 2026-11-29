@@ -44,8 +44,11 @@ export const MAX_DECISION_TOKEN_CHARS = 128;
 
 export const DEFAULT_DECISION_LINK_EXPIRY_DAYS = 7;
 export const MAX_DECISION_LINK_EXPIRY_DAYS = 365;
-export const DEFAULT_MODEL_LINK_EXPIRY_DAYS = 14;
-export const MAX_MODEL_LINK_EXPIRY_DAYS = 90;
+/** Model link lifetime: hours, not days. Long enough to click an invitation, short enough that a forwarded email is not a standing key. */
+export const DEFAULT_MODEL_LINK_EXPIRY_HOURS = 4;
+export const MAX_MODEL_LINK_EXPIRY_HOURS = 24;
+/** Subcollection of models/{modelId} holding one marker per redeemed model-link token (keyed by its jti). */
+export const MODEL_LINK_REDEMPTIONS_COLLECTION = "readerLinkRedemptions";
 export const MAX_SHARES_PER_MODEL_QUERY = 50;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -314,7 +317,7 @@ export function signModelReaderToken(
     modelId: string;
     orgId: string;
     email: string;
-    expiresInDays?: number;
+    expiresInHours?: number;
     nowMs?: number;
   },
   explicitSecret?: string
@@ -326,14 +329,14 @@ export function signModelReaderToken(
   const modelId = requireValidDocId(input.modelId, "modelId");
   const orgId = typeof input.orgId === "string" ? input.orgId.trim() : "";
 
-  const days =
-    typeof input.expiresInDays === "number" && Number.isFinite(input.expiresInDays)
-      ? Math.min(Math.max(input.expiresInDays, 1), MAX_MODEL_LINK_EXPIRY_DAYS)
-      : DEFAULT_MODEL_LINK_EXPIRY_DAYS;
+  const hours =
+    typeof input.expiresInHours === "number" && Number.isFinite(input.expiresInHours)
+      ? Math.min(Math.max(input.expiresInHours, 1), MAX_MODEL_LINK_EXPIRY_HOURS)
+      : DEFAULT_MODEL_LINK_EXPIRY_HOURS;
 
   const nowMs = input.nowMs ?? Date.now();
   const iat = Math.floor(nowMs / 1000);
-  const exp = iat + Math.round(days * 24 * 60 * 60);
+  const exp = iat + Math.round(hours * 60 * 60);
 
   const payload: ModelReaderTokenPayload = {
     v: 1,
@@ -721,7 +724,7 @@ export function formatModelViewerInviteEmail(input: {
   const modelDisplay = input.modelName || (isZh ? "策略模型" : "a Longecho model");
   const orgDisplay = input.orgName || (isZh ? "Longecho 組織" : "a Longecho organization");
   const inviter = input.invitedByName || (isZh ? "模型編輯者" : "A model editor");
-  const expiryDate = input.expiresAt.slice(0, 10);
+  const expiryDate = `${input.expiresAt.slice(0, 16).replace("T", " ")} UTC`;
 
   if (isZh) {
     const subject = `邀請您檢視「${modelDisplay}」模型 — Longecho`;
@@ -806,7 +809,7 @@ export async function executeSendModelViewerInvite(
     callerEmail?: string;
     modelId: string;
     email: string;
-    expiresInDays?: number;
+    expiresInHours?: number;
     locale?: string;
     baseUrl?: string;
     nowMs?: number;
@@ -860,7 +863,7 @@ export async function executeSendModelViewerInvite(
       modelId,
       orgId,
       email: cleanEmail,
-      expiresInDays: input.expiresInDays,
+      expiresInHours: input.expiresInHours,
       nowMs: input.nowMs
     },
     options.signingSecret
@@ -936,6 +939,9 @@ function getDefaultAuthAdapter(): ReaderAuthAdapter {
  * 1. Valid HMAC-SHA256 signature and unexpired timestamp.
  * 2. The target model still exists.
  * 3. The email address inside the signed link is STILL present in `models/{modelId}.viewers.emails`.
+ * 4. The link has not been used before: the first successful redemption writes a marker
+ *    under `models/{modelId}/readerLinkRedemptions/{jti}` and any replay is refused.
+ *    Markers carry `expireAt` (the link expiry) for a Firestore TTL policy.
  *
  * Mints a Firebase Auth custom token for that address alone, so Firestore rules
  * (`isModelViewer`) grant read access to `models/{modelId}` and its `nodes` ONLY
@@ -974,6 +980,28 @@ export async function executeRedeemModelReaderLink(
       "Access for this email address has been revoked from the model's viewer list.",
       { reason: "revoked" }
     );
+  }
+
+  // Single use: `create` fails atomically if the marker exists, so a replay (or a race)
+  // cannot mint a second session.
+  const expireAt = new Date(payload.exp * 1000);
+  try {
+    await db
+      .collection("models")
+      .doc(payload.modelId)
+      .collection(MODEL_LINK_REDEMPTIONS_COLLECTION)
+      .doc(payload.jti)
+      .create({ email: payload.email, redeemedAt: new Date(input.nowMs ?? Date.now()), expireAt });
+  } catch (err: unknown) {
+    const code = (err as { code?: number | string })?.code;
+    if (code === 6 || code === "already-exists") {
+      throw new HttpsError(
+        "failed-precondition",
+        "This model invitation link has already been used. Ask for a new invitation.",
+        { reason: "already_used" }
+      );
+    }
+    throw new HttpsError("internal", "Unable to open a reader session right now.");
   }
 
   const authAdapter = options.auth || getDefaultAuthAdapter();
@@ -1287,9 +1315,9 @@ export const sendModelViewerInvite = onCall(
       callerEmail: request.auth.token.email,
       modelId: String(request.data?.modelId || ""),
       email: String(request.data?.email || ""),
-      expiresInDays:
-        typeof request.data?.expiresInDays === "number"
-          ? request.data.expiresInDays
+      expiresInHours:
+        typeof request.data?.expiresInHours === "number"
+          ? request.data.expiresInHours
           : undefined,
       locale: typeof request.data?.locale === "string" ? request.data.locale : undefined
     });

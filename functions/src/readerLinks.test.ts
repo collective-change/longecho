@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import type { Firestore } from "firebase-admin/firestore";
 import {
   DECISION_TOKEN_BYTES,
+  DEFAULT_MODEL_LINK_EXPIRY_HOURS,
   generateDecisionToken,
   hashDecisionToken,
   isValidDecisionTokenFormat,
@@ -82,6 +83,18 @@ class FakeDocRef {
     this.db.reads.push(this.path);
     const d = this.db.store.get(this.path);
     return { exists: d !== undefined, id: this.id, data: () => (d ? { ...d } : undefined) };
+  }
+
+  collection(name: string) {
+    return new FakeCollection(this.db, `${this.path}/${name}`);
+  }
+
+  async create(data: Doc) {
+    if (this.db.store.has(this.path)) {
+      throw Object.assign(new Error("ALREADY_EXISTS"), { code: 6 });
+    }
+    this.db.writes.push({ path: this.path, data });
+    this.db.store.set(this.path, { ...data });
   }
 
   async set(data: Doc, opts?: { merge?: boolean }) {
@@ -482,15 +495,90 @@ test("model link reaches the model for that address alone; removing it from view
   assertNotLogged(token);
 });
 
+test("model link: a token redeems once; a replay is refused and mints no second session", async () => {
+  const db = new FakeDb();
+  seedModel(db, { viewers: { users: [], emails: [READER] } });
+  const { token, payload } = signModelReaderToken(
+    { modelId: MODEL, orgId: ORG, email: READER },
+    SECRET
+  );
+  const { adapter, minted } = fakeAuth();
+  const opts = { signingSecret: SECRET, auth: adapter };
+
+  await executeRedeemModelReaderLink(asDb(db), { token }, opts);
+  assert.equal(minted.length, 1);
+  const marker = db.store.get(`models/${MODEL}/readerLinkRedemptions/${payload.jti}`);
+  assert.ok(marker, "redeemed marker persisted under the model");
+  assert.equal(
+    (marker.expireAt as Date).getTime(),
+    payload.exp * 1000,
+    "marker TTL is the link expiry"
+  );
+
+  await rejectsWithReason(
+    executeRedeemModelReaderLink(asDb(db), { token }, opts),
+    "already_used",
+    "already been used"
+  );
+  assert.equal(minted.length, 1, "replay mints no session");
+  assertNotLogged(token);
+});
+
+test("model link: the default lifetime is hours, and a token past it is refused", async () => {
+  assert.ok(DEFAULT_MODEL_LINK_EXPIRY_HOURS >= 1 && DEFAULT_MODEL_LINK_EXPIRY_HOURS <= 6);
+  const t0 = Date.parse("2026-01-01T00:00:00Z");
+  const db = new FakeDb();
+  seedModel(db, { viewers: { users: [], emails: [READER] } });
+  const { token, payload } = signModelReaderToken(
+    { modelId: MODEL, orgId: ORG, email: READER, nowMs: t0 },
+    SECRET
+  );
+  assert.equal(payload.exp - payload.iat, DEFAULT_MODEL_LINK_EXPIRY_HOURS * 3600);
+  const { adapter, minted } = fakeAuth();
+
+  await rejectsWithReason(
+    executeRedeemModelReaderLink(
+      asDb(db),
+      { token, nowMs: t0 + (DEFAULT_MODEL_LINK_EXPIRY_HOURS * 3600 + 1) * 1000 },
+      { signingSecret: SECRET, auth: adapter }
+    ),
+    "expired",
+    "expired"
+  );
+  assert.equal(minted.length, 0);
+  assert.equal(
+    db.store.has(`models/${MODEL}/readerLinkRedemptions/${payload.jti}`),
+    false,
+    "an expired token leaves no marker"
+  );
+});
+
+test("model link: a token whose email is not in viewers.emails is refused and not consumed", async () => {
+  const db = new FakeDb();
+  seedModel(db, { viewers: { users: [], emails: ["someone-else@example.org"] } });
+  const { token, payload } = signModelReaderToken(
+    { modelId: MODEL, orgId: ORG, email: READER },
+    SECRET
+  );
+  const { adapter, minted } = fakeAuth();
+  await rejectsWithReason(
+    executeRedeemModelReaderLink(asDb(db), { token }, { signingSecret: SECRET, auth: adapter }),
+    "revoked",
+    "revoked"
+  );
+  assert.equal(minted.length, 0);
+  assert.equal(db.store.has(`models/${MODEL}/readerLinkRedemptions/${payload.jti}`), false);
+});
+
 test("model link: expired or wrongly-signed links are refused with a reason", () => {
   const t0 = Date.parse("2026-01-01T00:00:00Z");
   const { token } = signModelReaderToken(
-    { modelId: MODEL, orgId: ORG, email: READER, expiresInDays: 1, nowMs: t0 },
+    { modelId: MODEL, orgId: ORG, email: READER, expiresInHours: 1, nowMs: t0 },
     SECRET
   );
   assert.equal(verifyModelReaderToken(token, SECRET, t0 + 1000).email, READER);
   assert.throws(
-    () => verifyModelReaderToken(token, SECRET, t0 + 2 * 86400 * 1000),
+    () => verifyModelReaderToken(token, SECRET, t0 + 2 * 3600 * 1000),
     (e: { details?: { reason?: string } }) => e.details?.reason === "expired"
   );
   assert.throws(
