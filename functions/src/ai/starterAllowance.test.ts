@@ -22,6 +22,7 @@ import {
   UNIT_COST_USD,
   DEFAULT_AI_MEASUREMENT_DATE
 } from "./starterAllowance";
+import { BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 import {
   AI_METER_TABLE,
   EXAMPLE_AI_OPERATION_WEIGHTS,
@@ -42,7 +43,20 @@ import { draftModelWithCreditProtection } from "./draftModel";
 import { draftActionWithCreditProtection } from "./draftAction";
 import { DraftReply, DraftActionReply } from "./schema";
 
-test("evaluateAiAllowance: BYO API keys bypass all starter allowances and quotas", () => {
+test("evaluateAiAllowance: a key on a paid tier bypasses starter allowances (within the monthly key limit)", () => {
+  const result = evaluateAiAllowance({
+    userCreditsUsed: 50,
+    orgCreditsUsed: 5000,
+    isEmailVerified: false,
+    subscriptionTier: "starter",
+    hasByoKey: true
+  });
+
+  assert.equal(result.allowed, true);
+  assert.equal(result.source, "byo");
+});
+
+test("evaluateAiAllowance: a key on the free tier is ignored", () => {
   const result = evaluateAiAllowance({
     userCreditsUsed: 50,
     orgCreditsUsed: 5000,
@@ -51,10 +65,8 @@ test("evaluateAiAllowance: BYO API keys bypass all starter allowances and quotas
     hasByoKey: true
   });
 
-  assert.equal(result.allowed, true);
-  assert.equal(result.maxCredits, Infinity);
-  assert.equal(result.creditsRemaining, Infinity);
-  assert.equal(result.source, "byo");
+  assert.notEqual(result.source, "byo");
+  assert.equal(result.allowed, false);
 });
 
 test("evaluateAiAllowance: Verified OAuth accounts receive 10 starter AI credits", () => {
@@ -746,7 +758,7 @@ test("evaluateAiAllowance: Independent per-org and global ceiling evaluation", (
     userCreditsUsed: 50,
     orgCreditsUsed: 5000,
     isEmailVerified: true,
-    subscriptionTier: "community",
+    subscriptionTier: "growth",
     hasByoKey: true,
     globalMonthlyUsed: 10000,
     globalMonthlyCeiling: 5000,
@@ -755,7 +767,7 @@ test("evaluateAiAllowance: Independent per-org and global ceiling evaluation", (
   });
   assert.equal(byoBypass.allowed, true);
   assert.equal(byoBypass.source, "byo");
-  assert.equal(byoBypass.maxCredits, Infinity);
+  assert.equal(byoBypass.maxCredits, BYO_MONTHLY_CALL_LIMIT);
 });
 
 test("MIPA-27: computeMarginGuardCeiling clamps to floor, scales with margin, and respects absolute cap", () => {
