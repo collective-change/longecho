@@ -25,13 +25,16 @@ service cloud.firestore {
       // A new organization starts with its creator as the only member and admin.
       allow create: if request.auth != null
         && request.resource.data.users == [request.auth.uid]
-        && request.resource.data.superAdmins == [request.auth.uid];
+        && request.resource.data.superAdmins == [request.auth.uid]
+        // Free-tier fields are set only by the eligibility Cloud Functions (todo337).
+        && !request.resource.data.keys().hasAny(["freeTier", "verifiedIdentityKey"]);
       allow read: if request.auth != null && request.auth.uid in resource.data.users;
       // Members may edit the organization; only admins may change who is in it.
       // (Joining, leaving and role changes go through Cloud Functions.)
       allow update: if request.auth != null && request.auth.uid in resource.data.users
         && (request.auth.uid in resource.data.superAdmins
-          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(["users", "superAdmins"]));
+          || !request.resource.data.diff(resource.data).affectedKeys().hasAny(["users", "superAdmins"]))
+        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["freeTier", "verifiedIdentityKey"]);
       allow delete: if request.auth != null && request.auth.uid in resource.data.superAdmins;
 
       // Name and email of each member, visible to the organization's members.

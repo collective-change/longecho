@@ -14,6 +14,8 @@ import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https
 import { Firestore, getFirestore, FieldValue, Transaction } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey } from "./ai/keyBox";
 import { sendInvitationEmail, SendEmailOptions } from "./notifications/transactionalEmail";
+import { getEligibilityConfig } from "./eligibility/config";
+import { FreeOrgKind, planJoinFreeOrg } from "./eligibility/groups";
 
 type Role = "member" | "admin";
 
@@ -102,7 +104,51 @@ export const acceptInvitation = onCall(async (request) => {
 
     const modelRefs = await orgModelRefs(tx, orgId);
 
+    // Free groups (todo337): same group domain for every member, at most the seat cap, and a person
+    // holds one free org at a time (joining another releases the previous one). There is no cap
+    // on how many free orgs share a domain.
+    const freeTier = org.get("freeTier") as { kind?: FreeOrgKind; domain?: string } | undefined;
+    let release: { orgRef: FirebaseFirestore.DocumentReference; modelRefs: FirebaseFirestore.DocumentReference[] } | null = null;
+    const membershipRef = db.doc(`freeOrgMemberships/${auth.uid}`);
+    if (freeTier?.kind && freeTier.domain) {
+      const membership = await tx.get(membershipRef);
+      const plan = planJoinFreeOrg({
+        uid: auth.uid,
+        email,
+        emailVerified: true,
+        org: { orgId, kind: freeTier.kind, domain: freeTier.domain, memberUids: currentUsers },
+        currentFreeOrgId: membership.exists ? (membership.get("orgId") as string) : null,
+        config: getEligibilityConfig()
+      });
+      if (!plan.allowed && plan.reason !== "already_member") {
+        throw new HttpsError(
+          "failed-precondition",
+          `This free group cannot take you (${plan.reason}). You keep the individual free allowance.`,
+          { reason: plan.reason, fallback: plan.fallback }
+        );
+      }
+      if (plan.allowed && plan.releaseOrgId) {
+        release = {
+          orgRef: db.doc(`orgs/${plan.releaseOrgId}`),
+          modelRefs: await orgModelRefs(tx, plan.releaseOrgId)
+        };
+      }
+    }
+
     const role: Role = invitation.get("role") === "admin" ? "admin" : "member";
+    if (release) {
+      tx.update(release.orgRef, {
+        users: FieldValue.arrayRemove(auth.uid),
+        superAdmins: FieldValue.arrayRemove(auth.uid),
+      });
+      tx.delete(release.orgRef.collection("members").doc(auth.uid));
+      for (const ref of release.modelRefs) {
+        tx.update(ref, { "editors.users": FieldValue.arrayRemove(auth.uid) });
+      }
+    }
+    if (freeTier?.kind) {
+      tx.set(membershipRef, { orgId, since: new Date().toISOString() });
+    }
     tx.update(orgRef, {
       users: FieldValue.arrayUnion(auth.uid),
       ...(role === "admin"
