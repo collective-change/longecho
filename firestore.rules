@@ -7,6 +7,16 @@ service cloud.firestore {
       allow read, write: if request.auth.uid == userId;
     }
 
+    // Complaints are sensitive personal data. Browsers never read or write them:
+    // submissions go through the submitComplaint Cloud Function, which rate limits
+    // per IP, and the complainant reads their own copy through getComplaintReceipt.
+    match /complaints/{document=**} {
+      allow read, write: if false;
+    }
+    match /complaintRateLimits/{document=**} {
+      allow read, write: if false;
+    }
+
     match /adHocDocs/{document=**} {
       allow read: if request.auth.uid != null;
     }

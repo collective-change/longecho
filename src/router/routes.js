@@ -16,6 +16,9 @@ const routes = [
       { path: "/privacy", component: () => import("@/pages/PagePrivacy.vue") },
       { path: "/instrumentation", component: () => import("@/pages/PageInstrumentation.vue") },
       { path: "/terms", component: () => import("@/pages/PageTerms.vue") },
+      { path: "/complaints", name: "complaints", component: () => import("@/pages/PageComplaints.vue") },
+      { path: "/complaints/register", name: "complaints-register", component: () => import("@/pages/PageComplaintsRegister.vue") },
+      { path: "/complaints/receipt/:ref", name: "complaint-receipt", component: () => import("@/pages/PageComplaintReceipt.vue") },
       {
         path: "/m/:modelId",
         name: "public-dossier",

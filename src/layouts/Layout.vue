@@ -308,6 +308,7 @@ export default {
         { text: "Documentation", href: "https://github.com/collective-change/mipa#readme" },
         { text: "Terms", to: "/terms" },
         { text: "Privacy", to: "/privacy" },
+        { text: "Complaints", to: "/complaints" },
         { text: "Source code", href: "https://github.com/collective-change/mipa" },
       ],
     };

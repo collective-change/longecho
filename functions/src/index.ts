@@ -39,3 +39,8 @@ export {
 export {
   opsStoreManager
 } from "./ops/opsStoreManager";
+export {
+  submitComplaint,
+  getComplaintReceipt,
+  getPublicComplaints
+} from "./complaints/complaints";
