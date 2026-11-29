@@ -1,5 +1,5 @@
 import { Firestore, FieldValue } from "firebase-admin/firestore";
-import { getCurrentYearMonth } from "./starterAllowance";
+import { getCurrentYearMonth, getUnitCostUsd } from "./starterAllowance";
 import { Usage } from "./providers";
 
 export type AiEntryPoint =
@@ -432,16 +432,55 @@ export const WORKED_EXAMPLE_ROWS: AiUsageRow[] = [
   }
 ];
 
-// Constants calibrated from the measured 1-week usage table (2026-11-28)
-// Was named MEASURED_AI_UNIT_COST_USD = 0.0015, derived from the hand-written rows above. Renamed
-// 2026-11-28: nothing here was measured. The rows are a worked example for the report script, and a
-// constant called MEASURED_ makes a fabricated number look like evidence.
+// The ONE weight table (todo356). Every charge to a balance reads from here; nothing else holds a weight.
+//
+// PROVENANCE: nothing in this table is measured. No usage measurement exists (EXAMPLE_AI_DATE is null).
+//  - reserveWeights are ASSUMPTIONS: the worked-example weights from todo355, used only as the amount held
+//    while a request is in flight. The charge itself is settled to the request's own tokens (below), so a
+//    wrong reserve changes how much is held briefly, never what is finally charged.
+//  - The settled charge is DERIVED, not assumed per operation: the request's token cost under the rate table
+//    (CLAUDE_HAIKU_5_5_PRICING) divided by the documented unit cost (DEFAULT_AI_UNIT_COST_USD = 0.005).
+//  - minWeightPerCall is an ASSUMPTION (0.1 credit, i.e. US$0.0005 of overhead per provider call) so that a
+//    tiny request still costs something and a call count always matters.
+//  - freeEntryPoints are operations that cost the customer nothing: a repair forced by our own parser.
+export const AI_METER_TABLE: {
+  reserveWeights: Record<AiEntryPoint, number>;
+  minWeightPerCall: number;
+  freeEntryPoints: readonly AiEntryPoint[];
+  basis: string;
+} = {
+  reserveWeights: {
+    "question round": 0.5,
+    "action draft": 0.8,
+    "review": 1.2,
+    "parser repair": 1.5,
+    "model draft": 2.5
+  },
+  minWeightPerCall: 0.1,
+  freeEntryPoints: ["parser repair"],
+  basis: "assumption: rate table / DEFAULT_AI_UNIT_COST_USD; unmeasured"
+};
+
+/**
+ * The credit weight of one finished request: tokens in, tokens out and calls, priced by the rate table and
+ * expressed in units of the unit cost. Rounded to 0.01 credit. Free entry points weigh 0.
+ */
+export function computeChargeWeight(
+  entryPoint: AiEntryPoint,
+  usage: Pick<Usage, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens">,
+  calls = 1,
+  unitCostUsd: number = getUnitCostUsd()
+): number {
+  if (AI_METER_TABLE.freeEntryPoints.includes(entryPoint)) return 0;
+  const tokenWeight = unitCostUsd > 0 ? computeUsageCostUsd(usage) / unitCostUsd : 0;
+  const floor = AI_METER_TABLE.minWeightPerCall * Math.max(1, calls);
+  return Math.round(Math.max(floor, tokenWeight) * 100) / 100;
+}
+
+// Constants from the todo355 worked example. Was named MEASURED_AI_UNIT_COST_USD = 0.0015, derived from the
+// hand-written rows above. Renamed 2026-11-28: nothing here was measured. The rows are a worked example for
+// the report script, and a constant called MEASURED_ makes a fabricated number look like evidence.
 export const EXAMPLE_AI_UNIT_COST_USD = 0.005;
 export const EXAMPLE_AI_DATE = null; // no measurement taken
-export const EXAMPLE_AI_OPERATION_WEIGHTS: Record<AiEntryPoint, number> = {
-  "question round": 0.5,
-  "action draft": 0.8,
-  "review": 1.2,
-  "parser repair": 1.5,
-  "model draft": 2.5
-};
+// Alias of the table above, kept for existing readers; not a second table.
+export const EXAMPLE_AI_OPERATION_WEIGHTS: Record<AiEntryPoint, number> = AI_METER_TABLE.reserveWeights;

@@ -18,7 +18,7 @@ import {
 import { adapterFor, ProviderReplyError, Turn, Usage } from "./providers";
 import { SYSTEM_PROMPT, contextText, repairText, ModelContext } from "./prompt";
 import { DraftReply } from "./schema";
-import { recordAiUsageRow, AiEntryPoint } from "./usageMetering";
+import { recordAiUsageRow, computeChargeWeight, AiEntryPoint } from "./usageMetering";
 
 const MAX_TEXT = 8000;
 const MAX_REQUESTS_PER_DRAFT = 6;
@@ -66,6 +66,15 @@ async function modelContext(orgId: string, modelId: string): Promise<ModelContex
   };
 }
 
+/** Which metered operation a draft turn is: a repair, a question round, or a model draft. */
+function draftEntryPoint(
+  params: { entryPoint?: AiEntryPoint; repair?: boolean },
+  reply: DraftReply
+): AiEntryPoint {
+  if (params.repair) return "parser repair";
+  return params.entryPoint || (reply.kind === "questions" ? "question round" : "model draft");
+}
+
 export async function draftModelWithCreditProtection(params: {
   db: Firestore;
   uid: string;
@@ -83,6 +92,9 @@ export async function draftModelWithCreditProtection(params: {
     }) => Promise<{ reply: DraftReply; usage: Usage }>;
   };
   entryPoint?: AiEntryPoint;
+  // True when this turn repairs a draft our own parser/test-calculation rejected. That costs the customer
+  // nothing (todo356); the usage row is still recorded as our cost.
+  repair?: boolean;
   recordUsage?: boolean;
   month?: string;
 }): Promise<{ reply: DraftReply; usage: Usage; requests: number; allowance: AllowanceResult | null }> {
@@ -118,13 +130,17 @@ export async function draftModelWithCreditProtection(params: {
       if (!reply) throw new HttpsError("internal", "No reply.");
       return { reply, usage, requests };
     },
-    params.creditOptions ? { creditOptions: params.creditOptions } : undefined
+    {
+      ...(params.creditOptions ? { creditOptions: params.creditOptions } : {}),
+      // Hold the largest weight while the provider works, then settle to what the request measured. Only the
+      // reply that was accepted is charged: the retry our own parser forces is not.
+      reserveEntryPoint: "model draft",
+      settle: (r) => computeChargeWeight(draftEntryPoint(params, r.reply), r.usage, 1)
+    }
   );
 
   if (params.recordUsage) {
-    const ep =
-      params.entryPoint ||
-      (result.reply.kind === "questions" ? "question round" : "model draft");
+    const ep = draftEntryPoint(params, result.reply);
     await recordAiUsageRow(params.db, {
       entryPoint: ep,
       orgId: params.orgId,
@@ -234,7 +250,8 @@ export const draftModel = onCall(
       useSystemFallback,
       turns,
       mustDraft,
-      adapter
+      adapter,
+      repair: errors.length > 0
     });
 
     // Record usage row for metering: parser repair, question round, or model draft

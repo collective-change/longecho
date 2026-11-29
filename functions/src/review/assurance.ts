@@ -30,7 +30,8 @@ import {
 import { CRITERIA, TIERS, DISCLOSURE, LIMITS, CriterionId, TierId, totalWeight } from "./rubric";
 import type { Firestore } from "firebase-admin/firestore";
 import type { Usage } from "../ai/providers";
-import { recordAiUsageRow } from "../ai/usageMetering";
+import { recordAiUsageRow, computeChargeWeight, AI_METER_TABLE } from "../ai/usageMetering";
+import { withAiCreditProtection, ConsumeAiCreditOptions } from "../ai/starterAllowance";
 
 // ---------------------------------------------------------------------------
 // What the review reads: a projection of the published dossier.
@@ -746,14 +747,57 @@ export function dossierReviewer(
   };
 }
 
+// Who pays for a review. The review reaches the provider through the judge,
+// outside the credit wrapper the draft paths use, so it is wrapped here (todo356). Omit `useSystemFallback` or set it false for an organization using
+// its own key: that review is not charged.
+export interface ReviewCreditContext {
+  uid: string;
+  auth: { token?: { email_verified?: boolean } };
+  useSystemFallback: boolean;
+  creditOptions?: ConsumeAiCreditOptions;
+}
+
+/**
+ * Wraps a judge so each call reserves, then settles, credit from the organization's balance, and refunds it
+ * if the provider fails. The charge is the review's measured tokens (computeChargeWeight).
+ */
+export function chargedJudge(judge: Judge, db: Firestore, orgId: string, credit: ReviewCreditContext): Judge {
+  return async (input, settings) => {
+    const { result } = await withAiCreditProtection(
+      db,
+      credit.uid,
+      orgId,
+      credit.auth,
+      credit.useSystemFallback,
+      () => judge(input, settings),
+      {
+        ...(credit.creditOptions ? { creditOptions: credit.creditOptions } : {}),
+        reserveEntryPoint: "review",
+        // No usage reported: keep the reserved weight rather than undercharge an unmeasured call.
+        settle: (r) => (r.usage ? computeChargeWeight("review", r.usage, 1) : AI_METER_TABLE.reserveWeights.review)
+      }
+    );
+    return result;
+  };
+}
+
 export async function reviewDossier(
-  deps: { judge: Judge; store: ReviewStore<ReviewConclusion>; now?: () => Date; db?: Firestore; orgId?: string; month?: string },
+  deps: {
+    judge: Judge;
+    store: ReviewStore<ReviewConclusion>;
+    now?: () => Date;
+    db?: Firestore;
+    orgId?: string;
+    month?: string;
+    credit?: ReviewCreditContext;
+  },
   args: { input: ReviewInput; provider: string; model: string; methodologyVersion?: string; orgId?: string; month?: string }
 ) {
   const db = deps.db;
   const orgId = args.orgId || deps.orgId;
   const month = args.month || deps.month;
-  return runReview({ reviewer: dossierReviewer(deps.judge, { db, orgId, month }), store: deps.store, now: deps.now }, args);
+  const judge = deps.credit && db && orgId ? chargedJudge(deps.judge, db, orgId, deps.credit) : deps.judge;
+  return runReview({ reviewer: dossierReviewer(judge, { db, orgId, month }), store: deps.store, now: deps.now }, args);
 }
 
 export async function recordReviewUsage(
