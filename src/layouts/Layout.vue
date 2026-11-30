@@ -561,27 +561,6 @@ export default {
       useModelStore(this.$pinia).unbindNodes();
       //useCalcResultsStore(this.$pinia).unbindBaseline();
     },
-    notifyUpdateAvailable() {
-      this.$q.notify({
-        message: this.$t("swUpdateAvailable"),
-        color: "primary",
-        icon: "system_update",
-        timeout: 0,
-        actions: [
-          {
-            label: this.$t("Reload"),
-            color: "white",
-            handler: () => {
-              window.location.reload();
-            },
-          },
-          {
-            label: this.$t("Dismiss"),
-            color: "white",
-          },
-        ],
-      });
-    },
   },
   created() {
     this.bindPublicData();
@@ -600,7 +579,6 @@ export default {
     })();
   },
   mounted() {
-    window.addEventListener("longecho-update-available", this.notifyUpdateAvailable);
     const wanted = this.$q.cookies.has("locale")
       ? this.$q.cookies.get("locale")
       : this.$q.lang.getLocale();
@@ -622,7 +600,6 @@ export default {
     }
   },
   beforeUnmount() {
-    window.removeEventListener("longecho-update-available", this.notifyUpdateAvailable);
     this.unbindAllOrgRelatedData();
     this.unbindPublicData();
     useUsersStore(this.$pinia).unbindCurrentUser();
