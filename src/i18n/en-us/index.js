@@ -847,6 +847,8 @@ export default {
   aiAskAdmin: "Only admins and AI settings managers can change this. Ask {admins}.",
   aiConnectTitle: "Connect a provider",
   aiChangeTitle: "Change the provider",
+  aiFreeTierKeyNotice:
+    "Connecting your own AI key is available on paid plans and for verified education and non-profit organizations. To get more AI on the free tier, add headroom (a top-up) instead.",
   aiAnthropicHelp:
     "Create an API key in the Anthropic Console, and set a monthly spending limit there so costs stay predictable.",
   aiCompatibleHelp:
@@ -1398,7 +1400,8 @@ export default {
 
   // Starter AI Allowance
   aiStarterAllowanceTitle: "Complimentary Starter AI Active",
-  aiStarterAllowanceDesc: "10 free AI drafting operations included (Claude 3.5 Haiku / GPT-4o-mini). Connect your own API key below anytime for unlimited operations.",
+  aiStarterAllowanceDesc:
+    "10 free AI drafting operations included (Claude 3.5 Haiku / GPT-4o-mini). To get more AI on the free tier, add headroom (a top-up) or upgrade your plan.",
 
   // Stakeholder Viewers
   stakeholderViewersTitle: "Stakeholder Viewers",

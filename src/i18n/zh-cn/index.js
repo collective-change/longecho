@@ -796,6 +796,8 @@ export default {
   aiAskAdmin: "只有管理员和 AI 设置管理者可以變更。請洽 {admins}。",
   aiConnectTitle: "链接供應商",
   aiChangeTitle: "變更供應商",
+  aiFreeTierKeyNotice:
+    "自备并连接自定义 API 密钥仅适用于付费方案及通过认证的教育与非营利组织。若要在免费方案使用更多 AI，请增购 headroom（加购额度）。",
   aiAnthropicHelp: "在 Anthropic Console 创建 API 金鑰，並在那裡设置每月支出上限，讓成本可預期。",
   aiCompatibleHelp:
     "任何提供 OpenAI chat completions API 的服務，例如 OpenRouter、Azure OpenAI、Mistral 或自行架設的模型。请输入其網址、模型名稱和 API 金鑰。",
@@ -1338,7 +1340,8 @@ export default {
 
   // Starter AI Allowance
   aiStarterAllowanceTitle: "已启用先导 AI 免费额度",
-  aiStarterAllowanceDesc: "包含 10 次免费 AI 建模生成额度（由 Claude 3.5 Haiku / GPT-4o-mini 驱动）。您随时可在下方连接自备 API 密钥以享有无限使用次数。",
+  aiStarterAllowanceDesc:
+    "包含 10 次免费 AI 建模生成额度（由 Claude 3.5 Haiku / GPT-4o-mini 驱动）。若要在免费方案使用更多 AI，请增购 headroom（加购额度）或升级方案。",
 
   // Currency Selection
   currency: "币种",
