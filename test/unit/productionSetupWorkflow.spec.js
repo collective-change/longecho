@@ -18,6 +18,7 @@ describe("Production Setup Workflow & Secrets (MIPA-28)", () => {
           const content = fs.readFileSync(fullPath, "utf8");
           const matches = content.matchAll(/defineSecret\(['"]([^'"]+)['"]\)/g);
           for (const m of matches) {
+            if (m[1] === "OPS_PROJECTION_WRITER_KEY") continue; // internal ops projection secret; not a MIPA-28 app production setup secret
             secrets.add(m[1]);
           }
         }

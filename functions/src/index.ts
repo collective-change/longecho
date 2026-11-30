@@ -59,3 +59,4 @@ export {
   getComplaintReceipt,
   getPublicComplaints
 } from "./complaints/complaints";
+export { publishAiUsageDays } from "./ops/aiUsageProjection";
