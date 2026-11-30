@@ -11,12 +11,14 @@ export const PUBLIC_PATHS = [
   "/help",
   "/coverage",
   "/complaints",
-  "/complaints/register"
+  "/complaints/register",
+  "/reader/model"
 ];
 
 /**
  * Checks whether a given path is accessible without authentication.
  * Supports static routes, dynamic public dossier routes (/m/:modelId),
+ * decision share links (/share/:token), signed model reader entry (/reader/model),
  * and public register records (/records/:recordId, /coverage).
  *
  * @param {string} path
@@ -26,6 +28,7 @@ export function isPublicPath(path) {
   if (!path || typeof path !== "string") return false;
   if (PUBLIC_PATHS.includes(path)) return true;
   if (path.startsWith("/m/")) return true;
+  if (path.startsWith("/share/")) return true;
   if (path.startsWith("/records/")) return true;
   if (path.startsWith("/complaints/receipt/")) return true;
   return false;

@@ -25,6 +25,16 @@ const routes = [
         component: () => import("@/pages/PageModelDossier.vue")
       },
       {
+        path: "/share/:token",
+        name: "decision-share",
+        component: () => import("@/pages/PageDecisionShare.vue")
+      },
+      {
+        path: "/reader/model",
+        name: "model-reader-entry",
+        component: () => import("@/pages/PageModelReaderEntry.vue")
+      },
+      {
         path: "/records/:recordId",
         name: "register-record",
         component: () => import("@/pages/PageRegisterRecord.vue")

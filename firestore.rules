@@ -139,6 +139,17 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Decision share links (todo358): managed and resolved exclusively by Cloud Functions.
+    // Raw tokens are never stored in Firestore and no client may read or write rows.
+    match /shares/{shareId} {
+      allow read, write: if false;
+    }
+
+    // Reader access requests (todo358): written strictly by Cloud Functions.
+    match /accessRequests/{requestId} {
+      allow read, write: if false;
+    }
+
     match /actions/{action}  {
       allow create: if userInOrg(request.resource.data.orgId);
       allow update: if userInOrg(resource.data.orgId) && userInOrg(request.resource.data.orgId);

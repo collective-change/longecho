@@ -45,6 +45,7 @@
         dense
         rounded
         class="bg-blue-1 text-primary q-mx-sm q-mb-sm print-hide"
+        data-testid="model-readonly-banner"
       >
         <template v-slot:avatar>
           <q-icon name="visibility" color="primary" />
@@ -52,6 +53,21 @@
         <div class="text-body2 text-weight-medium">
           {{ $t("stakeholderViewerNotice") }}
         </div>
+        <div class="text-caption text-grey-8">
+          {{ $t("stakeholderViewerScopeDesc") }}
+        </div>
+        <template v-slot:action>
+          <q-btn
+            unelevated
+            dense
+            no-caps
+            color="primary"
+            icon="mail_outline"
+            :label="$t('askForEditorAccessBtn')"
+            data-testid="model-ask-more-access-btn"
+            @click="openModelAccessRequestDialog"
+          />
+        </template>
       </q-banner>
 
     <getting-started
@@ -334,6 +350,46 @@
       v-model="showOnboardingTour"
       @open-templates="showTemplateLibrary = true"
     />
+    <q-dialog v-model="showRequestAccessDialog">
+      <q-card style="min-width: 340px; max-width: 460px; width: 100%;">
+        <q-card-section class="row items-center justify-between">
+          <div class="text-h6">{{ $t("requestAccessDialogTitle") }}</div>
+          <q-btn icon="close" flat round dense v-close-popup />
+        </q-card-section>
+        <q-separator />
+        <q-card-section v-if="accessRequestSent" class="text-center q-pa-lg">
+          <q-icon name="check_circle" color="positive" size="48px" class="q-mb-sm" />
+          <div class="text-body1 text-grey-9">{{ $t("requestAccessSentSuccess") }}</div>
+        </q-card-section>
+        <q-form v-else @submit.prevent="submitModelAccessRequest">
+          <q-card-section class="q-gutter-md">
+            <div class="text-body2 text-grey-8">{{ $t("requestAccessDialogDesc") }}</div>
+            <q-input
+              v-model="accessRequestNote"
+              :label="$t('requestAccessNoteLabel')"
+              type="textarea"
+              rows="3"
+              filled
+              dense
+            />
+            <div v-if="accessRequestError" class="text-negative text-caption">
+              {{ accessRequestError }}
+            </div>
+          </q-card-section>
+          <q-card-actions align="right" class="q-px-md q-pb-md">
+            <q-btn flat no-caps :label="$t('Cancel')" v-close-popup />
+            <q-btn
+              type="submit"
+              unelevated
+              no-caps
+              color="primary"
+              :loading="submittingAccessRequest"
+              :label="$t('requestAccessSubmitBtn')"
+            />
+          </q-card-actions>
+        </q-form>
+      </q-card>
+    </q-dialog>
     </template>
   </q-page>
 </template>
@@ -347,7 +403,8 @@ import { useUiStore } from "@/store/store-ui";
 import { useCalculatorStore } from "@/store/store-calculator";
 import { useAdHocDocsStore } from "@/store/store-adHocDocs";
 import { useCalcResultsStore } from "@/store/store-calcResults";
-import { firebaseApp, firebaseDb, firebaseAuth } from "@/boot/firebase";
+import { httpsCallable } from "firebase/functions";
+import { firebaseApp, firebaseDb, firebaseAuth, firebaseFunctions } from "@/boot/firebase";
 import idb from "@/api/idb";
 import ConfigOrgModel from "@/components/Model/Modals/ConfigOrgModel.vue";
 import CalculatorUi from "@/components/Calc/CalculatorUi.vue";
@@ -407,6 +464,11 @@ export default {
       showTemplateLibrary: false,
       showOnboardingTour: false,
       showCustomVariables: false,
+      showRequestAccessDialog: false,
+      accessRequestNote: "",
+      accessRequestSent: false,
+      accessRequestError: "",
+      submittingAccessRequest: false,
       models: null,
       //selectedNodeGroupId: null,
       expanded: [],
@@ -559,6 +621,29 @@ export default {
   },
 
   methods: {
+    openModelAccessRequestDialog() {
+      this.accessRequestSent = false;
+      this.accessRequestError = "";
+      this.accessRequestNote = "";
+      this.showRequestAccessDialog = true;
+    },
+    async submitModelAccessRequest() {
+      if (!this.currentModel?.id) return;
+      this.accessRequestError = "";
+      this.submittingAccessRequest = true;
+      try {
+        const fn = httpsCallable(firebaseFunctions, "requestMoreAccess");
+        await fn({
+          modelId: this.currentModel.id,
+          note: String(this.accessRequestNote || "").trim()
+        });
+        this.accessRequestSent = true;
+      } catch (err) {
+        this.accessRequestError = err?.message || this.$t("requestAccessError");
+      } finally {
+        this.submittingAccessRequest = false;
+      }
+    },
     onDraftAccepted() {
       this.showDraftModel = false;
       // Calculate once the new factors have arrived.

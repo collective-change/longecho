@@ -17,6 +17,15 @@ export {
 export { recordAiUsageRow, generateAiOpCostReport, AI_USAGE_COLLECTION } from "./ai/usageMetering";
 export { exchangeWeChatCode } from "./wechatAuth";
 export { getPublicDossierActions } from "./publicDossier";
+export {
+  createDecisionShare,
+  listDecisionShares,
+  revokeDecisionShare,
+  getDecisionShare,
+  sendModelViewerInvite,
+  redeemModelReaderLink,
+  requestMoreAccess
+} from "./readerLinks";
 export { lemonSqueezyWebhook, getCheckoutUrl, getCustomerPortalUrl } from "./billing/lemonSqueezy";
 export {
   sendWeeklyStrategicDigest,
