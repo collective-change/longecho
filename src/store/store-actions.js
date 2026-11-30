@@ -19,6 +19,7 @@ import {
   writeBatch
 } from "firebase/firestore";
 import { firestoreAction } from "./firestore-bind";
+import { actionMachine } from "@/core/fsm";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { i18n } from "@/boot/i18n";
 import { measure } from "@/utils/measure";
@@ -204,6 +205,12 @@ export const useActionsStore = defineStore("actions", {
 
     updateAction(originalPayload) {
       const payload = JSON.parse(JSON.stringify(originalPayload));
+      // never persist a state the action machine does not define
+      const mch = payload.updates.actionMchState;
+      if (mch && !actionMachine.isState(mch.value)) {
+        showErrorMessage("Error updating action", `Invalid action state: ${mch.value}`);
+        return Promise.resolve();
+      }
       payload.updates.updateTime = serverTimestamp();
       payload.updates.updatedBy = firebaseAuth.currentUser.uid;
       return setDoc(doc(firebaseDb, "actions", payload.id), payload.updates, {
