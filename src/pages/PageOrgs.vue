@@ -31,6 +31,8 @@
       <no-orgs
         v-if="orgs.length == 0"
         :creating-sample="creatingSample"
+        :buying-individual="buyingIndividual"
+        @buy-individual="buyIndividual"
         @add-org="showAddOrg = true"
         @try-sample="createSample"
       />
@@ -51,6 +53,7 @@ import { useSettingsStore } from "@/store/store-settings";
 import { useOrgsStore } from "@/store/store-orgs";
 import { firebaseApp, firebaseDb, firebaseAuth } from "@/boot/firebase";
 import { showErrorMessage } from "@/utils/util-show-error-message";
+import { requestPersonalCheckout } from "@/utils/billing";
 import NoOrgs from "@/components/Orgs/NoOrgs.vue";
 import MyInvitations from "@/components/Orgs/MyInvitations.vue";
 import Orgs from "@/components/Orgs/Orgs.vue";
@@ -61,7 +64,8 @@ export default {
     return {
       //orgsLoaded: false,
       showAddOrg: false,
-      creatingSample: false
+      creatingSample: false,
+      buyingIndividual: false
     };
   },
 
@@ -74,6 +78,21 @@ export default {
   },
 
   methods: {
+    async buyIndividual() {
+      this.buyingIndividual = true;
+      try {
+        const orgsStore = useOrgsStore(this.$pinia);
+        const { checkoutUrl } = await requestPersonalCheckout({
+          createPersonalOrg: () => orgsStore.createPersonalOrg()
+        });
+        // The orgs list is live, so the tier appears here once the webhook lands.
+        if (checkoutUrl) window.open(checkoutUrl, "_blank");
+      } catch (error) {
+        showErrorMessage(this.$t("individualBuyFailed"), error.message);
+      } finally {
+        this.buyingIndividual = false;
+      }
+    },
     async createSample() {
       this.creatingSample = true;
       try {

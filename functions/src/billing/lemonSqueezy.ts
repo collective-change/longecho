@@ -51,7 +51,7 @@ export interface LemonSqueezyWebhookPayload {
   };
 }
 
-export type SubscriptionTier = "community" | "starter" | "growth" | "pro" | "enterprise";
+export type SubscriptionTier = "community" | "individual" | "starter" | "growth" | "pro" | "enterprise";
 
 export interface TierInfo {
   tier: SubscriptionTier;
@@ -69,6 +69,10 @@ export function resolveTierInfo(variantName = "", productName = ""): TierInfo {
     ? "annual"
     : "monthly";
 
+  // The Independent (Individual) tier is a one-seat plan bought by a person on their own.
+  if (combined.includes("individual") || combined.includes("independent")) {
+    return { tier: "individual", seatLimit: 1, billingCycle };
+  }
   if (combined.includes("enterprise")) {
     return { tier: "enterprise", seatLimit: 150, billingCycle };
   }
@@ -94,6 +98,10 @@ export const FALLBACK_TIER_PRICES: Record<string, Record<"monthly" | "annual", n
   community: {
     monthly: 0,
     annual: 0
+  },
+  individual: {
+    monthly: 6,
+    annual: 60
   },
   starter: {
     monthly: 29,

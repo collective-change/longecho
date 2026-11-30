@@ -127,3 +127,13 @@ test("MIPA-27: LemonSqueezyWebhookPayload supports paidAmount, subtotal, total a
   assert.equal(payloadWithAmount.data.attributes.subtotal, 2900);
   assert.equal(payloadWithAmount.data.attributes.currency, "USD");
 });
+
+test("todo360: Independent tier resolves to individual with one seat and US$6 / US$60", () => {
+  const monthly = resolveTierInfo("Independent Monthly", "Mipa");
+  assert.equal(monthly.tier, "individual");
+  assert.equal(monthly.seatLimit, 1);
+  assert.equal(monthly.billingCycle, "monthly");
+  assert.equal(resolveTierInfo("Individual - Annual", "Mipa Pro Suite").tier, "individual");
+  assert.equal(FALLBACK_TIER_PRICES.individual.monthly, 6);
+  assert.equal(FALLBACK_TIER_PRICES.individual.annual, 60);
+});

@@ -13,6 +13,17 @@
       size="md"
     />
     <q-separator class="q-my-lg" />
+    <p class="text-body2 text-grey-8">{{ $t("individualBuyHint") }}</p>
+    <q-btn
+      @click="$emit('buy-individual')"
+      color="primary"
+      icon="person"
+      :label="$t('individualBuy')"
+      :loading="buyingIndividual"
+      unelevated
+      no-caps
+    />
+    <q-separator class="q-my-lg" />
     <p class="text-body2 text-grey-8">{{ $t("sampleTryHint") }}</p>
     <q-btn
       @click="$emit('try-sample')"
@@ -28,8 +39,8 @@
 
 <script>
 export default {
-  props: { creatingSample: Boolean },
-  emits: ["add-org", "try-sample"]
+  props: { creatingSample: Boolean, buyingIndividual: Boolean },
+  emits: ["add-org", "try-sample", "buy-individual"]
 };
 </script>
 

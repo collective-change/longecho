@@ -39,6 +39,7 @@ export interface SystemProviderInfo {
 }
 
 export const TIER_AI_ALLOWANCES: Record<string, number> = {
+  individual: 50,
   starter: 100,
   growth: 500,
   pro: 1500,
