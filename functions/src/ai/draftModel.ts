@@ -7,7 +7,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Timestamp, Firestore } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, systemAiProviderKey } from "./keyBox";
-import { loadProvider } from "./aiSettings";
+import { loadProvider, consumeByoCall } from "./aiSettings";
 import {
   getSystemAiProvider,
   withAiCreditProtection,
@@ -212,6 +212,7 @@ export const draftModel = onCall(
 
     let provider = await loadProvider(orgId);
     const useSystemFallback = !provider;
+    if (provider) await consumeByoCall(orgId, getCurrentYearMonth());
     if (!provider) {
       provider = getSystemAiProvider();
       if (!provider) {

@@ -10,6 +10,7 @@ import { FALLBACK_TIER_PRICES } from "../billing/lemonSqueezy";
 import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
 import { IdentityDocData, resolveIdentityPool } from "../eligibility/identityPool";
 import { getEligibilityConfig } from "../eligibility/config";
+import { mayUseOwnKey, withinByoLimit, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -17,6 +18,8 @@ export interface AllowanceEvaluationParams {
   isEmailVerified: boolean;
   subscriptionTier?: string;
   hasByoKey: boolean;
+  verifiedStatus?: string;
+  byoMonthlyUsed?: number;
   globalMonthlyUsed?: number;
   globalMonthlyCeiling?: number;
   orgMonthlyUsed?: number;
@@ -267,14 +270,18 @@ export function getCurrentYearMonth(d: Date = new Date(), timeZone = "Asia/Taipe
  * Pure evaluation function for AI credit allowance.
  */
 export function evaluateAiAllowance(params: AllowanceEvaluationParams): AllowanceResult {
-  // 1. If organization has brought their own API key, bypass starter quota and all ceilings
-  if (params.hasByoKey) {
+  // 1. A key counts only on the tiers that hold the key right (verified or paid), and only
+  // within the per-organization monthly call limit. A free-tier key is ignored.
+  if (params.hasByoKey && mayUseOwnKey({ subscriptionTier: params.subscriptionTier, verifiedStatus: params.verifiedStatus })) {
+    const used = params.byoMonthlyUsed ?? 0;
+    const allowed = withinByoLimit(used);
     return {
-      allowed: true,
-      maxCredits: Infinity,
-      creditsUsed: params.userCreditsUsed,
-      creditsRemaining: Infinity,
-      source: "byo"
+      allowed,
+      maxCredits: BYO_MONTHLY_CALL_LIMIT,
+      creditsUsed: used,
+      creditsRemaining: Math.max(0, BYO_MONTHLY_CALL_LIMIT - used),
+      source: "byo",
+      ...(allowed ? {} : { reason: `This organization has reached its limit of ${BYO_MONTHLY_CALL_LIMIT} AI calls this month on its own key.` })
     };
   }
 
@@ -327,7 +334,7 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
       creditsUsed: params.orgMonthlyUsed,
       creditsRemaining: 0,
       source: "starter_verified",
-      reason: `Organization monthly starter AI quota reached (${params.orgMonthlyCeiling} operations/month). Please connect your own API key in AI Settings or upgrade.`
+      reason: `Organization monthly starter AI quota reached (${params.orgMonthlyCeiling} operations/month). Please add headroom (a top-up) or upgrade.`
     };
   }
 
@@ -344,7 +351,7 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
       source: "starter_verified",
       reason: allowed
         ? undefined
-        : `You have used all ${STARTER_VERIFIED_ALLOWANCE} starter AI credits. To continue drafting models, please connect your organization's Anthropic or OpenAI API key in AI Settings.`
+        : `You have used all ${STARTER_VERIFIED_ALLOWANCE} starter AI credits. To continue drafting models, please add headroom (a top-up) or upgrade your plan.`
     };
   }
 
@@ -617,7 +624,7 @@ export async function verifyAndConsumeAiCredit(
           console.warn(`[AI Spend Ceiling] Org ceiling reached for ${orgId}: ${orgMonthlyUsed}/${orgStarterCeiling} in ${yearMonth}`);
           throw new HttpsError(
             "resource-exhausted",
-            `Organization monthly starter AI quota reached (${orgStarterCeiling} operations for ${yearMonth}). Please connect your own API key in AI Settings or upgrade.`,
+            `Organization monthly starter AI quota reached (${orgStarterCeiling} operations for ${yearMonth}). Please add headroom (a top-up) or upgrade.`,
             { reason: "org-ceiling-reached", degraded: true, yearMonth, orgMonthlyUsed, orgStarterCeiling }
           );
         }
@@ -1006,6 +1013,9 @@ export const getAiAllowanceStatus = onCall(async (request) => {
   ]);
 
   const hasByoKey = Boolean(settingsDoc.exists && settingsDoc.get("provider"));
+  const verifiedStatus = (orgDoc.get("verifiedStatus") as string) || undefined;
+  const byoUsageDoc = await db.doc(`orgByoUsage/${orgId}`).get();
+  const byoMonthlyUsed = (byoUsageDoc.get(`calls.${yearMonth}`) as number) || 0;
   const userCreditsUsed = (userDoc.get("aiCreditsUsed") as number) || 0;
   const orgCreditsUsed = (orgDoc.get("aiCreditsUsed") as number) || 0;
   const subscriptionTier = (orgDoc.get("subscriptionTier") as string) || "community";
@@ -1029,10 +1039,13 @@ export const getAiAllowanceStatus = onCall(async (request) => {
     isEmailVerified,
     subscriptionTier,
     hasByoKey,
+    verifiedStatus,
+    byoMonthlyUsed,
     globalMonthlyUsed,
     globalMonthlyCeiling: dynamicGlobalCeiling,
     orgMonthlyUsed: poolMonthlyUsed,
     orgMonthlyCeiling: getOrgStarterMonthlyCeiling()
   });
 });
+
 

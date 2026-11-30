@@ -10,8 +10,9 @@
 // any members an admin names as AI settings managers.
 
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
-import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { getFirestore, FieldValue, Firestore } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, seal, open } from "./keyBox";
+import { mayUseOwnKey, withinByoLimit, FREE_TIER_KEY_REFUSAL, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 import { adapterFor, isAllowedEndpoint, ProviderId, ProviderReplyError, ProviderSettings } from "./providers";
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openai-compatible"];
@@ -28,30 +29,94 @@ function requireString(value: unknown, name: string, max = 500): string {
   return value.trim();
 }
 
-async function loadOrg(orgId: string) {
-  const org = await getFirestore().doc(`orgs/${orgId}`).get();
+async function loadOrg(orgId: string, db: Firestore = getFirestore()) {
+  const org = await db.doc(`orgs/${orgId}`).get();
   if (!org.exists) throw new HttpsError("not-found", "Organization not found.");
-  return org.data() as { users?: string[]; superAdmins?: string[] };
+  return org.data() as {
+    users?: string[];
+    superAdmins?: string[];
+    subscriptionTier?: string;
+    verifiedStatus?: string;
+  };
 }
 
-export async function canManageAi(orgId: string, uid: string): Promise<boolean> {
-  const org = await loadOrg(orgId);
+export async function canManageAi(
+  orgId: string,
+  uid: string,
+  db: Firestore = getFirestore()
+): Promise<boolean> {
+  const org = await loadOrg(orgId, db);
   if ((org.superAdmins || []).includes(uid)) return true;
-  const settings = await getFirestore().doc(`orgAiSettings/${orgId}`).get();
+  const settings = await db.doc(`orgAiSettings/${orgId}`).get();
   const managers: string[] = settings.get("managers") || [];
   return managers.includes(uid) && (org.users || []).includes(uid);
 }
 
+/** Forget the organization's provider and stored key. */
+export async function disconnectProvider(
+  orgId: string,
+  by: string,
+  db: Firestore = getFirestore()
+): Promise<void> {
+  const batch = db.batch();
+  batch.delete(db.doc(`orgSecrets/${orgId}`));
+  batch.set(
+    db.doc(`orgAiSettings/${orgId}`),
+    {
+      provider: FieldValue.delete(),
+      model: FieldValue.delete(),
+      baseUrl: FieldValue.delete(),
+      keyLast4: FieldValue.delete(),
+      updatedBy: by,
+      updateTime: FieldValue.serverTimestamp()
+    },
+    { merge: true }
+  );
+  await batch.commit();
+}
+
+/**
+ * Count one call on the organization's own key against its monthly limit.
+ * Each call reads the whole node collection, so the count is per organization.
+ */
+export async function consumeByoCall(
+  orgId: string,
+  yearMonth: string,
+  db: Firestore = getFirestore()
+): Promise<void> {
+  const ref = db.doc(`orgByoUsage/${orgId}`);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const used = (snap.get(`calls.${yearMonth}`) as number) || 0;
+    if (!withinByoLimit(used)) {
+      throw new HttpsError(
+        "resource-exhausted",
+        `This organization has reached its limit of ${BYO_MONTHLY_CALL_LIMIT} AI calls this month on its own key.`,
+        { reason: "byo-rate-limit" }
+      );
+    }
+    tx.set(ref, { calls: { [yearMonth]: used + 1 } }, { merge: true });
+  });
+}
+
 // The organization's provider settings and decrypted key, for server use.
+// An organization that no longer holds the key right (it dropped to the free
+// tier) has its stored key disconnected here and gets null: the key path is
+// closed on the next call.
 export async function loadProvider(
-  orgId: string
+  orgId: string,
+  db: Firestore = getFirestore()
 ): Promise<{ settings: ProviderSettings; apiKey: string } | null> {
-  const db = getFirestore();
   const [settings, secret] = await Promise.all([
     db.doc(`orgAiSettings/${orgId}`).get(),
     db.doc(`orgSecrets/${orgId}`).get()
   ]);
   if (!settings.exists || !secret.exists || !settings.get("provider")) return null;
+  const org = await loadOrg(orgId, db);
+  if (!mayUseOwnKey(org)) {
+    await disconnectProvider(orgId, "system:tier-downgrade", db);
+    return null;
+  }
   return {
     settings: {
       provider: settings.get("provider"),
@@ -70,11 +135,19 @@ function providerMessage(error: unknown): HttpsError {
 }
 
 /** Connect or change the organization's AI provider. Tests it first. */
-export const setAiSettings = onCall({ secrets: [aiKeyEncryptionKey] }, async (request) => {
+export const setAiSettings = onCall({ secrets: [aiKeyEncryptionKey] }, (request) =>
+  setAiSettingsHandler(request)
+);
+
+export async function setAiSettingsHandler(request: CallableRequest, db: Firestore = getFirestore()) {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
-  if (!(await canManageAi(orgId, auth.uid))) {
+  if (!(await canManageAi(orgId, auth.uid, db))) {
     throw new HttpsError("permission-denied", "Only admins and AI settings managers can do this.");
+  }
+  const org = await loadOrg(orgId, db);
+  if (!mayUseOwnKey(org)) {
+    throw new HttpsError("failed-precondition", FREE_TIER_KEY_REFUSAL, { reason: "free-tier-key" });
   }
   const provider = request.data?.provider as ProviderId;
   if (!PROVIDERS.includes(provider)) throw new HttpsError("invalid-argument", "Unknown provider.");
@@ -85,14 +158,13 @@ export const setAiSettings = onCall({ secrets: [aiKeyEncryptionKey] }, async (re
     throw new HttpsError("invalid-argument", "The endpoint must be an https:// address.");
   }
 
-  const db = getFirestore();
   // A new key replaces the stored one; without one, keep the stored key.
   let apiKey: string | undefined =
     typeof request.data?.apiKey == "string" && request.data.apiKey.trim()
       ? request.data.apiKey.trim()
       : undefined;
   if (!apiKey) {
-    const existing = await loadProvider(orgId);
+    const existing = await loadProvider(orgId, db);
     if (!existing) throw new HttpsError("invalid-argument", "An API key is required.");
     apiKey = existing.apiKey;
   }
@@ -122,7 +194,7 @@ export const setAiSettings = onCall({ secrets: [aiKeyEncryptionKey] }, async (re
   );
   await batch.commit();
   return { ok: true };
-});
+}
 
 /** Turn AI off for the organization: forget the provider and key. */
 export const disconnectAi = onCall(async (request) => {
