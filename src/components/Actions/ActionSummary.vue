@@ -102,17 +102,17 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'initiating'">
               <q-btn
                 :label="$t('Cancel')"
-                @click="actionService.send('CANCEL')"
+                @click="sendActionEvent('CANCEL')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Request approval')"
-                @click="actionService.send('REQUEST_APPROVAL')"
+                @click="sendActionEvent('REQUEST_APPROVAL')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Approval not needed')"
-                @click="actionService.send('APPROVAL_NOT_NEEDED')"
+                @click="sendActionEvent('APPROVAL_NOT_NEEDED')"
                 color="primary"
               />
             </q-btn-group>
@@ -120,12 +120,12 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'to_approve'">
               <q-btn
                 :label="$t('Approve')"
-                @click="actionService.send('APPROVE')"
+                @click="sendActionEvent('APPROVE')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Reject')"
-                @click="actionService.send('REJECT')"
+                @click="sendActionEvent('REJECT')"
                 color="primary"
               />
             </q-btn-group>
@@ -133,7 +133,7 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'rejected'">
               <q-btn
                 :label="$t('Request approval')"
-                @click="actionService.send('REQUEST_APPROVAL')"
+                @click="sendActionEvent('REQUEST_APPROVAL')"
                 color="primary"
               />
             </q-btn-group>
@@ -141,17 +141,17 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'eligible'">
               <q-btn
                 :label="$t('Approval needed')"
-                @click="actionService.send('APPROVAL_NEEDED')"
+                @click="sendActionEvent('APPROVAL_NEEDED')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Cancel')"
-                @click="actionService.send('CANCEL')"
+                @click="sendActionEvent('CANCEL')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Mark as done')"
-                @click="actionService.send('FINISH')"
+                @click="sendActionEvent('FINISH')"
                 color="primary"
               />
             </q-btn-group>
@@ -159,17 +159,17 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'approved'">
               <q-btn
                 :label="$t('Re-approval needed')"
-                @click="actionService.send('APPROVAL_NEEDED')"
+                @click="sendActionEvent('APPROVAL_NEEDED')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Request to cancel')"
-                @click="actionService.send('REQUEST_CANCELLATION')"
+                @click="sendActionEvent('REQUEST_CANCELLATION')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Mark as done')"
-                @click="actionService.send('FINISH')"
+                @click="sendActionEvent('FINISH')"
                 color="primary"
               />
             </q-btn-group>
@@ -177,7 +177,7 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'done'">
               <q-btn
                 :label="$t('Revert to eligible')"
-                @click="actionService.send('REVERT_FINISH')"
+                @click="sendActionEvent('REVERT_FINISH')"
                 color="primary"
               />
             </q-btn-group>
@@ -187,12 +187,12 @@
             >
               <q-btn
                 :label="$t('Reject cancellation')"
-                @click="actionService.send('REJECT_CANCELLATION')"
+                @click="sendActionEvent('REJECT_CANCELLATION')"
                 color="primary"
               />
               <q-btn
                 :label="$t('Approve cancellation')"
-                @click="actionService.send('APPROVE_CANCELLATION')"
+                @click="sendActionEvent('APPROVE_CANCELLATION')"
                 color="primary"
               />
             </q-btn-group>
@@ -200,7 +200,7 @@
             <q-btn-group v-if="uiAction.actionMchState.value == 'canceled'">
               <q-btn
                 :label="$t('Revive')"
-                @click="actionService.send('REVIVE')"
+                @click="sendActionEvent('REVIVE')"
                 color="primary"
               />
             </q-btn-group>
@@ -885,8 +885,7 @@ import { useModelStore } from "@/store/store-model";
 import { useCalcResultsStore } from "@/store/store-calcResults";
 import { useActionsStore } from "@/store/store-actions";
 import { useUiActionStore } from "@/store/store-uiAction";
-import { interpret } from "xstate";
-import { actionMachine } from "@/state-machines/machine-action";
+import { actionMachine } from "@/core/fsm";
 import { formatNumber } from "@/utils/util-formatNumber";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import idb from "@/api/idb";
@@ -964,7 +963,6 @@ export default {
       showAddRoleCost: false,
       addingRoleCost: false,
       newRoleCost: { name: "", cost: null },
-      actionService: interpret(actionMachine),
       actionStateContext: null,
     };
   },
@@ -1267,21 +1265,13 @@ export default {
       useActionsStore(this.$pinia).updateAction(payload);
     },
 
+    sendActionEvent(event) {
+      // pure transition, validated inside the store before it is applied
+      useUiActionStore(this.$pinia).sendActionEvent(event);
+    },
+
     async loadAction(newAction) {
-      // Start with the machine's initial context
-      this.actionStateContext = actionMachine.context;
-
-      //start actionService
-      this.actionService
-        .onTransition((state) => {
-          // Update the current state component data property with the next state
-          this.actionMchState = state;
-          useUiActionStore(this.$pinia).setActionMchState(state);
-
-          // Update the context component data property with the updated context
-          this.actionStateContext = state.context;
-        })
-        .start();
+      this.actionStateContext = null;
       useUiActionStore(this.$pinia).setUiAction({
         id: newAction.id,
         ...newAction,
@@ -1292,9 +1282,9 @@ export default {
 
       // Start with saved state or the machine's initial state
       if (!this.uiAction.actionMchState.hasOwnProperty("value")) {
-        useUiActionStore(this.$pinia).setActionMchState(
-          actionMachine.initialState
-        );
+        useUiActionStore(this.$pinia).setActionMchState({
+          value: actionMachine.initial
+        });
         //console.log("set to initial state: ", this.uiAction.actionMchState);
       } else {
         //console.log("existing state: ", this.uiAction.actionMchState);
@@ -1356,7 +1346,6 @@ export default {
   },
 
   unmounted() {
-    this.actionService.stop();
   },
   watch: {
     action: {

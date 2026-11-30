@@ -1,3 +1,4 @@
+import { deriveActionState, nextActionState } from "@/core/fsm";
 import { defineStore } from "pinia";
 
 const fieldsToIgnoreForUiActionChanged = [
@@ -105,6 +106,15 @@ export const useUiActionStore = defineStore("uiAction", {
 
     setActionMchState(actionMchState) {
       this.uiAction.actionMchState = Object.assign({}, actionMchState);
+    },
+
+    // Apply an FSM event: the pure transition table decides, illegal events are ignored.
+    sendActionEvent(event) {
+      const current = deriveActionState(this.uiAction);
+      const next = nextActionState(current, event);
+      if (next === null) return false;
+      this.setActionMchState({ value: next });
+      return true;
     },
 
     addImpact(impact) {
