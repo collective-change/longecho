@@ -7,30 +7,42 @@ import { evaluateAiAllowance } from "./starterAllowance";
 import { BYO_MONTHLY_CALL_LIMIT, FREE_TIER_KEY_REFUSAL, mayUseOwnKey } from "./keyPolicy";
 import { seal } from "./keyBox";
 
-type Doc = Record<string, any>;
+type Doc = Record<string, unknown>;
+
+interface FakeRef {
+  path: string;
+  get: () => Promise<{
+    exists: boolean;
+    data: () => Doc | undefined;
+    get: (f: string) => unknown;
+  }>;
+  set: (d: Doc, opts?: { merge?: boolean }) => Promise<void>;
+}
 
 // A tiny in-memory Firestore: documents, set(merge), batch, transactions.
 function fakeDb(initial: Record<string, Doc>) {
   const store: Record<string, Doc> = JSON.parse(JSON.stringify(initial));
-  const isDelete = (v: unknown) => !!v && typeof v === "object" && (v as any).isEqual?.(FieldValue.delete());
+  const isDelete = (v: unknown) =>
+    !!v && typeof v === "object" && typeof (v as Record<string, unknown>).isEqual === "function" &&
+    (v as { isEqual: (o: unknown) => boolean }).isEqual(FieldValue.delete());
   const isSentinel = (v: unknown) =>
-    !!v && typeof v === "object" && (v as any).constructor?.name?.includes("Transform");
+    !!v && typeof v === "object" && Boolean((v as { constructor?: { name?: string } }).constructor?.name?.includes("Transform"));
   function merge(target: Doc, data: Doc) {
     for (const [k, v] of Object.entries(data)) {
       if (isDelete(v)) delete target[k];
       else if (isSentinel(v)) target[k] = "server-value";
       else if (v && typeof v === "object" && !Array.isArray(v)) {
-        target[k] = target[k] || {};
-        merge(target[k], v as Doc);
+        target[k] = (target[k] as Doc) || {};
+        merge(target[k] as Doc, v as Doc);
       } else target[k] = v;
     }
   }
-  const ref = (path: string) => ({
+  const ref = (path: string): FakeRef => ({
     path,
     get: async () => ({
       exists: path in store,
       data: () => store[path],
-      get: (f: string) => f.split(".").reduce((o: any, k) => (o == null ? undefined : o[k]), store[path])
+      get: (f: string) => f.split(".").reduce<unknown>((o, k) => (o && typeof o === "object" ? (o as Record<string, unknown>)[k] : undefined), store[path])
     }),
     set: async (d: Doc, opts?: { merge?: boolean }) => {
       if (opts?.merge) merge((store[path] = store[path] || {}), d);
@@ -42,13 +54,13 @@ function fakeDb(initial: Record<string, Doc>) {
     batch: () => {
       const ops: Array<() => void> = [];
       return {
-        set: (r: any, d: Doc, o?: any) => ops.push(() => void r.set(d, o)),
-        delete: (r: any) => ops.push(() => void delete store[r.path]),
+        set: (r: FakeRef, d: Doc, o?: { merge?: boolean }) => ops.push(() => void r.set(d, o)),
+        delete: (r: FakeRef) => ops.push(() => void delete store[r.path]),
         commit: async () => ops.forEach((op) => op())
       };
     },
-    runTransaction: async (cb: (tx: any) => Promise<void>) =>
-      cb({ get: (r: any) => r.get(), set: (r: any, d: Doc, o?: any) => void r.set(d, o) })
+    runTransaction: async (cb: (tx: { get: (r: FakeRef) => ReturnType<FakeRef["get"]>; set: (r: FakeRef, d: Doc, o?: { merge?: boolean }) => void }) => Promise<void>) =>
+      cb({ get: (r: FakeRef) => r.get(), set: (r: FakeRef, d: Doc, o?: { merge?: boolean }) => void r.set(d, o) })
   };
   return { db: db as unknown as Firestore, store };
 }
@@ -165,7 +177,7 @@ test("the per-organization limit bounds a 10,000-calls-a-month case", async () =
   assert.equal(served, BYO_MONTHLY_CALL_LIMIT);
   assert.equal(refused, 10_000 - BYO_MONTHLY_CALL_LIMIT);
   assert.ok(served < 10_000);
-  assert.equal(store["orgByoUsage/o1"].calls["2026-11"], BYO_MONTHLY_CALL_LIMIT);
+  assert.equal((store["orgByoUsage/o1"].calls as Record<string, number>)["2026-11"], BYO_MONTHLY_CALL_LIMIT);
   // A new month starts fresh; another org is unaffected.
   await consumeByoCall("o1", "2026-12", db);
   await consumeByoCall("o2", "2026-11", db);
