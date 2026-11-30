@@ -4,6 +4,61 @@ import { register } from "register-service-worker";
 // events passes a ServiceWorkerRegistration instance in their arguments.
 // ServiceWorkerRegistration: https://developer.mozilla.org/en-US/docs/Web/API/ServiceWorkerRegistration
 
+// ---- Silent, guarded auto-reload on a new service worker ------------------
+// A new SW activates immediately and claims this page (skipWaiting +
+// clientsClaim), which fires `controllerchange`. We then reload ONCE so the tab
+// stops running the old bundle - but never on the first install, and never
+// while the user could lose work.
+const SAFE_RETRY_MS = 5000;
+// Elements the user has typed into (the app has no shared "dirty" signal, so
+// we track real user input events ourselves).
+const touchedInputs = new WeakSet();
+document.addEventListener(
+  "input",
+  (e) => {
+    if (e.isTrusted && e.target) touchedInputs.add(e.target);
+  },
+  true
+);
+
+function isSafeToReload() {
+  // Any open Quasar dialog (or menu-less modal) blocks the reload.
+  if (document.querySelector(".q-dialog, .q-dialog__inner")) return false;
+  // Any connected, user-edited field that still holds text blocks it.
+  const fields = document.querySelectorAll(
+    "input, textarea, [contenteditable='true']"
+  );
+  for (const el of fields) {
+    if (!touchedInputs.has(el)) continue;
+    const value = "value" in el ? el.value : el.textContent;
+    if (value && String(value).trim() !== "") return false;
+  }
+  return true;
+}
+
+if ("serviceWorker" in navigator) {
+  // Only a *change* of controller is an update; null -> controller is the
+  // first install and must not reload.
+  let hadController = !!navigator.serviceWorker.controller;
+  let reloading = false;
+  const reloadWhenSafe = () => {
+    if (reloading) return;
+    if (isSafeToReload()) {
+      reloading = true;
+      window.location.reload();
+    } else {
+      setTimeout(reloadWhenSafe, SAFE_RETRY_MS); // next safe moment
+    }
+  };
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!hadController) {
+      hadController = true; // first install: just remember it
+      return;
+    }
+    reloadWhenSafe();
+  });
+}
+
 register(import.meta.env.QUASAR_SERVICE_WORKER_FILE, {
   // The registrationOptions object will be passed as the second argument
   // to ServiceWorkerContainer.register()
@@ -28,8 +83,9 @@ register(import.meta.env.QUASAR_SERVICE_WORKER_FILE, {
   },
 
   updated(/* registration */) {
-    console.log("New content is available; please refresh.");
-    window.dispatchEvent(new CustomEvent("longecho-update-available"));
+    // No toast: the new SW takes control by itself (skipWaiting + clientsClaim)
+    // and the controllerchange handler below reloads the page.
+    console.log("New content is available; reloading when safe.");
   },
 
   offline() {
