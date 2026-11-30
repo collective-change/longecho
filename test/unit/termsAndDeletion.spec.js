@@ -95,7 +95,7 @@ describe("MIPA-35: Terms of Service, Audited Privacy & Deletion Paths", () => {
       // Tier names & pricing
       expect(text).toContain("Community Tier ($0)");
       expect(text).toContain("Starter Tier ($29/month)");
-      expect(text).toContain("Growth Tier ($79/month)");
+      expect(text).toContain("Growth Tier ($99/month)");
       expect(text).toContain("Pro Tier ($199/month)");
       expect(text).toContain("Enterprise Tier");
 

@@ -107,7 +107,7 @@ describe("MIPA-36: Production Monitoring, Alerting & Support Intake", () => {
       expect(text).toContain("Stated Response Expectations");
       expect(text).toContain("Community ($0):");
       expect(text).toContain("Starter ($29/mo):");
-      expect(text).toContain("Growth ($79/mo):");
+      expect(text).toContain("Growth ($99/mo):");
       expect(text).toContain("Pro ($199/mo):");
       expect(text).toContain("Enterprise:");
 

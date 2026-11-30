@@ -69,7 +69,7 @@
             </div>
             <div class="col-12 col-sm-6">
               <div class="q-pa-xs bg-blue-1 rounded-borders">
-                <span class="text-weight-bold text-primary">Growth ($79/mo):</span>
+                <span class="text-weight-bold text-primary">Growth ($99/mo):</span>
                 <span class="text-grey-8 q-ml-xs">24 business hours</span>
               </div>
             </div>

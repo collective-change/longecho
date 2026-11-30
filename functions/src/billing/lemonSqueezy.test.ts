@@ -92,8 +92,8 @@ test("MIPA-27: FALLBACK_TIER_PRICES contains correct monthly and annual prices i
   assert.equal(FALLBACK_TIER_PRICES.starter.monthly, 29);
   assert.equal(FALLBACK_TIER_PRICES.starter.annual, 290);
 
-  assert.equal(FALLBACK_TIER_PRICES.growth.monthly, 79);
-  assert.equal(FALLBACK_TIER_PRICES.growth.annual, 790);
+  assert.equal(FALLBACK_TIER_PRICES.growth.monthly, 99);
+  assert.equal(FALLBACK_TIER_PRICES.growth.annual, 990);
 
   assert.equal(FALLBACK_TIER_PRICES.pro.monthly, 199);
   assert.equal(FALLBACK_TIER_PRICES.pro.annual, 1990);

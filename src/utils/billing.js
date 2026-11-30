@@ -22,8 +22,8 @@ export const TIER_DEFINITIONS = {
     key: "growth",
     name: "Growth",
     seatLimit: 20,
-    priceMonthly: 79,
-    priceAnnual: 790,
+    priceMonthly: 99,
+    priceAnnual: 990,
     features: ["20 collaborating members", "Multi-model portfolio optimizer", "Immutable governance snapshots", "Priority email support"]
   },
   pro: {

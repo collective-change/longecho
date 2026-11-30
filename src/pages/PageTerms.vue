@@ -56,7 +56,7 @@ export default {
           items: [
             "Community Tier ($0): A free tier designed for individuals, small non-profits, and students. The free tier serves as our primary mission delivery mechanism and is subsidized by paid tiers. It includes 1 active model builder seat, client-side simulation engine, standard planetary and social boundary indicators, and 1 lifetime publication right.",
             "Starter Tier ($29/month): Up to 5 collaborating seats sharing a model, unlimited models and actions, Bring-Your-Own AI key integration, and Monte Carlo risk bounds.",
-            "Growth Tier ($79/month): Up to 20 collaborating seats, multi-model portfolio optimization, immutable governance snapshots, and priority support.",
+            "Growth Tier ($99/month): Up to 20 collaborating seats, multi-model portfolio optimization, immutable governance snapshots, and priority support.",
             "Pro Tier ($199/month): Up to 50 collaborating seats, printable and official decision brief exports, and kept-current publication records.",
             "Enterprise Tier: Transparently published pricing for 150+ seats, custom archetypes, priority compute, and formal service commitments. Pricing is always published on the page without forced sales calls.",
           ],

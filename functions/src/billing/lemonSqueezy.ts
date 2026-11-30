@@ -100,8 +100,8 @@ export const FALLBACK_TIER_PRICES: Record<string, Record<"monthly" | "annual", n
     annual: 290
   },
   growth: {
-    monthly: 79,
-    annual: 790
+    monthly: 99,
+    annual: 990
   },
   pro: {
     monthly: 199,
