@@ -24,6 +24,10 @@
         "function": "collectTelemetry"
       },
       {
+        "source": "/api/confirm-academic",
+        "function": "confirmAcademicEmail"
+      },
+      {
         "source": "**",
         "destination": "/index.html"
       }

@@ -8,6 +8,8 @@ import {
 import { systemAiProviderKey } from "./keyBox";
 import { FALLBACK_TIER_PRICES } from "../billing/lemonSqueezy";
 import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
+import { IdentityDocData, resolveIdentityPool } from "../eligibility/identityPool";
+import { getEligibilityConfig } from "../eligibility/config";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -575,7 +577,27 @@ export async function verifyAndConsumeAiCredit(
       // Monthly usage counters. creditsUsed is the FREE counter the ceiling guards; paid use is counted apart.
       const globalMonthlyUsed = (globalDoc.get("creditsUsed") as number) || 0;
       const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number>) || {};
-      const orgMonthlyUsed = monthlyUsageMap[yearMonth] || 0;
+      let orgMonthlyUsed = monthlyUsageMap[yearMonth] || 0;
+
+      // A verified non-profit's free pool follows its legal identity (統編 / EIN), not the org
+      // document, so N chapters share one pool (todo337). An unverified, revoked or overdue identity
+      // is metered per org as before.
+      const identityKey = orgDoc.get("verifiedIdentityKey") as string | undefined;
+      let identityRef: FirebaseFirestore.DocumentReference | null = null;
+      if (identityKey) {
+        const ref = db.doc(`identities/${identityKey}`);
+        const identityDoc = await tx.get(ref);
+        const pool = resolveIdentityPool(
+          identityDoc.exists ? (identityDoc.data() as IdentityDocData) : undefined,
+          yearMonth,
+          new Date(),
+          getEligibilityConfig()
+        );
+        if (pool.active) {
+          identityRef = ref;
+          orgMonthlyUsed = pool.used;
+        }
+      }
 
       const paid = isPaidTier(subscriptionTier);
 
@@ -641,6 +663,10 @@ export async function verifyAndConsumeAiCredit(
         },
         { merge: true }
       );
+
+      if (identityRef) {
+        tx.set(identityRef, { [`monthlyAiUsage.${yearMonth}`]: FieldValue.increment(weight) }, { merge: true });
+      }
 
       tx.set(
         globalUsageRef,
@@ -792,6 +818,14 @@ export async function refundAiCredit(
 
     const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
     const orgMonthlyDirect = orgDoc.get(`monthlyAiUsage.${resolvedYearMonth}`) as number | undefined;
+    // A verified non-profit's free pool lives on its identity document (todo337); refund it too.
+    const refundIdentityKey = orgDoc.get("verifiedIdentityKey") as string | undefined;
+    const refundIdentityRef = refundIdentityKey ? db.doc(`identities/${refundIdentityKey}`) : null;
+    const refundIdentityDoc = refundIdentityRef ? await tx.get(refundIdentityRef) : null;
+    const identityUsed = (refundIdentityDoc?.get(`monthlyAiUsage.${resolvedYearMonth}`) as number | undefined) ?? 0;
+    if (refundIdentityRef && pool === "free" && identityUsed > 0 && amount > 0) {
+      tx.set(refundIdentityRef, { [`monthlyAiUsage.${resolvedYearMonth}`]: FieldValue.increment(-Math.min(identityUsed, amount)) }, { merge: true });
+    }
     applyCreditDelta(
       tx as never,
       { userRef, orgRef, globalUsageRef },
@@ -980,6 +1014,13 @@ export const getAiAllowanceStatus = onCall(async (request) => {
   const globalMonthlyUsed = (globalDoc.get("creditsUsed") as number) || 0;
   const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number>) || {};
   const orgMonthlyUsed = monthlyUsageMap[yearMonth] || 0;
+  let poolMonthlyUsed = orgMonthlyUsed;
+  const statusIdentityKey = orgDoc.get("verifiedIdentityKey") as string | undefined;
+  if (statusIdentityKey) {
+    const idDoc = await db.doc(`identities/${statusIdentityKey}`).get();
+    const pool = resolveIdentityPool(idDoc.exists ? (idDoc.data() as IdentityDocData) : undefined, yearMonth, new Date(), getEligibilityConfig());
+    if (pool.active) poolMonthlyUsed = pool.used;
+  }
   const dynamicGlobalCeiling = await resolveGlobalMonthlyCeiling(db);
 
   return evaluateAiAllowance({
@@ -990,7 +1031,7 @@ export const getAiAllowanceStatus = onCall(async (request) => {
     hasByoKey,
     globalMonthlyUsed,
     globalMonthlyCeiling: dynamicGlobalCeiling,
-    orgMonthlyUsed,
+    orgMonthlyUsed: poolMonthlyUsed,
     orgMonthlyCeiling: getOrgStarterMonthlyCeiling()
   });
 });

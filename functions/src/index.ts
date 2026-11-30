@@ -8,6 +8,12 @@ export { setAiSettings, disconnectAi, setAiManagers } from "./ai/aiSettings";
 export { draftModel } from "./ai/draftModel";
 export { draftAction } from "./ai/draftAction";
 export { getAiAllowanceStatus } from "./ai/starterAllowance";
+export {
+  sendAcademicVerification,
+  confirmAcademicEmail,
+  claimFreeOrgCallable,
+  dailyEligibilityMaintenance
+} from "./eligibility/eligibility";
 export { recordAiUsageRow, generateAiOpCostReport, AI_USAGE_COLLECTION } from "./ai/usageMetering";
 export { exchangeWeChatCode } from "./wechatAuth";
 export { getPublicDossierActions } from "./publicDossier";
