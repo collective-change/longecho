@@ -805,7 +805,7 @@ test("MIPA-27: computeCurrentMrr aggregates active subscriptions with stored amo
       billingCycle: "monthly",
       paidAmount: 2900
     },
-    // 2. Growth monthly with fallback pricing (no stored amount -> $79)
+    // 2. Growth monthly with fallback pricing (no stored amount -> $99)
     {
       id: "org-2",
       subscriptionStatus: "active",
@@ -839,8 +839,8 @@ test("MIPA-27: computeCurrentMrr aggregates active subscriptions with stored amo
   const mockDb = createTransactionalMockDb({ orgsCollection: activeOrgs });
   const mrr = await computeCurrentMrr(mockDb as unknown as import("firebase-admin/firestore").Firestore);
 
-  // Expected MRR: 29 + 79 + (1990 / 12 = 165.8333) = 273.83
-  assert.ok(Math.abs(mrr - 273.83) < 0.05);
+  // Expected MRR: 29 + 99 + (1990 / 12 = 165.8333) = 293.83
+  assert.ok(Math.abs(mrr - 293.83) < 0.05);
 });
 
 test("MIPA-27 Fixture Cases: revenue 0 (floor), normal revenue (10%), and revenue read failure (fail closed)", async () => {
