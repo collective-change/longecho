@@ -834,6 +834,7 @@ export default {
   "aiAskAdmin": "Only admins and AI settings managers can change this. Ask {admins}.",
   "aiConnectTitle": "Connect a provider",
   "aiChangeTitle": "Change the provider",
+  "aiFreeTierKeyNotice": "Conectar su propia clave de API está disponible en planes de pago y para organizaciones educativas y sin fines de lucro verificadas. Para obtener más IA en el plan gratuito, agregue headroom (recarga) en su lugar.",
   "aiAnthropicHelp": "Create an API key in the Anthropic Console, and set a monthly spending limit there so costs stay predictable.",
   "aiCompatibleHelp": "Any service that offers the OpenAI chat completions API, such as OpenRouter, Azure OpenAI, Mistral or a self-hosted model. Enter its address, a model name and an API key.",
   "aiHttpsOnly": "The address must start with https://",
@@ -1344,7 +1345,7 @@ export default {
 
   // Starter AI Allowance
   "aiStarterAllowanceTitle": "Créditos iniciales de IA activos",
-  "aiStarterAllowanceDesc": "Incluye 10 operaciones gratuitas de redacción de IA (Claude 3.5 Haiku / GPT-4o-mini). Conecte su propia clave de API abajo para uso ilimitado.",
+  "aiStarterAllowanceDesc": "Incluye 10 operaciones gratuitas de redacción de IA (Claude 3.5 Haiku / GPT-4o-mini). Para obtener más IA en el plan gratuito, agregue headroom (recarga) o actualice su plan.",
 
   // Currency Selection
   "currency": "Moneda",

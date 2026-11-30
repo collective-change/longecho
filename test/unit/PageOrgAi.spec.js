@@ -22,7 +22,10 @@ function mountPageOrgAi(options = {}) {
     currentOrg: {
       id: "org-1",
       name: "Eco Foundation",
-      superAdmins: ["user-admin-1"]
+      superAdmins: ["user-admin-1"],
+      subscriptionTier: options.subscriptionTier !== undefined ? options.subscriptionTier : "growth",
+      verifiedStatus: options.verifiedStatus !== undefined ? options.verifiedStatus : undefined,
+      ...(options.currentOrg || {})
     }
   });
   useUsersStore(store).$patch({
@@ -47,6 +50,7 @@ function mountPageOrgAi(options = {}) {
         }
       },
       stubs: {
+        QPage: { template: "<div class='q-page'><slot /></div>" },
         "router-link": { template: "<a><slot /></a>" }
       }
     }
@@ -132,5 +136,75 @@ describe("PageOrgAi.vue", () => {
       apiKey: "sk-test-123456789"
     });
     expect(wrapper.vm.testResult.status).toBe("success");
+  });
+
+  describe("Free-tier organization key gating (todo390)", () => {
+    it("does not offer the connect-a-key form to a free-tier organization, and copy names headroom", () => {
+      const { wrapper } = mountPageOrgAi({ subscriptionTier: "community" });
+
+      expect(wrapper.vm.canUseOwnKey).toBe(false);
+
+      // Form and key inputs should not exist
+      expect(wrapper.find("form").exists()).toBe(false);
+      expect(wrapper.find(".preset-card").exists()).toBe(false);
+
+      // Free-tier notice should be rendered and name headroom
+      const notice = wrapper.find('[data-cy="free-tier-key-notice"]');
+      expect(notice.exists()).toBe(true);
+      expect(notice.text().toLowerCase()).toContain("headroom");
+      expect(wrapper.text()).toContain(wrapper.vm.$t("aiFreeTierKeyNotice"));
+    });
+
+    it("prevents calling setAiSettings when a free-tier organization invokes save", async () => {
+      const { wrapper } = mountPageOrgAi({ subscriptionTier: "community" });
+      const mockCall = vi.fn();
+      wrapper.vm.call = mockCall;
+      if (All.Dialog && All.Dialog.create) {
+        vi.spyOn(All.Dialog, "create").mockReturnValue({});
+      } else if (All.Dialog) {
+        All.Dialog.create = vi.fn().mockReturnValue({});
+      }
+
+      await wrapper.vm.save();
+      expect(mockCall).not.toHaveBeenCalled();
+    });
+
+    it("offers the connect-a-key form to a verified free-tier organization", () => {
+      const { wrapper } = mountPageOrgAi({
+        subscriptionTier: "community",
+        verifiedStatus: "nonprofit"
+      });
+
+      expect(wrapper.vm.canUseOwnKey).toBe(true);
+      expect(wrapper.find("form").exists()).toBe(true);
+      expect(wrapper.find('[data-cy="free-tier-key-notice"]').exists()).toBe(false);
+    });
+
+    it("offers the connect-a-key form to a paid-tier organization (starter)", () => {
+      const { wrapper } = mountPageOrgAi({ subscriptionTier: "starter" });
+
+      expect(wrapper.vm.canUseOwnKey).toBe(true);
+      expect(wrapper.find("form").exists()).toBe(true);
+      expect(wrapper.find('[data-cy="free-tier-key-notice"]').exists()).toBe(false);
+    });
+
+    it("ensures en-us and zh-tw key sentences do not promise unlimited operations and name headroom / upgrading", () => {
+      const en = messages["en-us"];
+      const zh = messages["zh-tw"];
+
+      // en-us
+      expect(en.aiStarterAllowanceDesc).not.toMatch(/unlimited/i);
+      expect(en.aiStarterAllowanceDesc).toMatch(/headroom/i);
+      expect(en.aiStarterAllowanceDesc).toMatch(/upgrade/i);
+      expect(en.aiFreeTierKeyNotice).toMatch(/headroom/i);
+      expect(en.aiFreeTierKeyNotice).toMatch(/paid/i);
+
+      // zh-tw
+      expect(zh.aiStarterAllowanceDesc).not.toContain("無限");
+      expect(zh.aiStarterAllowanceDesc).toContain("headroom");
+      expect(zh.aiStarterAllowanceDesc).toContain("升級");
+      expect(zh.aiFreeTierKeyNotice).toContain("headroom");
+      expect(zh.aiFreeTierKeyNotice).toContain("付費");
+    });
   });
 });

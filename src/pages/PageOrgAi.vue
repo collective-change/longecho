@@ -47,7 +47,33 @@
         <!-- Manage Provider Section -->
         <template v-if="canManage">
           <q-separator />
-          <q-card-section>
+
+          <!-- Free-tier notice (when custom keys are not allowed for this tier) -->
+          <q-card-section v-if="!canUseOwnKey" data-cy="free-tier-key-notice">
+            <div class="text-subtitle1 text-weight-medium q-mb-md">
+              {{ connected ? $t("aiChangeTitle") : $t("aiConnectTitle") }}
+            </div>
+            <q-banner rounded dense class="bg-blue-1 text-blue-10 q-pa-md">
+              <template v-slot:avatar>
+                <q-icon name="info" color="primary" />
+              </template>
+              <div class="text-body2">
+                {{ $t("aiFreeTierKeyNotice") }}
+              </div>
+            </q-banner>
+            <div v-if="connected" class="q-mt-md">
+              <q-btn
+                flat
+                no-caps
+                color="negative"
+                :label="$t('Disconnect')"
+                @click="disconnect"
+              />
+            </div>
+          </q-card-section>
+
+          <!-- Provider configuration form (paid or verified tiers) -->
+          <q-card-section v-else>
             <div class="text-subtitle1 text-weight-medium q-mb-md">
               {{ connected ? $t("aiChangeTitle") : $t("aiConnectTitle") }}
             </div>
@@ -320,6 +346,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebaseDb, firebaseFunctions, useEmulators } from "@/boot/firebase";
 import { showErrorMessage } from "@/utils/util-show-error-message";
+import { mayUseOwnKey } from "@/utils/aiKeyPolicy";
 
 export const PRESETS = [
   {
@@ -420,6 +447,9 @@ export default {
     isAdmin() {
       return !!this.currentOrg && (this.currentOrg.superAdmins || []).includes(this.userId);
     },
+    canUseOwnKey() {
+      return mayUseOwnKey(this.currentOrg);
+    },
     canManage() {
       return this.isAdmin || (this.settings.managers || []).includes(this.userId);
     },
@@ -489,6 +519,10 @@ export default {
       return this.$t("errNetworkAdvice");
     },
     async save() {
+      if (!this.canUseOwnKey) {
+        showErrorMessage(this.$t("aiConnectFailed"), this.$t("aiFreeTierKeyNotice"));
+        return;
+      }
       this.saving = true;
       this.testResult = { status: "idle", message: "", advice: "", timeMs: 0 };
       const startTime = Date.now();
