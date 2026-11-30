@@ -14,7 +14,8 @@ const ENV_KEYS = [
   "messagingSenderId",
   "appId",
   "promptToReloadNumber",
-  "useEmulators"
+  "useEmulators",
+  "VITE_OPERATOR_NAME"
 ];
 
 export default defineConfig(ctx => {

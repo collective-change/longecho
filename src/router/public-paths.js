@@ -9,7 +9,9 @@ export const PUBLIC_PATHS = [
   "/terms",
   "/settings/help",
   "/help",
-  "/coverage"
+  "/coverage",
+  "/complaints",
+  "/complaints/register"
 ];
 
 /**
@@ -25,5 +27,6 @@ export function isPublicPath(path) {
   if (PUBLIC_PATHS.includes(path)) return true;
   if (path.startsWith("/m/")) return true;
   if (path.startsWith("/records/")) return true;
+  if (path.startsWith("/complaints/receipt/")) return true;
   return false;
 }
