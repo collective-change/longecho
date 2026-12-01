@@ -410,12 +410,33 @@ export function getSystemAiProvider(): SystemProviderInfo | null {
     return null;
   }
 
+  // Explicit, env-driven configuration (functions/.env): AI_MODEL_PROVIDER, AI_MODEL_NAME, AI_MODEL_BASE_URL.
+  const envProvider = (process.env.AI_MODEL_PROVIDER || "").trim();
+  const envModel = (process.env.AI_MODEL_NAME || "").trim();
+  const envBaseUrl = (process.env.AI_MODEL_BASE_URL || "").trim();
+  if (envProvider === "anthropic") {
+    return {
+      settings: { provider: "anthropic", model: envModel || DEFAULT_SYSTEM_ANTHROPIC_MODEL },
+      apiKey
+    };
+  }
+  if (envProvider === "openai-compatible") {
+    return {
+      settings: {
+        provider: "openai-compatible",
+        model: envModel || DEFAULT_SYSTEM_OPENAI_MODEL,
+        baseUrl: envBaseUrl || "https://api.openai.com/v1"
+      },
+      apiKey
+    };
+  }
+
   if (process.env.OPENAI_API_KEY && !process.env.ANTHROPIC_API_KEY && !process.env.SYSTEM_AI_PROVIDER_KEY) {
     return {
       settings: {
         provider: "openai-compatible",
-        model: DEFAULT_SYSTEM_OPENAI_MODEL,
-        baseUrl: "https://api.openai.com/v1"
+        model: envModel || DEFAULT_SYSTEM_OPENAI_MODEL,
+        baseUrl: envBaseUrl || "https://api.openai.com/v1"
       },
       apiKey
     };
@@ -424,12 +445,11 @@ export function getSystemAiProvider(): SystemProviderInfo | null {
   return {
     settings: {
       provider: "anthropic",
-      model: DEFAULT_SYSTEM_ANTHROPIC_MODEL
+      model: envModel || DEFAULT_SYSTEM_ANTHROPIC_MODEL
     },
     apiKey
   };
 }
-
 export type AuditOutcome = "success" | "failure" | "unknown" | "refunded";
 
 export interface SystemAuditLogData {
