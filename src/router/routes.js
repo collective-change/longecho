@@ -13,6 +13,11 @@ const routes = [
       { path: "/settings/help", component: () => import("@/pages/PageHelp.vue") },
       { path: "/help", redirect: "/settings/help" },
       { path: "/auth", component: () => import("@/pages/PageAuth.vue") },
+      {
+        path: "/auth/reset-password",
+        name: "reset-password",
+        component: () => import("@/pages/ResetPassword.vue")
+      },
       { path: "/privacy", component: () => import("@/pages/PagePrivacy.vue") },
       { path: "/instrumentation", component: () => import("@/pages/PageInstrumentation.vue") },
       { path: "/terms", component: () => import("@/pages/PageTerms.vue") },

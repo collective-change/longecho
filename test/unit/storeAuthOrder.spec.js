@@ -53,6 +53,8 @@ vi.mock("firebase/auth", () => ({
   signInWithEmailAndPassword: (...args) => mockSignInWithEmailAndPassword(...args),
   signOut: (...args) => mockSignOut(...args),
   sendPasswordResetEmail: vi.fn(),
+  verifyPasswordResetCode: vi.fn(),
+  confirmPasswordReset: vi.fn(),
   onAuthStateChanged: (...args) => mockOnAuthStateChanged(...args),
   sendEmailVerification: (...args) => mockSendEmailVerification(...args),
   signInWithPopup: vi.fn(),

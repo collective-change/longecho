@@ -4,6 +4,7 @@ export const PUBLIC_PATHS = [
   "/about",
   "/landing",
   "/auth",
+  "/auth/reset-password",
   "/privacy",
   "/instrumentation",
   "/terms",

@@ -8,6 +8,8 @@ import {
   signInWithEmailAndPassword,
   signOut,
   sendPasswordResetEmail,
+  verifyPasswordResetCode,
+  confirmPasswordReset,
   onAuthStateChanged,
   sendEmailVerification,
   signInWithPopup,
@@ -22,6 +24,7 @@ import { isPublicPath } from "@/router/public-paths";
 import { i18n } from "@/boot/i18n";
 import { verifyUserAccess } from "@/utils/earlyAccess";
 import { measure } from "@/utils/measure";
+import { logger } from "@/utils/logger";
 import { useUsersStore } from "./store-users";
 import { useOrgsStore } from "./store-orgs";
 
@@ -308,6 +311,37 @@ export const useAuthStore = defineStore("auth", {
         Notify.create(i18n.global.t("toastEmailSent"));
       } catch (error) {
         showErrorMessage("Error", error.message);
+      }
+    },
+
+    async verifyPasswordResetCode(oobCode) {
+      try {
+        const email = await verifyPasswordResetCode(firebaseAuth, oobCode);
+        logger.info("Verified password reset action code", {
+          action: "auth.verifyPasswordResetCode"
+        });
+        return email;
+      } catch (error) {
+        logger.warn("Failed to verify password reset action code", {
+          action: "auth.verifyPasswordResetCode",
+          errorCode: error?.code || "unknown"
+        });
+        throw error;
+      }
+    },
+
+    async confirmPasswordReset({ oobCode, newPassword }) {
+      try {
+        await confirmPasswordReset(firebaseAuth, oobCode, newPassword);
+        logger.info("Confirmed password reset", {
+          action: "auth.confirmPasswordReset"
+        });
+      } catch (error) {
+        logger.warn("Failed to confirm password reset", {
+          action: "auth.confirmPasswordReset",
+          errorCode: error?.code || "unknown"
+        });
+        throw error;
       }
     },
 

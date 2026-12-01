@@ -1018,6 +1018,26 @@ export interface PasswordResetOptions extends SendEmailOptions {
 }
 
 /**
+ * Rewrites Firebase Auth's `/__/auth/action?mode=resetPassword&oobCode=...` link
+ * to our branded in-app `/auth/reset-password` route while preserving emulator/test links.
+ */
+export function toInAppPasswordResetLink(rawLink: string, baseUrl: string): string {
+  const cleanBase = baseUrl.replace(/\/+$/, "");
+  try {
+    const parsed = new URL(rawLink);
+    if (parsed.pathname.endsWith("/__/auth/action")) {
+      const oobCode = parsed.searchParams.get("oobCode");
+      if (oobCode) {
+        return `${cleanBase}/auth/reset-password?mode=resetPassword&oobCode=${encodeURIComponent(oobCode)}`;
+      }
+    }
+  } catch {
+    // Leave non-URL links untouched.
+  }
+  return rawLink;
+}
+
+/**
  * Generates a Firebase Auth password-reset link and sends it via the
  * transactional email dispatcher with rate limiting and silent unknown-user protection.
  */
@@ -1032,7 +1052,7 @@ export async function executePasswordResetRequest(
   }
 
   const baseUrl = (params.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
-  const continueUrl = `${baseUrl}/auth`;
+  const continueUrl = `${baseUrl}/auth/reset-password`;
 
   const rateLimit = await checkAndRecordEmailRateLimit(db, {
     recipientEmail: cleanEmail,
@@ -1073,9 +1093,10 @@ export async function executePasswordResetRequest(
     (process.env.NODE_ENV !== "production" && !options.requireLiveProvider);
 
   try {
-    resetLink = options.generateResetLink
+    const generated = options.generateResetLink
       ? await options.generateResetLink(cleanEmail, continueUrl)
       : await getAuth().generatePasswordResetLink(cleanEmail, { url: continueUrl });
+    resetLink = toInAppPasswordResetLink(generated, baseUrl);
   } catch (err: unknown) {
     const code = (err as { code?: string })?.code || "";
     if (code === "auth/user-not-found") {
