@@ -198,7 +198,7 @@ describe("Model Governance Snapshots & Decision Provenance Engine", () => {
 
   describe("Localization Standard Compliance", () => {
     it("ensures zero Chinese characters in src/i18n/en-us/index.js", () => {
-      const enUsPath = path.resolve(__dirname, "../../src/i18n/en-us/index.js");
+      const enUsPath = path.resolve(process.cwd(), "src/i18n/en-us/index.js");
       const enUsContent = fs.readFileSync(enUsPath, "utf-8");
       const chineseCharMatch = enUsContent.match(/[\u4e00-\u9fff]/g);
 
