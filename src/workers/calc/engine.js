@@ -7,12 +7,14 @@ import { create, all } from "mathjs";
 import { evaluateGuardrailViolations } from "@/utils/guardrails";
 import { isCurrencyRoleNode } from "@/utils/util-model-draft";
 import { signedSqrt } from "@/utils/leverage";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 import {
   getCounterfactualMethodLabel,
   formatCounterfactualStatement,
   ARM_TYPES,
   VALUE_FLAGS
 } from "@/utils/counterfactual";
+import { createUnitRegistry, isDimensionalMismatchError } from "./units";
 
 /**
  * @param {object} ports
@@ -29,7 +31,7 @@ export function createCalcEngine(ports) {
   // Shared state between functions. These used to be implicit globals, which
   // throw in strict mode (module workers are always strict).
   let scenario, timeSPoints, expectedUnit, expressionsArray, expectedUnits;
-  let prevItem, nodes;
+  let prevItem, nodes, unitRegistry;
 
   const parser = math.parser();
   const mipaIdbVersion = 3;
@@ -1269,8 +1271,11 @@ export function createCalcEngine(ports) {
                 perf.evalTime += t1 - t0;
               } catch (err) {
                 sim.errorOccurred = true;
+                const errorType = isDimensionalMismatchError(err)
+                  ? "Unit mismatch"
+                  : "Evaluation error";
                 ports.post({
-                  errorType: "Evaluation error",
+                  errorType,
                   errorMessage: `For node "${
                     sim.sortedNodes[nodeIndex].name
                   }",  <br/> ${err} <br/> (node ${nodeIndex +
@@ -1417,25 +1422,26 @@ export function createCalcEngine(ports) {
 
   function checkUnits(sim, nodeIndex) {
     expectedUnit = sim.expectedUnits[nodeIndex];
+    const currentNode = sim.sortedNodes[nodeIndex];
+    const val = sim.scope["$" + currentNode.id];
     if (
       // calculation result is a unitless number and the expected isn't
-      (typeof sim.scope["$" + sim.sortedNodes[nodeIndex].id] == "number" &&
-        sim.expectedUnits[nodeIndex].units.length > 0) ||
+      (typeof val == "number" && expectedUnit.units.length > 0) ||
       // or calculation result is an object (should be a math.unit) and
       // doesn't have the same base as the expected unit
-      (typeof sim.scope["$" + sim.sortedNodes[nodeIndex].id] == "object" &&
-        !sim.expectedUnits[nodeIndex].equalBase(
-          sim.scope["$" + sim.sortedNodes[nodeIndex].id]
-        ) &&
-        !sim.scope["$" + sim.sortedNodes[nodeIndex].id].equalBase(
-          sim.expectedUnits[nodeIndex]
-        ))
-    )
+      (val !== null &&
+        typeof val == "object" &&
+        !expectedUnit.equalBase(val) &&
+        !val.equalBase(expectedUnit))
+    ) {
+      const expectedLabel = unitRegistry.formatExpectedUnitForError(
+        expectedUnit,
+        currentNode.unit
+      );
       throw `dimensions of expected units and calculated units do not match.
-                <br/> Expected unit: "${expectedUnit.toString()}"
-                <br/> Calculated result: "${sim.scope[
-                  "$" + sim.sortedNodes[nodeIndex].id
-                ].toString()}"`;
+                <br/> Expected unit: "${expectedLabel}"
+                <br/> Calculated result: "${val.toString()}"`;
+    }
   }
 
   function composeTimeSeries(sim) {
@@ -1663,6 +1669,13 @@ export function createCalcEngine(ports) {
       }
     });
 
+    const strictDimensionalSafety = isFeatureEnabled(
+      "strictDimensionalSafety",
+      { orgId: data.orgId, userId: data.currentUserId },
+      true
+    );
+    unitRegistry = createUnitRegistry(math, { strict: strictDimensionalSafety });
+
     sim.calcTimeLog.push({ stage: "prepEnv", endTime: new Date() });
     sim.customVariables = data.customVariables || data.model?.customVariables || null;
     registerCustomVariableUnits(sim.customVariables);
@@ -1810,79 +1823,28 @@ export function createCalcEngine(ports) {
       "";
 
     if (typeof rawValue === "number") {
-      return createUnitValueWithFallback(rawValue, effectiveUnit);
+      return unitRegistry.createUnitValue(rawValue, effectiveUnit);
     }
     if (typeof rawValue === "string") {
       const trimmed = rawValue.trim();
       const asNum = Number(trimmed);
       if (trimmed !== "" && !isNaN(asNum)) {
-        return createUnitValueWithFallback(asNum, effectiveUnit);
+        return unitRegistry.createUnitValue(asNum, effectiveUnit);
+      }
+      if (effectiveUnit) {
+        unitRegistry.registerUnitExpression(effectiveUnit);
       }
       const evaluated = math.evaluate(trimmed);
       if (math.isUnit(evaluated)) {
         return evaluated;
       }
       if (typeof evaluated === "number") {
-        return createUnitValueWithFallback(evaluated, effectiveUnit);
+        return unitRegistry.createUnitValue(evaluated, effectiveUnit);
       }
       return evaluated;
     }
     const fallbackNum = Number(rawValue);
-    return createUnitValueWithFallback(fallbackNum, effectiveUnit);
-  }
-
-  const VALID_CUSTOM_UNIT_RE = /^[A-Za-z][A-Za-z0-9]*$/;
-
-  function tryRegisterCustomUnit(unitStr) {
-    if (typeof unitStr !== "string") return false;
-    const trimmed = unitStr.trim();
-    if (!trimmed) return false;
-    try {
-      math.unit(trimmed);
-      return true;
-    } catch {
-      if (!VALID_CUSTOM_UNIT_RE.test(trimmed)) return false;
-      // Avoid shadowing mathjs built-in functions or constants (e.g. e, i, pi, max, delay).
-      if (trimmed in math) return false;
-      try {
-        math.createUnit(trimmed);
-        return true;
-      } catch {
-        return false;
-      }
-    }
-  }
-
-  function resolveExpectedUnit(unitStr) {
-    if (typeof unitStr !== "string" || unitStr.trim() === "") {
-      return math.unit("");
-    }
-    const trimmed = unitStr.trim();
-    try {
-      return math.unit(trimmed);
-    } catch {
-      if (tryRegisterCustomUnit(trimmed)) {
-        try {
-          return math.unit(trimmed);
-        } catch {
-          return math.unit("");
-        }
-      }
-      return math.unit("");
-    }
-  }
-
-  function createUnitValueWithFallback(value, unitStr) {
-    if (math.isUnit(value)) return value;
-    const numeric = Number(value);
-    if (typeof unitStr === "string" && unitStr.trim() !== "") {
-      try {
-        return math.unit(numeric, unitStr.trim());
-      } catch {
-        return numeric;
-      }
-    }
-    return numeric;
+    return unitRegistry.createUnitValue(fallbackNum, effectiveUnit);
   }
 
   function registerCustomVariableUnits(customVars) {
@@ -1892,7 +1854,7 @@ export function createCalcEngine(ports) {
       : Object.values(customVars);
     for (const v of entries) {
       if (v && v.unit && typeof v.unit === "string" && v.unit.trim()) {
-        tryRegisterCustomUnit(v.unit);
+        unitRegistry.registerUnitExpression(v.unit);
       }
     }
   }
@@ -1915,17 +1877,7 @@ export function createCalcEngine(ports) {
       try {
         const numVal = Number(v.value);
         if (v.unit && typeof v.unit === "string" && v.unit.trim()) {
-          const u = v.unit.trim();
-          try {
-            sim.scope[name] = math.unit(numVal, u);
-          } catch (errUnit) {
-            try {
-              math.createUnit(u);
-              sim.scope[name] = math.unit(numVal, u);
-            } catch {
-              sim.scope[name] = numVal;
-            }
-          }
+          sim.scope[name] = unitRegistry.createUnitValue(numVal, v.unit);
         } else {
           sim.scope[name] = numVal;
         }
@@ -2216,14 +2168,10 @@ export function createCalcEngine(ports) {
             );
           } else if ("latestValue" in node && node.latestValue !== "") {
             if (node.unit) {
-              try {
-                sim.scope["$" + node.id] = math.unit(
-                  Number(node.latestValue),
-                  node.unit
-                );
-              } catch {
-                sim.scope["$" + node.id] = Number(node.latestValue);
-              }
+              sim.scope["$" + node.id] = unitRegistry.createUnitValue(
+                Number(node.latestValue),
+                node.unit
+              );
             } else {
               sim.scope["$" + node.id] = Number(node.latestValue);
             }
@@ -2371,22 +2319,21 @@ export function createCalcEngine(ports) {
 
   function prepExpectedUnits(sim) {
     expectedUnits = [];
-    // Pass 1: register valid-identifier custom business units before resolving
-    // composite expressions (so e.g. "runs" + "runs/month" is order-independent).
+    // Pass 1: decompose and register atomic/composite business units before
+    // resolving expected units (ensuring order independence across nodes).
     sim.sortedNodes.forEach(function(node) {
       if (!sim.errorOccurred && node && node.unit) {
-        tryRegisterCustomUnit(node.unit);
+        unitRegistry.registerUnitExpression(node.unit);
       }
     });
-    // Pass 2: resolve each node's expected unit with a resilient dimensionless
-    // fallback for unrecognized composite/business display labels, while
-    // preserving the original display label in scope metadata.
+    // Pass 2: resolve each node's expected unit via strict atomic dimension
+    // algebra while preserving the original display label in scope metadata.
     sim.sortedNodes.forEach(function(node) {
       if (!sim.errorOccurred) {
         if (sim.scope) {
           sim.scope["$" + node.id + "_unit"] = node.unit;
         }
-        expectedUnits.push(resolveExpectedUnit(node.unit));
+        expectedUnits.push(unitRegistry.resolveExpectedUnit(node.unit));
       }
     });
     sim.calcTimeLog.push({ stage: "load units", endTime: new Date() });
@@ -2401,28 +2348,7 @@ export function createCalcEngine(ports) {
       if (onlyNodeIds == null || onlyNodeIds.includes(node.id))
         try {
           let nodeValues = sim.scope.timeSeries.nodes[node.id].map(function(val) {
-            //get only the numeric value of each value entry in the array
-            if (typeof val == "number") {
-              return val;
-            }
-            if (val && typeof val.toNumber === "function") {
-              if (node.unit) {
-                try {
-                  return val.toNumber(node.unit);
-                } catch {
-                  // node.unit may be an arbitrary business display label;
-                  // fall back to extracting the numeric value in its own unit.
-                }
-              }
-              try {
-                return val.toNumber();
-              } catch {
-                return typeof val.toNumeric === "function"
-                  ? Number(val.toNumeric())
-                  : Number(val);
-              }
-            }
-            return Number(val);
+            return unitRegistry.toNumberInUnit(val, node.unit);
           });
           resultTimeSeriesNodesValues[node.id] = nodeValues;
         } catch (err) {
@@ -2607,11 +2533,7 @@ export function createCalcEngine(ports) {
   // Used for formulas without node references on nodes that have a unit.
   function valueInUnit(value, unit) {
     if (math.isUnit(value)) return value;
-    try {
-      return math.unit(value, unit);
-    } catch {
-      return value;
-    }
+    return unitRegistry.createUnitValue(value, unit);
   }
 
   // The date functions read the simulated date in UTC, so results don't depend
@@ -2848,11 +2770,7 @@ export function createCalcEngine(ports) {
   function getValueWithUnitIfAvailable(value, unit) {
     if (math.isUnit(value)) return value;
     if (unit) {
-      try {
-        return math.unit(Number(value), unit);
-      } catch {
-        return Number(value);
-      }
+      return unitRegistry.createUnitValue(Number(value), unit);
     }
     return value;
   }
