@@ -3,8 +3,7 @@ import { uid, Notify } from "quasar";
 import { firebaseDb, firebaseAuth } from "@/boot/firebase";
 import {
   addDoc,
-  arrayRemove,
-  arrayUnion,
+  arrayRemove, arrayUnion,
   collection,
   deleteDoc,
   doc,
@@ -26,6 +25,7 @@ import { camelize } from "@/utils/util-camelize";
 import { toSysFormula } from "@/utils/formulaHelper";
 import { isCurrencyRoleNode, CURRENCY_ROLE_KEYS } from "@/utils/util-model-draft";
 import { getShippedCountryModel } from "@/utils/worldModel";
+import { stampSchemaVersion } from "@/utils/schemaVersion";
 
 // Starter factors are named in the user's current language.
 const t = key => i18n.global.t(key);
@@ -146,7 +146,7 @@ export const useModelStore = defineStore("model", {
         worldWeightingFactor: 1
       };
       try {
-        await setDoc(doc(firebaseDb, "models", payload.modelId), model);
+        await setDoc(doc(firebaseDb, "models", payload.modelId), stampSchemaVersion("models", model));
       } catch (error) {
         showErrorMessage("Error creating model", error.message);
         return;

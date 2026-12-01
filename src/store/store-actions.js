@@ -21,6 +21,7 @@ import {
 import { firestoreAction } from "./firestore-bind";
 import { actionMachine } from "@/core/fsm";
 import { showErrorMessage } from "@/utils/util-show-error-message";
+import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
 import { i18n } from "@/boot/i18n";
 import { measure } from "@/utils/measure";
 import { useUiStore } from "./store-ui";
@@ -301,6 +302,7 @@ export const useActionsStore = defineStore("actions", {
       action.responsiblePerson = firebaseAuth.currentUser.uid;
       action.accountablePerson = firebaseAuth.currentUser.uid;
       action.createTime = serverTimestamp();
+      action.schemaVersion = CURRENT_SCHEMA_VERSION.actions;
       action.createdBy = firebaseAuth.currentUser.uid;
       action.updateTime = serverTimestamp();
       action.updatedBy = firebaseAuth.currentUser.uid;
