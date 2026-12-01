@@ -7,6 +7,18 @@ import {
 } from "./providers";
 import { systemAiProviderKey } from "./keyBox";
 import { FALLBACK_TIER_PRICES } from "../billing/lemonSqueezy";
+import {
+  TIER_AI_ALLOWANCES,
+  STARTER_VERIFIED_ALLOWANCE,
+  STARTER_UNVERIFIED_TEASER,
+  DEFAULT_AI_MARGIN_PCT,
+  DEFAULT_AI_UNIT_COST_USD,
+  DEFAULT_AI_CEILING_FLOOR,
+  DEFAULT_AI_CEILING_ABSOLUTE_CAP,
+  isPooledTier,
+  resolveAllowancePolicy,
+  resolveMarginGuardPolicy
+} from "./strategies";
 import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
 import { IdentityDocData, resolveIdentityPool } from "../eligibility/identityPool";
 import { getEligibilityConfig } from "../eligibility/config";
@@ -45,31 +57,26 @@ export interface SystemProviderInfo {
   apiKey: string;
 }
 
-export const TIER_AI_ALLOWANCES: Record<string, number> = {
-  individual: 50,
-  starter: 100,
-  growth: 990,
-  pro: 1500,
-  enterprise: 5000
+// Tier allowances, starter teasers and margin-guard defaults now live in ./strategies (todo470) and are
+// re-exported here so existing importers keep working.
+export {
+  TIER_AI_ALLOWANCES,
+  STARTER_VERIFIED_ALLOWANCE,
+  STARTER_UNVERIFIED_TEASER,
+  DEFAULT_AI_MARGIN_PCT,
+  DEFAULT_AI_UNIT_COST_USD,
+  DEFAULT_AI_CEILING_FLOOR,
+  DEFAULT_AI_CEILING_ABSOLUTE_CAP
 };
-
-export const STARTER_VERIFIED_ALLOWANCE = 10;
-export const STARTER_UNVERIFIED_TEASER = 2;
 
 // Margin guard AI spend ceiling configuration (MIPA-27, calibrated todo355)
 // ceiling_ops = clamp(floor, revenue_basis * MARGIN_PCT / UNIT_COST_USD, absolute_cap)
-export const DEFAULT_AI_MARGIN_PCT = 0.10;
-// 0.005 is the value the 2026-11-28 pricing rests on, and docs/methodology/review-methodology.md records it as
-// "the code's own assumption, unmeasured". A dispatched run changed this to 0.0015 on 2026-11-28 citing a
-// "1-week usage report"; no such report exists. The dataset behind it is SAMPLE_WEEK_REAL_USE_ROWS in
-// usageMetering.ts, whose rows are hand-written round numbers for a test org. Reverted. Do not retune this
-// until real usage exists - see todo355.
-export const DEFAULT_AI_UNIT_COST_USD = 0.005;
+
 export const UNIT_COST_USD = DEFAULT_AI_UNIT_COST_USD;
 // No measurement has been taken. null, not a plausible-looking date: a date here reads as evidence.
 export const DEFAULT_AI_MEASUREMENT_DATE = null;
-export const DEFAULT_AI_CEILING_FLOOR = 5000;
-export const DEFAULT_AI_CEILING_ABSOLUTE_CAP = 100000;
+
+
 
 // Per-operation weights live in ONE table: AI_METER_TABLE in usageMetering.ts (todo356). They used to be
 // duplicated here and in usageMetering.ts; nothing read this copy. Import from there.
@@ -165,9 +172,7 @@ export function computeMarginGuardCeiling(params: {
   const absoluteCap = params.absoluteCap ?? getCeilingAbsoluteCap();
   const revenueBasis = Math.max(0, params.revenueBasis || 0);
 
-  const allocatedBudgetUsd = revenueBasis * marginPct;
-  const rawOps = unitCostUsd > 0 ? allocatedBudgetUsd / unitCostUsd : 0;
-  const ceilingOps = Math.min(absoluteCap, Math.max(floor, Math.round(rawOps)));
+  const ceilingOps = resolveMarginGuardPolicy().ceilingOps({ revenueBasis, marginPct, unitCostUsd, floor, absoluteCap });
 
   // One revenue basis feeds capacity, floor and both headrooms (A5).
   const freeHeadroomOps = Math.max(floor, Math.round(ceilingOps / 2));
@@ -288,8 +293,8 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
 
   // 2. Paid tier pool, checked BEFORE the global ceiling (A5). The ceiling guards the free tiers only.
   const tier = (params.subscriptionTier || "community").toLowerCase();
-  if (tier !== "community" && TIER_AI_ALLOWANCES[tier]) {
-    const tierLimit = TIER_AI_ALLOWANCES[tier];
+  if (isPooledTier(tier)) {
+    const tierLimit = resolveAllowancePolicy(tier).limitFor({ tier, isEmailVerified: params.isEmailVerified });
     // The pool is monthly (A4): read this month's counter; fall back to the lifetime one only for callers that
     // do not supply a monthly figure.
     const used = params.orgMonthlyUsed ?? params.orgCreditsUsed ?? 0;
@@ -342,13 +347,14 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
   // 5. Community / Free tier: User Starter Allowance
   const userUsed = params.userCreditsUsed || 0;
 
+  const starterLimit = resolveAllowancePolicy(tier).limitFor({ tier, isEmailVerified: params.isEmailVerified });
   if (params.isEmailVerified) {
-    const allowed = userUsed < STARTER_VERIFIED_ALLOWANCE;
+    const allowed = userUsed < starterLimit;
     return {
       allowed,
-      maxCredits: STARTER_VERIFIED_ALLOWANCE,
+      maxCredits: starterLimit,
       creditsUsed: userUsed,
-      creditsRemaining: Math.max(0, STARTER_VERIFIED_ALLOWANCE - userUsed),
+      creditsRemaining: Math.max(0, starterLimit - userUsed),
       source: "starter_verified",
       reason: allowed
         ? undefined
@@ -357,12 +363,12 @@ export function evaluateAiAllowance(params: AllowanceEvaluationParams): Allowanc
   }
 
   // Unverified email / teaser mode (max 2 calls)
-  const teaserAllowed = userUsed < STARTER_UNVERIFIED_TEASER;
+  const teaserAllowed = userUsed < starterLimit;
   return {
     allowed: teaserAllowed,
-    maxCredits: STARTER_UNVERIFIED_TEASER,
+    maxCredits: starterLimit,
     creditsUsed: userUsed,
-    creditsRemaining: Math.max(0, STARTER_UNVERIFIED_TEASER - userUsed),
+    creditsRemaining: Math.max(0, starterLimit - userUsed),
     source: "starter_teaser",
     reason: teaserAllowed
       ? undefined
@@ -556,8 +562,7 @@ export interface ConsumeAiCreditOptions {
 }
 
 function isPaidTier(tier: string): boolean {
-  const t = tier.toLowerCase();
-  return t !== "community" && Boolean(TIER_AI_ALLOWANCES[t]);
+  return isPooledTier(tier);
 }
 
 /**

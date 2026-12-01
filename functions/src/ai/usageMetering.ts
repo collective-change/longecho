@@ -1,6 +1,7 @@
 import { Firestore, FieldValue } from "firebase-admin/firestore";
 import { getCurrentYearMonth, getUnitCostUsd } from "./starterAllowance";
 import { Usage } from "./providers";
+import { CLAUDE_HAIKU_5_5_PRICING, TieredPricingConfig, TieredTokenPricing, resolvePricingStrategy } from "./strategies";
 import { logger } from "../utils/logger";
 
 export type AiEntryPoint =
@@ -36,51 +37,20 @@ export interface AiUsageRow {
   createdAt?: unknown;
 }
 
-export interface ClaudePricingConfig {
-  inputPerMillionBase: number; // $0.10 for <= 100k tokens
-  inputPerMillionTier2: number; // $0.50 for > 100k tokens
-  inputTierThreshold: number; // 100,000 tokens
-  cacheReadPerMillion: number; // $0.01 (1/10 of base input)
-  cacheWritePerMillion: number; // $0.125
-  outputPerMillion: number; // $0.50
-}
-
-// Current provider prices: Claude Haiku 5.5
-export const CLAUDE_HAIKU_5_5_PRICING: ClaudePricingConfig = {
-  inputPerMillionBase: 0.10,
-  inputPerMillionTier2: 0.50,
-  inputTierThreshold: 100_000,
-  cacheReadPerMillion: 0.01,
-  cacheWritePerMillion: 0.125,
-  outputPerMillion: 0.50
-};
+export type ClaudePricingConfig = TieredPricingConfig;
+export { CLAUDE_HAIKU_5_5_PRICING };
 
 /**
- * Computes cost in USD for a given token usage under Claude Haiku 5.5 pricing.
+ * Computes cost in USD for a token usage. Delegates to the pricing strategy registry (todo470);
+ * an explicit pricing config selects a one-off tiered strategy.
  */
 export function computeUsageCostUsd(
   usage: Pick<Usage, "inputTokens" | "outputTokens" | "cacheReadTokens" | "cacheWriteTokens">,
-  pricing: ClaudePricingConfig = CLAUDE_HAIKU_5_5_PRICING
+  pricing?: ClaudePricingConfig,
+  modelId?: string
 ): number {
-  const inTok = Math.max(0, usage.inputTokens || 0);
-  const outTok = Math.max(0, usage.outputTokens || 0);
-  const readTok = Math.max(0, usage.cacheReadTokens || 0);
-  const writeTok = Math.max(0, usage.cacheWriteTokens || 0);
-
-  let inCost: number;
-  if (inTok <= pricing.inputTierThreshold) {
-    inCost = (inTok / 1_000_000) * pricing.inputPerMillionBase;
-  } else {
-    inCost =
-      (pricing.inputTierThreshold / 1_000_000) * pricing.inputPerMillionBase +
-      ((inTok - pricing.inputTierThreshold) / 1_000_000) * pricing.inputPerMillionTier2;
-  }
-
-  const readCost = (readTok / 1_000_000) * pricing.cacheReadPerMillion;
-  const writeCost = (writeTok / 1_000_000) * pricing.cacheWritePerMillion;
-  const outCost = (outTok / 1_000_000) * pricing.outputPerMillion;
-
-  return inCost + readCost + writeCost + outCost;
+  const strategy = pricing ? new TieredTokenPricing(pricing) : resolvePricingStrategy(modelId);
+  return strategy.costUsd(usage);
 }
 
 /**
