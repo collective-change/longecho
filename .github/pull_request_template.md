@@ -36,3 +36,12 @@ Resolves collective-change/mipa#xxx
 - [ ] My change requires a change to the documentation.
 - [ ] I have updated the documentation accordingly.
 - [ ] I have read the **CONTRIBUTING** document.
+
+## Production Engineering Readiness
+<!--- Mandatory. Check each item or write N/A with a reason. -->
+- [ ] **Observability**: structured logging (no raw console.*; use the logger utilities) and correlation ID propagation.
+- [ ] **Data Safety**: schema versioning and expand/contract migrations for any data shape change.
+- [ ] **Idempotency**: atomic execution keys and replay safety for retried or duplicated operations.
+- [ ] **Resilience**: circuit breakers, timeouts, and retry with jitter on external calls.
+- [ ] **Safe Rollout**: feature flags where applicable (every merge to master deploys to production).
+

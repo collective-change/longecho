@@ -72,3 +72,12 @@ person is not there to answer.
   6. Commit, push, create and merge PR to `master`.
   7. Move item to `## Completed` with status `### [DONE] <Title>` and link to merged PR.
   8. Proceed to the next `[TODO]` item.
+
+## Production Engineering Invariants (Binding Hard Constraints)
+Worker agents MUST satisfy all five on every change; a PR that violates one must not be merged. Complete the PR template's Production Engineering Readiness section.
+1. **Observability**: structured logging via `src/utils/logger.js` / `functions/src/utils/logger.ts` only (ESLint `no-console` is an error); propagate correlation IDs.
+2. **Data Safety**: version schemas; use expand/contract migrations, never breaking in-place changes.
+3. **Idempotency**: atomic execution keys; operations must be replay-safe.
+4. **Resilience**: circuit breakers, timeouts, and retry with jitter for external calls.
+5. **Safe Rollout**: gate risky behavior behind feature flags, since every push to master deploys to production.
+
