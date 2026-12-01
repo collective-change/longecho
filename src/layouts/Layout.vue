@@ -22,10 +22,10 @@
           <span class="text-weight-bold text-grey-9 q-mr-sm header-org-identity">Collective Change</span>
           <span class="text-grey-5 q-mr-sm header-org-separator" aria-hidden="true">·</span>
           <img
-            :src="'/longecho/longecho-wordmark.svg'"
+            :src="'/longecho/longecho-lockup-horizontal.svg'"
             alt="Longecho"
             class="header-wordmark vertical-middle"
-            style="height: 24px; max-width: 140px;"
+            style="height: 28px; width: auto;"
           />
           <q-toolbar-title shrink class="text-weight-bold text-primary sr-only"
             >Longecho</q-toolbar-title

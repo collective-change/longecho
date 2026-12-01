@@ -5,10 +5,10 @@
       <div class="landing-container text-center">
         <div class="q-mb-md">
           <img
-            :src="'/longecho/longecho-wordmark.svg'"
+            :src="'/longecho/longecho-lockup-horizontal.svg'"
             alt="Longecho"
             class="landing-wordmark"
-            style="height: 40px; max-width: 100%;"
+            style="height: 52px; width: auto; max-width: 100%;"
           />
         </div>
 
