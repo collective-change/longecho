@@ -1604,5 +1604,16 @@ export default {
   decisionLinkStatusActive: "有效",
   decisionLinkStatusRevoked: "已撤銷",
   decisionLinkStatusExpired: "已過期",
-  noDecisionLinksYet: "尚未建立任何決策分享連結。"
+  noDecisionLinksYet: "尚未建立任何決策分享連結。",
+  statusLookupHeading: "�d�߱z���T���B�z���A",
+  statusLookupIntro: "�п�J�z���o�����ڥN�X�A�L�ݵn�J�C",
+  statusLookupLabel: "���ڥN�X",
+  statusLookupButton: "�d�ߪ��A",
+  statusLookupNotFound: "�䤣�즹�N�X�A�нT�{��A�դ@���C",
+  statusLookup_received: "�w����",
+  statusLookup_investigating: "�լd��",
+  statusLookup_resolved: "�w�ѨM",
+  aiMeterUsage: "AI �v���ζq�G{used} / {allowance}",
+  aiMeterWarning: "�z�w�ϥ� AI �B�ת� {percent}%�C��ĳ�b�Χ��e���ɯŤ�סC",
+  aiMeterCritical: "�z�w�ϥ� AI �B�ת� {percent}%�CAI ���i��Y�N���ΡC"
 };

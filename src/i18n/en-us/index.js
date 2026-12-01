@@ -1623,5 +1623,16 @@ export default {
   decisionLinkStatusActive: "Active",
   decisionLinkStatusRevoked: "Revoked",
   decisionLinkStatusExpired: "Expired",
-  noDecisionLinksYet: "No decision links created yet."
+  noDecisionLinksYet: "No decision links created yet.",
+  statusLookupHeading: "Check the status of your message",
+  statusLookupIntro: "Enter the receipt token you were given. No sign-in is needed.",
+  statusLookupLabel: "Receipt token",
+  statusLookupButton: "Look up status",
+  statusLookupNotFound: "We could not find that token. Please check it and try again.",
+  statusLookup_received: "Received",
+  statusLookup_investigating: "Investigating",
+  statusLookup_resolved: "Resolved",
+  aiMeterUsage: "AI tokens used: {used} of {allowance}",
+  aiMeterWarning: "You have used {percent} percent of your AI allowance. Consider upgrading before it runs out.",
+  aiMeterCritical: "You have used {percent} percent of your AI allowance. AI features may stop soon."
 };
