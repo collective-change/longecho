@@ -20,6 +20,7 @@ import {
 import { firestoreAction } from "./firestore-bind";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { slugify } from "@/utils/util-slugify";
+import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
 import { i18n } from "@/boot/i18n";
 import { buildSampleOrg, sampleCurrencyFor } from "@/utils/sample-org";
 import { compileDraftNodes, roleNodesOf, isCurrencyRoleNode } from "@/utils/util-model-draft";
@@ -118,6 +119,7 @@ export const useOrgsStore = defineStore("orgs", {
       org.users = [firebaseAuth.currentUser.uid];
       org.superAdmins = [firebaseAuth.currentUser.uid];
       org.createTime = serverTimestamp();
+      org.schemaVersion = CURRENT_SCHEMA_VERSION.orgs;
       org.createdBy = firebaseAuth.currentUser.uid;
       org.nameSlug = slugify(org.name);
       const pinia = this.$pinia;
@@ -184,6 +186,7 @@ export const useOrgsStore = defineStore("orgs", {
         superAdmins: [user.uid],
         createTime: serverTimestamp(),
         createdBy: user.uid,
+        schemaVersion: CURRENT_SCHEMA_VERSION.orgs,
         nameSlug: slugify(sample.org.name)
       };
       const orgRef = await addDoc(collection(firebaseDb, "orgs"), org);
@@ -296,6 +299,7 @@ export const useOrgsStore = defineStore("orgs", {
           ...calculatedFields,
           createTime: serverTimestamp(),
           createdBy: user.uid,
+          schemaVersion: CURRENT_SCHEMA_VERSION.actions,
           updateTime: serverTimestamp(),
           updatedBy: user.uid
         });

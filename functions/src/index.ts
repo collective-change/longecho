@@ -60,3 +60,4 @@ export {
   getPublicComplaints
 } from "./complaints/complaints";
 export { publishAiUsageDays } from "./ops/aiUsageProjection";
+export { runSchemaMigration } from "./schema/runSchemaMigration";

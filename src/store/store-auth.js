@@ -1,3 +1,4 @@
+import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
 import { defineStore } from "pinia";
 import { LocalStorage, Loading, Notify } from "quasar";
 import { firebaseAuth, firebaseDb, firebaseFunctions } from "@/boot/firebase";
@@ -127,7 +128,8 @@ export const useAuthStore = defineStore("auth", {
         await setDoc(doc(firebaseDb, "users", cred.user.uid), {
           email: payload.email,
           displayName: payload.email.split("@")[0],
-          registrationTime: serverTimestamp()
+          registrationTime: serverTimestamp(),
+          schemaVersion: CURRENT_SCHEMA_VERSION.users
         });
         measure("signup_completed", { method: "email" });
 
