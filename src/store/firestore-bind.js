@@ -10,7 +10,9 @@
 // (not an arrow) can call other actions via `this`.
 // Documents are stored as plain objects with a non-enumerable `id`.
 import { onSnapshot, DocumentReference } from "firebase/firestore";
+import { SubscriptionReconciler } from "./subscription-reconciler";
 
+const reconcilers = new WeakMap(); // store state object -> SubscriptionReconciler
 const listeners = new WeakMap(); // store state object -> Map(key -> unsubscribe)
 
 function toData(snap) {
@@ -75,11 +77,28 @@ export function firestoreAction(action) {
       });
     };
 
+    // Declarative: reconcileFirestoreRefs({ nodes: ref|null, ... }) binds new refs,
+    // unbinds dropped keys, and leaves unchanged refs (same path) untouched.
+    const reconcileFirestoreRefs = (desired, options = {}) => {
+      let rec = reconcilers.get(store.$state);
+      if (!rec) {
+        rec = new SubscriptionReconciler(() => () => {}, {});
+        reconcilers.set(store.$state, rec);
+      }
+      const sub = (key, ref) => {
+        bindFirestoreRef(key, ref, options);
+        return () => unbind(store, key, true);
+      };
+      rec._subscribe = sub;
+      rec._specKey = (ref) => ref.path || ref._query?.path?.canonicalString?.() + JSON.stringify(ref._query?.filters ?? "");
+      return rec.reconcile(desired);
+    };
+
     const unbindFirestoreRef = (key, reset = true) => unbind(store, key, reset);
 
     return action.call(
       store,
-      { state: store.$state, store, bindFirestoreRef, unbindFirestoreRef },
+      { state: store.$state, store, bindFirestoreRef, unbindFirestoreRef, reconcileFirestoreRefs },
       payload
     );
   };
