@@ -6,6 +6,7 @@ import {
   detectAndRepairSelfReference,
   extractFormulaSymbols
 } from "./draftLinter";
+import { draftModelWithCreditProtection } from "./draftModel";
 import { DraftReply } from "./schema";
 import { initFeatureFlags, isFeatureEnabled, resetFeatureFlags } from "../utils/featureFlags";
 
@@ -50,6 +51,13 @@ test("1b. Mixed delayed + undelayed self-reference reuses existing delay initial
     res.repairedFormula,
     "delay(activeUsers, dt, 100) + newUsers - churnRate * delay(activeUsers, dt, 100)"
   );
+});
+
+test("1c. Self-reference in delay() 3rd initial-value arg resolves to numeric literal without nested delay()", () => {
+  const res = detectAndRepairSelfReference("Growth", "delay(Growth, dt, Growth) + 10");
+  assert.equal(res.hasSelfReference, true);
+  assert.equal(res.undelayedCount, 1);
+  assert.equal(res.repairedFormula, "delay(Growth, dt, 0) + 10");
 });
 
 test("2. Phantom undefined symbols are extracted, caught, and stubbed with safe defaults", () => {
@@ -269,4 +277,76 @@ test("5. aiDraftLinter feature flag defaults to enabled and autoRepair:false blo
   assert.equal(lintOnly.repaired, false);
   assert.ok(lintOnly.blockingProblems.some((p) => p.includes("delay(Growth, dt, 0)")));
   assert.ok(lintOnly.blockingProblems.some((p) => p.includes("churnRate")));
+});
+
+test("6. draftModelWithCreditProtection lints and repairs all 3 failure modes before returning draft", async () => {
+  resetFeatureFlags();
+  const brokenDraft = makeDraft({
+    factors: [
+      {
+        name: "Growth",
+        symbol: "Growth",
+        formula: "max(0, 10 - churnRate * Growth)",
+        unit: "",
+        group: "Growth",
+        explanation: "Monthly growth",
+        isEstimate: false,
+        estimateReasoning: "",
+        isHourlyCost: false
+      },
+      {
+        name: "Monthly revenue",
+        symbol: "monthlyRevenue",
+        formula: "Growth * 99 * (1 USD)",
+        unit: "USD",
+        group: "Finance",
+        explanation: "Monthly recurring revenue",
+        isEstimate: false,
+        estimateReasoning: "",
+        isHourlyCost: false
+      },
+      {
+        name: "Operating costs",
+        symbol: "operatingCosts",
+        formula: "4000",
+        unit: "USD",
+        group: "Finance",
+        explanation: "Monthly operating costs",
+        isEstimate: true,
+        estimateReasoning: "Estimated",
+        isHourlyCost: false
+      }
+    ],
+    changesToExisting: []
+  });
+
+  const result = await draftModelWithCreditProtection({
+    db: {} as never,
+    uid: "user-1",
+    orgId: "org-1",
+    auth: { token: { email_verified: true } },
+    useSystemFallback: false,
+    turns: [{ role: "user", text: "Draft Longecho model" }],
+    mustDraft: true,
+    existingFactors: STARTER_EXISTING,
+    orgCurrency: "USD",
+    adapter: {
+      draft: async () => ({
+        reply: brokenDraft,
+        usage: { inputTokens: 100, outputTokens: 50, cacheReadTokens: 0, cacheWriteTokens: 0 }
+      })
+    }
+  });
+
+  assert.equal(result.lintResult?.repaired, true);
+  const repairCodes = result.lintResult?.repairs.map((r) => r.code) || [];
+  assert.ok(repairCodes.includes("SELF_REFERENCE_WRAPPED"));
+  assert.ok(repairCodes.includes("PHANTOM_SYMBOL_STUBBED"));
+  assert.ok(repairCodes.includes("ROLE_FACTOR_WIRED"));
+
+  const growthFactor = result.reply.factors.find((f) => f.symbol === "Growth");
+  assert.equal(growthFactor?.formula, "max(0, 10 - churnRate * delay(Growth, dt, 0))");
+  assert.ok(result.reply.factors.some((f) => f.symbol === "churnRate"));
+  assert.ok(result.reply.changesToExisting.some((c) => c.symbol === "benefitToOrganizationDuringInterval"));
+  assert.ok(result.reply.changesToExisting.some((c) => c.symbol === "costToOrganizationDuringInterval"));
 });

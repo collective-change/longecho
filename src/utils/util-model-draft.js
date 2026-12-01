@@ -587,6 +587,9 @@ export function detectAndRepairSelfReference(symbol, formula) {
       !(parent && parent.isFunctionNode && parent.fn?.name === "delay" && path === "args[0]")
     ) {
       undelayedCount++;
+      if (parent && parent.isFunctionNode && parent.fn?.name === "delay" && path === "args[2]") {
+        return delayInitNode.cloneDeep();
+      }
       return new FunctionNode(new SymbolNode("delay"), [
         new SymbolNode(symbol),
         delayStepNode.cloneDeep(),

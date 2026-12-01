@@ -536,10 +536,13 @@ export function detectAndRepairSelfReference(symbol: string, formula: string): S
 
   let undelayedCount = 0;
 
-  const transform = (node: AstNode, isDelayFirstArg: boolean): AstNode => {
+  const transform = (node: AstNode, isDelayFirstArg: boolean, isDelayInitArg = false): AstNode => {
     if (node.type === "symbol") {
       if (node.name === symbol && !isDelayFirstArg) {
         undelayedCount++;
+        if (isDelayInitArg) {
+          return delayInitAst;
+        }
         return {
           type: "call",
           name: "delay",
@@ -574,7 +577,7 @@ export function detectAndRepairSelfReference(symbol: string, formula: string): S
         return {
           type: "call",
           name: node.name,
-          args: node.args.map((arg, idx) => transform(arg, isDelay && idx === 0))
+          args: node.args.map((arg, idx) => transform(arg, isDelay && idx === 0, isDelay && idx === 2))
         };
       }
     }
@@ -889,12 +892,10 @@ function selectMaximalSinks(
   // A candidate is superseded if another candidate directly or transitively depends on it.
   const isUsedByAnotherCandidate = (sym: string): boolean => {
     const visited = new Set<string>();
-    const stack: string[] = [];
     for (const other of candidateSet) {
       if (other !== sym && depsBySymbol.get(other)?.has(sym)) {
         return true;
       }
-      if (other !== sym) stack.push(other);
     }
     // Check transitive path: other -> ... -> sym within drafted factors
     for (const other of candidateSet) {

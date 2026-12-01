@@ -187,6 +187,31 @@ describe("todo506: AI Draft Linter & Auto-Repair", () => {
       expect(run.results[0].nodesValues.new_Growth[0]).toBeCloseTo(50, 5);
       expect(run.results[0].nodesValues.new_Growth[1]).toBeCloseTo(45, 5);
     });
+
+    it("repairs self-reference inside delay() 3rd initial-value argument to numeric literal without nesting delay()", async () => {
+      const analysis = detectAndRepairSelfReference("Growth", "delay(Growth, dt, Growth) + 10");
+      expect(analysis.hasSelfReference).toBe(true);
+      expect(analysis.undelayedCount).toBe(1);
+      expect(analysis.repairedFormula).toBe("delay(Growth, dt, 0) + 10");
+
+      const existing = starterModel();
+      const draft = {
+        kind: "draft",
+        factors: [
+          { symbol: "Growth", name: "Growth", formula: "delay(Growth, dt, Growth) + 10", unit: "" }
+        ],
+        changesToExisting: []
+      };
+      const compiled = compileModelDraft(draft, existing, s => "new_" + s, { autoRepair: true });
+      expect(compiled.problems).toEqual([]);
+      expect(compiled.creates.find(n => n.symbol === "Growth").symbolFormula).toBe("delay(Growth, dt, 0) + 10");
+
+      const nodes = applyCompiledToNodes(existing, compiled);
+      const run = await runCalc(message(nodes, { roleNodes: roleNodesOf(nodes) }));
+      expect(run.error).toBeUndefined();
+      expect(run.results[0].nodesValues.new_Growth[0]).toBe(10);
+      expect(run.results[0].nodesValues.new_Growth[1]).toBe(20);
+    });
   });
 
   describe("2. Phantom undefined symbols", () => {
