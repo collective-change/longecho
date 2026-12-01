@@ -3,6 +3,7 @@ import { defineSecret } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 import { getFirestore } from "firebase-admin/firestore";
 import { CircuitBreaker, CircuitOpenError } from "./utils/circuitBreaker";
+import { fetchWithRetry } from "./retry";
 
 // Configuration (replaces the removed `functions.config()`):
 //  - functions/.env: UPDATE_EXCHANGE_RATES_REGION, _SCHEDULE, _TIME_ZONE
@@ -78,7 +79,7 @@ async function fetchFixer(accessKey: string, signal?: AbortSignal): Promise<Fixe
   const url = `http://data.fixer.io/api/latest?access_key=${encodeURIComponent(
     accessKey
   )}&format=1`;
-  const response = await fetch(url, signal ? { signal } : undefined);
+  const response = await fetchWithRetry(url, signal ? { signal } : undefined);
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   return (await response.json()) as FixerResponse;
 }

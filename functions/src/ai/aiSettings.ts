@@ -9,6 +9,7 @@
 // Who may change the settings: the organization's admins (superAdmins) and
 // any members an admin names as AI settings managers.
 
+import { guardCallable } from "../idempotency";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Firestore } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, seal, open } from "./keyBox";
@@ -136,8 +137,11 @@ function providerMessage(error: unknown): HttpsError {
 }
 
 /** Connect or change the organization's AI provider. Tests it first. */
-export const setAiSettings = onCall({ secrets: [aiKeyEncryptionKey] }, (request) =>
-  setAiSettingsHandler(request)
+export const setAiSettings = onCall(
+  { secrets: [aiKeyEncryptionKey] },
+  withCorrelation("setAiSettings", guardCallable("setAiSettings", (request) =>
+    setAiSettingsHandler(request)
+  ))
 );
 
 export async function setAiSettingsHandler(request: CallableRequest, db: Firestore = getFirestore()) {
@@ -198,7 +202,7 @@ export async function setAiSettingsHandler(request: CallableRequest, db: Firesto
 }
 
 /** Turn AI off for the organization: forget the provider and key. */
-export const disconnectAi = onCall(withCorrelation("disconnectAi", async (request) => {
+export const disconnectAi = onCall(withCorrelation("disconnectAi", guardCallable("disconnectAi", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   if (!(await canManageAi(orgId, auth.uid))) {
@@ -222,10 +226,10 @@ export const disconnectAi = onCall(withCorrelation("disconnectAi", async (reques
   );
   await batch.commit();
   return { ok: true };
-}));
+})));
 
 /** Admins choose which members may also change the AI settings. */
-export const setAiManagers = onCall(withCorrelation("setAiManagers", async (request) => {
+export const setAiManagers = onCall(withCorrelation("setAiManagers", guardCallable("setAiManagers", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const org = await loadOrg(orgId);
@@ -243,4 +247,4 @@ export const setAiManagers = onCall(withCorrelation("setAiManagers", async (requ
     { merge: true }
   );
   return { managers: valid };
-}));
+})));

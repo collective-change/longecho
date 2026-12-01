@@ -18,7 +18,8 @@ function createInMemoryAdminDb(initialOrgs = {}) {
   const stores = {
     orgs: new Map(Object.entries(initialOrgs).map(([id, data]) => [id, structuredClone(data)])),
     invitations: new Map(),
-    members: new Map()
+    members: new Map(),
+    generic: new Map()
   };
   let inviteSeq = 0;
 
@@ -34,7 +35,18 @@ function createInMemoryAdminDb(initialOrgs = {}) {
     return {
       path: docPath,
       id: path.posix.basename(docPath),
+      async update(updates) {
+        const prev = stores.generic.get(docPath) || {};
+        stores.generic.set(docPath, { ...prev, ...structuredClone(updates) });
+      },
+      async delete() {
+        stores.generic.delete(docPath);
+      },
       async get() {
+        if (stores.generic.has(docPath)) {
+          const data = stores.generic.get(docPath);
+          return { exists: true, data: () => structuredClone(data), get: k => data[k] };
+        }
         if (docPath.startsWith("orgs/")) {
           const rest = docPath.slice("orgs/".length);
           const parts = rest.split("/");
@@ -59,6 +71,10 @@ function createInMemoryAdminDb(initialOrgs = {}) {
         return { exists: false, data: () => undefined, get: () => undefined };
       },
       async set(data, opts = {}) {
+        if (docPath.startsWith("idempotencyKeys/")) {
+          stores.generic.set(docPath, structuredClone(data));
+          return;
+        }
         if (docPath.startsWith("orgs/") && docPath.split("/").length === 2) {
           const id = docPath.split("/")[1];
           const prev = stores.orgs.get(id) || {};
@@ -321,7 +337,7 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
       for (let i = 1; i <= 5; i++) {
         const res = await createInvitation.run({
           auth: { uid: "admin-1", token: { email: "admin@example.org", name: "Admin" } },
-          data: { orgId: "org-gate-unit", email: `invite${i}@example.org`, role: "member" }
+          data: { orgId: "org-gate-unit", email: `invite${i}@example.org`, role: "member", idempotencyKey: `gate-key-${i}-abcdef` }
         });
         expect(res.success).toBe(true);
       }
@@ -329,7 +345,7 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
       await expect(
         createInvitation.run({
           auth: { uid: "admin-1", token: { email: "admin@example.org", name: "Admin" } },
-          data: { orgId: "org-gate-unit", email: "invite6@example.org", role: "member" }
+          data: { orgId: "org-gate-unit", email: "invite6@example.org", role: "member", idempotencyKey: "gate-key-6-abcdef" }
         })
       ).rejects.toMatchObject({
         code: "failed-precondition",
@@ -436,7 +452,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     for (let i = 1; i <= 5; i++) {
       const res = await createInvitation.run({
         auth: adminAuth,
-        data: { orgId, email: `invite${i}@example.org`, role: "member" }
+        data: { orgId, email: `invite${i}@example.org`, role: "member", idempotencyKey: `gate-key-${i}-abcdef` }
       });
       expect(res.success).toBe(true);
     }
@@ -444,7 +460,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     await expect(
       createInvitation.run({
         auth: adminAuth,
-        data: { orgId, email: "invite6@example.org", role: "member" }
+        data: { orgId, email: "invite6@example.org", role: "member", idempotencyKey: "gate-key-6-abcdef" }
       })
     ).rejects.toMatchObject({
       code: "failed-precondition",

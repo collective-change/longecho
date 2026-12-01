@@ -42,7 +42,7 @@ describe("billing.js utility", () => {
       const createPersonalOrg = vi.fn(async () => ({ orgId: "org-solo" }));
       const result = await requestPersonalCheckout({ createPersonalOrg });
       expect(createPersonalOrg).toHaveBeenCalledOnce();
-      expect(mockCallable).toHaveBeenCalledWith({ orgId: "org-solo", tier: "individual", billingCycle: "monthly" });
+      expect(mockCallable).toHaveBeenCalledWith({ orgId: "org-solo", tier: "individual", billingCycle: "monthly", idempotencyKey: expect.any(String) });
       expect(result.orgId).toBe("org-solo");
       expect(result.checkoutUrl).toContain("lemonsqueezy.com");
     });
@@ -92,7 +92,8 @@ describe("billing.js utility", () => {
       expect(mockCallable).toHaveBeenCalledWith({
         orgId: "org-1",
         tier: "pro",
-        billingCycle: "annual"
+        billingCycle: "annual",
+        idempotencyKey: expect.any(String)
       });
     });
   });

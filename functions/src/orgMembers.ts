@@ -10,6 +10,7 @@
 //   models/{modelId}                 viewers.org[] names the organization;
 //                                    editors.users[], owners.users[]
 
+import { guardCallable } from "./idempotency";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { Firestore, getFirestore, FieldValue, Transaction } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey } from "./ai/keyBox";
@@ -63,7 +64,7 @@ export function checkSeatCapacity(usersCount: number, pendingInvitesCount: numbe
 }
 
 /** The signed-in user accepts an invitation addressed to their email. */
-export const acceptInvitation = onCall(withCorrelation("acceptInvitation", async (request) => {
+export const acceptInvitation = onCall(withCorrelation("acceptInvitation", guardCallable("acceptInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const invitationId = requireString(request.data?.invitationId, "invitationId");
@@ -166,7 +167,7 @@ export const acceptInvitation = onCall(withCorrelation("acceptInvitation", async
     tx.delete(invitationRef);
   });
   return { orgId };
-}));
+})));
 
 export interface CreateInvitationInput {
   uid: string;
@@ -263,7 +264,7 @@ export async function executeCreateInvitation(
 }
 
 /** An administrator invites someone by email, enforcing tier seat limit and sending invitation email. */
-export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("createInvitation", async (request) => {
+export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("createInvitation", guardCallable("createInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const email = requireString(request.data?.email, "email").trim().toLowerCase();
@@ -280,7 +281,7 @@ export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCo
     role,
     locale
   });
-}));
+})));
 
 export interface ResendInvitationInput {
   uid: string;
@@ -354,7 +355,7 @@ export async function executeResendInvitation(
 }
 
 /** An administrator resends a pending organization invitation email (rate-limited). */
-export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("resendInvitation", async (request) => {
+export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("resendInvitation", guardCallable("resendInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const invitationId = requireString(request.data?.invitationId, "invitationId");
@@ -369,13 +370,13 @@ export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCo
     invitationId,
     locale
   });
-}));
+})));
 
 /**
  * An admin removes a member, or a member leaves (memberId = own uid).
  * The last admin can't leave or be removed.
  */
-export const removeMember = onCall(withCorrelation("removeMember", async (request) => {
+export const removeMember = onCall(withCorrelation("removeMember", guardCallable("removeMember", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
@@ -415,10 +416,10 @@ export const removeMember = onCall(withCorrelation("removeMember", async (reques
     }
   });
   return { orgId };
-}));
+})));
 
 /** An admin makes a member an admin, or an admin a member. */
-export const setMemberRole = onCall(withCorrelation("setMemberRole", async (request) => {
+export const setMemberRole = onCall(withCorrelation("setMemberRole", guardCallable("setMemberRole", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
@@ -451,7 +452,7 @@ export const setMemberRole = onCall(withCorrelation("setMemberRole", async (requ
     });
   });
   return { orgId };
-}));
+})));
 
 export async function evaluateUserAccess(
   db: FirebaseFirestore.Firestore,
