@@ -111,7 +111,7 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   {
     id: "WORKER-CHAINED-ACTIONS-IN-LIST",
     file: "src/workers/calcWorker.js",
-    line: 885,
+    line: 37,
     anchor: 'where("id", "in", actionIds)',
     date: "2026-11-20",
     reason: "Bounded by explicit actionIds array via Firestore 'in' filter (max 30 IDs per query)."
