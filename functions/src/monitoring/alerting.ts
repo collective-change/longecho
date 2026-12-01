@@ -6,6 +6,7 @@
  */
 
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { logger, getTraceId } from "../utils/logger";
 
 export type AlertSeverity = "INFO" | "WARNING" | "ERROR" | "CRITICAL";
 
@@ -95,23 +96,13 @@ export async function dispatchProductionAlert(
   const { singleLine, multiLine } = formatAlertMessage({ ...payload, destination: channel });
 
   // 1. Structured Cloud Logging (emits JSON format parsed by GCP log ingestion)
-  const logEntry = {
-    severity: payload.severity,
-    message: singleLine,
-    component: payload.component,
-    alert_to: channel,
-    summary: payload.summary,
-    details: payload.details,
-    error: payload.error instanceof Error ? payload.error.stack : payload.error,
-    timestamp: new Date().toISOString()
-  };
-
+  const alertFields = { action: `alert:${payload.component}`, alertTo: channel, summary: payload.summary, details: payload.details };
   if (payload.severity === "CRITICAL" || payload.severity === "ERROR") {
-    console.error(JSON.stringify(logEntry));
+    logger.error(singleLine, { ...alertFields, component: payload.component }, payload.error);
   } else if (payload.severity === "WARNING") {
-    console.warn(JSON.stringify(logEntry));
+    logger.warn(singleLine, { ...alertFields, component: payload.component }, payload.error);
   } else {
-    console.info(JSON.stringify(logEntry));
+    logger.info(singleLine, { ...alertFields, component: payload.component });
   }
 
   let alertId: string | undefined;
@@ -127,12 +118,13 @@ export async function dispatchProductionAlert(
         channel,
         details: payload.details || null,
         error: payload.error instanceof Error ? payload.error.message : (payload.error || null),
+        traceId: getTraceId() ?? null,
         createdAt: FieldValue.serverTimestamp(),
         isoTime: new Date().toISOString()
       });
       alertId = ref.id;
     } catch (err: unknown) {
-      console.warn("[Alerting] Failed to write alert to Firestore:", err);
+      logger.warn("[Alerting] Failed to write alert to Firestore", {}, err);
     }
   }
 

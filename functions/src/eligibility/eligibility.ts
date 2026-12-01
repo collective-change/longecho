@@ -39,6 +39,7 @@ import {
   lookupTwBan,
   lookupUsEin
 } from "./registers";
+import { withCorrelation } from "../utils/logger";
 
 const TOKEN_TTL_MS = 24 * 3_600_000;
 const TW_INDEX_TTL_MS = 24 * 3_600_000;
@@ -161,14 +162,14 @@ export const confirmAcademicEmail = onRequest(async (req: Request, res: Response
   );
 });
 
-export const sendAcademicVerification = onCall(async (request) => {
+export const sendAcademicVerification = onCall(withCorrelation("sendAcademicVerification", async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   const email = request.data?.email;
   if (typeof email !== "string" || !email.includes("@")) {
     throw new HttpsError("invalid-argument", "email is required.");
   }
   return startAcademicVerification(getFirestore(), { uid: request.auth.uid, email });
-});
+}));
 
 // ---------- claiming a free org ----------
 
@@ -273,7 +274,7 @@ export async function claimFreeOrg(
   return { granted: true, verdict: decision.verdict, flags: decision.flags, identityKey: decision.identityKey };
 }
 
-export const claimFreeOrgCallable = onCall(async (request) => {
+export const claimFreeOrgCallable = onCall(withCorrelation("claimFreeOrgCallable", async (request) => {
   const auth = request.auth;
   if (!auth) throw new HttpsError("unauthenticated", "Please sign in.");
   const { orgId, kind, country, identifier } = request.data || {};
@@ -289,7 +290,7 @@ export const claimFreeOrgCallable = onCall(async (request) => {
     country: typeof country === "string" ? country : undefined,
     identifier
   });
-});
+}));
 
 // ---------- annual re-verification (enforced in code, daily) ----------
 

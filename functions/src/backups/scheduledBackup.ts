@@ -3,6 +3,7 @@ import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https
 import * as logger from "firebase-functions/logger";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { v1 } from "@google-cloud/firestore";
+import { withCorrelation } from "../utils/logger";
 
 export interface MinimalFirestoreAdminClient {
   databasePath(project: string, database: string): string;
@@ -225,7 +226,7 @@ export const scheduledFirestoreBackup = onSchedule(
  * Callable Function for Manual / Ad-hoc Backup Trigger (e.g. disaster drills):
  * Restricted to superAdmins of active organizations.
  */
-export const triggerManualBackup = onCall(async (request: CallableRequest) => {
+export const triggerManualBackup = onCall(withCorrelation("triggerManualBackup", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in to trigger backups.");
   }
@@ -260,4 +261,4 @@ export const triggerManualBackup = onCall(async (request: CallableRequest) => {
     status: "dispatched",
     result
   };
-});
+}));

@@ -34,6 +34,7 @@ import {
   Query,
   QuerySnapshot
 } from "firebase-admin/firestore";
+import { withCorrelation } from "../utils/logger";
 
 export const OPS_ITEMS_COLLECTION = "ops/items/all";
 export const OPS_TRANSITIONS_COLLECTION = "ops/transitions/log";
@@ -973,9 +974,9 @@ export async function handleOpsCallable(
 /**
  * The single Cloud Function write gate for `ops/` in `mipa-2`.
  */
-export const opsStoreManager = onCall(async (request: CallableRequest) => {
+export const opsStoreManager = onCall(withCorrelation("opsStoreManager", async (request: CallableRequest) => {
   return handleOpsCallable(request);
-});
+}));
 
 /**
  * Reads back exact collection counts and digest metadata from Firestore.

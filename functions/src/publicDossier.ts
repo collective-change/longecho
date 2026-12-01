@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
+import { withCorrelation } from "./utils/logger";
 
 /** Hard cap on rows returned to an unauthenticated caller. */
 export const PUBLIC_DOSSIER_ACTIONS_LIMIT = 100;
@@ -38,7 +39,7 @@ export function projectPublicActions(
  * Returns title + leverage of the actions of a PUBLIC model's organisation.
  * Callable without sign-in, but refuses unless the model has isPublic === true.
  */
-export const getPublicDossierActions = onCall(async (request) => {
+export const getPublicDossierActions = onCall(withCorrelation("getPublicDossierActions", async (request) => {
   const { modelId } = request.data || {};
   if (typeof modelId !== "string" || !modelId || modelId.includes("/")) {
     throw new HttpsError("invalid-argument", "modelId is required.");
@@ -60,4 +61,4 @@ export const getPublicDossierActions = onCall(async (request) => {
     .get();
   const raw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   return { actions: projectPublicActions(raw) };
-});
+}));

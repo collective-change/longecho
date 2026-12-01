@@ -5,6 +5,7 @@ import { Firestore, getFirestore, FieldValue, Query, DocumentData } from "fireba
 import * as crypto from "crypto";
 import { aiKeyEncryptionKey } from "../ai/keyBox";
 import { sendTransactionalEmail } from "./transactionalEmail";
+import { withCorrelation } from "../utils/logger";
 
 export interface DigestActionItem {
   id: string;
@@ -754,7 +755,7 @@ export const sendWeeklyStrategicDigest = onSchedule(
 /**
  * On-demand callable Cloud Function allowing admins or test suites to trigger digests immediately.
  */
-export const triggerStrategicDigestNow = onCall(async (request) => {
+export const triggerStrategicDigestNow = onCall(withCorrelation("triggerStrategicDigestNow", async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in.");
   }
@@ -772,12 +773,12 @@ export const triggerStrategicDigestNow = onCall(async (request) => {
   });
 
   return result;
-});
+}));
 
 /**
  * Cloud Function to handle 1-click tokenized unsubscribe from email digests.
  */
-export const unsubscribeWeeklyDigest = onCall(async (request) => {
+export const unsubscribeWeeklyDigest = onCall(withCorrelation("unsubscribeWeeklyDigest", async (request) => {
   const { uid, token } = request.data || {};
   if (typeof uid !== "string" || typeof token !== "string" || !uid || !token) {
     throw new HttpsError("invalid-argument", "uid and token are required.");
@@ -799,4 +800,4 @@ export const unsubscribeWeeklyDigest = onCall(async (request) => {
   );
 
   return { success: true };
-});
+}));

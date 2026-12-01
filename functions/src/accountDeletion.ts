@@ -1,6 +1,8 @@
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
+import { withCorrelation } from "./utils/logger";
+import { logger } from "./utils/logger";
 
 function requireAuth(request: CallableRequest) {
   if (!request.auth) {
@@ -126,7 +128,7 @@ export async function executeOrgDeletion(
  * Callable Function: Delete an organization.
  * Only organization superAdmins may delete the organization.
  */
-export const deleteOrganization = onCall(async (request: CallableRequest) => {
+export const deleteOrganization = onCall(withCorrelation("deleteOrganization", async (request: CallableRequest) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
 
@@ -146,7 +148,7 @@ export const deleteOrganization = onCall(async (request: CallableRequest) => {
 
   const result = await executeOrgDeletion(db, orgId, auth.uid);
   return { success: true, ...result };
-});
+}));
 
 /**
  * Callable Function: Self-service deletion of a user account.
@@ -154,7 +156,7 @@ export const deleteOrganization = onCall(async (request: CallableRequest) => {
  * - Deletes user's profile document.
  * - Deletes user from Firebase Authentication.
  */
-export const deleteUserAccount = onCall(async (request: CallableRequest) => {
+export const deleteUserAccount = onCall(withCorrelation("deleteUserAccount", async (request: CallableRequest) => {
   const auth = requireAuth(request);
   const uid = auth.uid;
 
@@ -198,7 +200,7 @@ export const deleteUserAccount = onCall(async (request: CallableRequest) => {
   try {
     await getAuth().deleteUser(uid);
   } catch (err: unknown) {
-    console.warn("Could not delete auth user record (may already be removed):", err);
+    logger.warn("Could not delete auth user record (may already be removed)", {}, err);
   }
 
   return {
@@ -207,4 +209,4 @@ export const deleteUserAccount = onCall(async (request: CallableRequest) => {
     deletedOrgs,
     disaffiliatedOrgs
   };
-});
+}));

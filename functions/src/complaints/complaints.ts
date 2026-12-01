@@ -13,6 +13,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
+import { withCorrelation } from "../utils/logger";
 
 export const COMPLAINTS_COLLECTION = "complaints";
 export const COMPLAINT_RATE_COLLECTION = "complaintRateLimits";
@@ -130,7 +131,7 @@ export function toPublicRow(id: string, doc: Record<string, unknown>) {
   };
 }
 
-export const submitComplaint = onCall(async (request: CallableRequest) => {
+export const submitComplaint = onCall(withCorrelation("submitComplaint", async (request: CallableRequest) => {
   const input = validateComplaint(request.data);
   const db = getFirestore();
 
@@ -168,9 +169,9 @@ export const submitComplaint = onCall(async (request: CallableRequest) => {
   });
 
   return { success: true, ref, secret, permalink: `/complaints/receipt/${ref}?k=${secret}` };
-});
+}));
 
-export const getComplaintReceipt = onCall(async (request: CallableRequest) => {
+export const getComplaintReceipt = onCall(withCorrelation("getComplaintReceipt", async (request: CallableRequest) => {
   const ref = request.data?.ref;
   const secret = request.data?.secret;
   if (!isValidReference(ref) || typeof secret !== "string") {
@@ -197,7 +198,7 @@ export const getComplaintReceipt = onCall(async (request: CallableRequest) => {
     language: d.language,
     publishConsent: d.publishConsent === true
   };
-});
+}));
 
 export const getPublicComplaints = onCall(async () => {
   const snap = await getFirestore()
