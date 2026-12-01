@@ -12,7 +12,7 @@ const components = Object.fromEntries(
   Object.entries(All).filter(([, v]) => v && v.name && typeof v.setup === "function")
 );
 
-function mountPageAuth(query = {}) {
+function mountPageAuth(query = {}, routerReplace = vi.fn()) {
   const store = createPinia();
   setActivePinia(store);
   Object.assign(useAuthStore(store), {
@@ -28,7 +28,8 @@ function mountPageAuth(query = {}) {
         createI18n({ legacy: true, locale: "en-us", messages })
       ],
       mocks: {
-        $route: { query }
+        $route: { query },
+        $router: { replace: routerReplace }
       },
       stubs: {
         "q-page": { template: "<div class='q-page'><slot /></div>" },
@@ -62,5 +63,14 @@ describe("PageAuth.vue (MIPA-18 tab routing & todo240 waitlist removal)", () => 
     expect(wrapper.text()).toContain("Sign in");
     expect(wrapper.text()).toContain("Create account");
     expect(wrapper.text()).not.toContain("Request Early Access");
+  });
+
+  it("redirects legacy ?mode=resetPassword&oobCode=... links to /auth/reset-password", () => {
+    const routerReplace = vi.fn();
+    mountPageAuth({ mode: "resetPassword", oobCode: "legacy-oob-1" }, routerReplace);
+    expect(routerReplace).toHaveBeenCalledWith({
+      path: "/auth/reset-password",
+      query: { mode: "resetPassword", oobCode: "legacy-oob-1" }
+    });
   });
 });

@@ -11,6 +11,7 @@ import {
   formatInvitationEmail,
   formatPasswordResetEmail,
   executePasswordResetRequest,
+  toInAppPasswordResetLink,
   getEmulatorOutbox,
   clearEmulatorOutbox,
   resetEmailRateLimits,
@@ -568,4 +569,48 @@ test("MIPA-44 + MIPA-37: weekly digest sends emails through transactional dispat
   assert.equal(outbox.length, 1);
   assert.equal(outbox[0].to, "director@example.org");
   assert.equal(outbox[0].category, "weekly_digest");
+});
+
+test("todo515: toInAppPasswordResetLink rewrites Firebase /__/auth/action links to /auth/reset-password and passes /auth/reset-password continueUrl", async () => {
+  const rewritten = toInAppPasswordResetLink(
+    "https://mipa-2.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=code-xyz-99&apiKey=k&lang=en",
+    "https://collective-change.org/"
+  );
+  assert.equal(
+    rewritten,
+    "https://collective-change.org/auth/reset-password?mode=resetPassword&oobCode=code-xyz-99"
+  );
+
+  const unchanged = toInAppPasswordResetLink(
+    "https://collective-change.org/auth/reset-password?mode=resetPassword&oobCode=already-in-app",
+    "https://collective-change.org"
+  );
+  assert.equal(
+    unchanged,
+    "https://collective-change.org/auth/reset-password?mode=resetPassword&oobCode=already-in-app"
+  );
+
+  const { db } = createInMemoryFirestore();
+  let capturedContinueUrl = "";
+  const res = await executePasswordResetRequest(
+    db,
+    { email: "reset-user@example.org", baseUrl: "https://collective-change.org" },
+    {
+      generateResetLink: async (_email, continueUrl) => {
+        capturedContinueUrl = continueUrl;
+        return "https://mipa-2.firebaseapp.com/__/auth/action?mode=resetPassword&oobCode=oob-515";
+      }
+    }
+  );
+  assert.equal(res.sent, true);
+  assert.equal(capturedContinueUrl, "https://collective-change.org/auth/reset-password");
+  const outbox = getEmulatorOutbox();
+  assert.ok(
+    outbox[0].html.includes(
+      "https://collective-change.org/auth/reset-password?mode=resetPassword&amp;oobCode=oob-515"
+    ) ||
+      outbox[0].html.includes(
+        "https://collective-change.org/auth/reset-password?mode=resetPassword&oobCode=oob-515"
+      )
+  );
 });

@@ -5,6 +5,7 @@ describe("public-paths.js", () => {
   it("includes standard public routes", () => {
     expect(PUBLIC_PATHS).toContain("/");
     expect(PUBLIC_PATHS).toContain("/auth");
+    expect(PUBLIC_PATHS).toContain("/auth/reset-password");
     expect(PUBLIC_PATHS).toContain("/privacy");
     expect(PUBLIC_PATHS).toContain("/terms");
     expect(PUBLIC_PATHS).toContain("/about");
@@ -14,6 +15,7 @@ describe("public-paths.js", () => {
   it("identifies static and dynamic public routes via isPublicPath", () => {
     expect(isPublicPath("/")).toBe(true);
     expect(isPublicPath("/auth")).toBe(true);
+    expect(isPublicPath("/auth/reset-password")).toBe(true);
     expect(isPublicPath("/privacy")).toBe(true);
     expect(isPublicPath("/terms")).toBe(true);
     expect(isPublicPath("/coverage")).toBe(true);

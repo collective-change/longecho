@@ -98,6 +98,15 @@ export default {
       ]
     };
   },
+  created() {
+    if (
+      this.$router &&
+      this.$route?.query?.mode === "resetPassword" &&
+      this.$route?.query?.oobCode
+    ) {
+      this.$router.replace({ path: "/auth/reset-password", query: this.$route.query });
+    }
+  },
   mounted() {
     if (this.tab === "register") {
       measure("signup_started");
