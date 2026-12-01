@@ -76,7 +76,7 @@ describe("margin guard policy", () => {
   it("clamps to floor, scales, and clamps to cap", () => {
     expect(p.ceilingOps(base)).toBe(5000);
     expect(p.ceilingOps({ ...base, revenueBasis: -10 })).toBe(5000);
-    expect(p.ceilingOps({ ...base, revenueBasis: 10000 })).toBe(200000 > 100000 ? 100000 : 200000);
+    expect(p.ceilingOps({ ...base, revenueBasis: 10000 })).toBe(100000);
     expect(p.ceilingOps({ ...base, revenueBasis: 3000 })).toBe(60000);
     expect(p.ceilingOps({ ...base, revenueBasis: 1e9 })).toBe(100000);
   });
