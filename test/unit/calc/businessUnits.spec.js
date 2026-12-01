@@ -4,6 +4,8 @@
 // engine (todo481 / architectural decision M-4).
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { create, all } from "mathjs";
+import { createUnitRegistry } from "@/workers/calc/units";
 import {
   node,
   message,
@@ -121,7 +123,7 @@ describe("resilient business unit handling (todo481)", () => {
 
   it("handles latestValue and delay(..., best_guess) with composite and identifier business units", async () => {
     const r = await baseline([
-      node("runs", "delay($runs, dt, best_guess) + 10", {
+      node("runs", "delay($runs, dt, best_guess) + 10 runs/month", {
         unit: "runs/month",
         latestValue: 50
       }),
@@ -210,7 +212,7 @@ describe("resilient business unit handling (todo481)", () => {
       node("spending", "0", { unit: "USD" }),
       node("runs", "100", { unit: "runs/month" }),
       node("tickets", "40", { unit: "tickets" }),
-      node("orgBenefit", "$runs * 2 USD + $tickets * 5 USD / tickets", {
+      node("orgBenefit", "$runs * 1 month * 2 USD / runs + $tickets * 5 USD / tickets", {
         unit: "USD",
         blockingInfluencers: ["runs", "tickets"]
       }),
@@ -275,7 +277,7 @@ describe("resilient business unit handling (todo481)", () => {
     expect(actionResult.id).toBe("automate-ci");
     expect(actionResult.effectiveResultsNumbers.marginalOrgBenefitNpv).toBeGreaterThan(0);
     expect(actionResult.effectiveResultsNumbers.actionLeverage).toBeGreaterThan(0);
-    // +50 runs/month * 2 USD + 10 tickets * 5 USD/ticket = +150 USD at each of 5 steps
+    // +50 runs/month * 1 month * 2 USD/run + 10 tickets * 5 USD/ticket = +150 USD at each of 5 steps
     expect(actionResult.effectiveResultsNumbers.marginalOrgBenefitNpv).toBeGreaterThan(600);
   });
 
@@ -290,5 +292,211 @@ describe("resilient business unit handling (todo481)", () => {
       ])
     );
     expect(run.error).toMatchObject({ errorType: "Unit mismatch" });
+  });
+});
+
+describe("strict dimensional safety & composite unit algebra (todo522)", () => {
+  it("decomposes composite business units into atomic dimensions rather than dimensionless fallback", () => {
+    const math = create(all);
+    math.createUnit("USD");
+    const registry = createUnitRegistry(math, { strict: true });
+
+    const runsPerMonth = registry.resolveExpectedUnit("runs/month");
+    expect(runsPerMonth.units).toHaveLength(2);
+    expect(runsPerMonth.units.map(u => `${u.unit.name}^${u.power}`)).toEqual([
+      "runs^1",
+      "month^-1"
+    ]);
+
+    const usdPerLead = registry.resolveExpectedUnit("USD/lead");
+    expect(usdPerLead.units).toHaveLength(2);
+    expect(usdPerLead.units.map(u => `${u.unit.name}^${u.power}`)).toEqual([
+      "USD^1",
+      "lead^-1"
+    ]);
+
+    const compoundRate = registry.resolveExpectedUnit("USD / (lead * month)");
+    expect(compoundRate.units).toHaveLength(3);
+    expect(compoundRate.units.map(u => `${u.unit.name}^${u.power}`)).toEqual([
+      "USD^1",
+      "lead^-1",
+      "month^-1"
+    ]);
+
+    // Opaque / underscored / special / built-in-name labels still get distinct non-dimensionless dimensions
+    for (const label of ["churn_rate", "partner's tickets", "max"]) {
+      const dim = registry.resolveExpectedUnit(label);
+      expect(dim.units.length).toBe(1);
+    }
+
+    // Empty string and percentage remain dimensionless
+    expect(registry.resolveExpectedUnit("").units).toHaveLength(0);
+    expect(registry.resolveExpectedUnit("%").units).toHaveLength(0);
+
+    // Registration is idempotent
+    expect(registry.registerUnitExpression("runs/month")).toBe(true);
+    expect(registry.registerUnitExpression("runs/month")).toBe(true);
+    expect(registry.resolveExpectedUnit("runs/month").equalBase(runsPerMonth)).toBe(true);
+  });
+
+  it("supports legacy fallback when strict mode is disabled", () => {
+    const math = create(all);
+    const legacy = createUnitRegistry(math, { strict: false });
+    expect(legacy.resolveExpectedUnit("runs/month").units).toHaveLength(0);
+    expect(legacy.resolveExpectedUnit("churn_rate").units).toHaveLength(0);
+  });
+
+  it("rejects incompatible dimensional addition (100 USD + 10 runs, 100 USD + 50 runs/month, churn_rate)", async () => {
+    const run1 = await runCalc(
+      message([
+        node("budget", "100", { unit: "USD" }),
+        node("ciRuns", "10", { unit: "runs" }),
+        node("invalidSum", "$budget + $ciRuns", {
+          unit: "USD",
+          blockingInfluencers: ["budget", "ciRuns"]
+        })
+      ])
+    );
+    expect(run1.error).toMatchObject({
+      errorType: "Unit mismatch",
+      errorData: { nodeId: "invalidSum" }
+    });
+
+    const run2 = await runCalc(
+      message([
+        node("budget", "100", { unit: "USD" }),
+        node("rate", "50", { unit: "runs/month" }),
+        node("invalidCompositeSum", "$budget + $rate", {
+          unit: "USD",
+          blockingInfluencers: ["budget", "rate"]
+        })
+      ])
+    );
+    expect(run2.error).toMatchObject({
+      errorType: "Unit mismatch",
+      errorData: { nodeId: "invalidCompositeSum" }
+    });
+
+    const run3 = await runCalc(
+      message([
+        node("budget", "100", { unit: "USD" }),
+        node("churn", "0.05", { unit: "churn_rate" }),
+        node("invalidOpaqueSum", "$budget + $churn", {
+          unit: "USD",
+          blockingInfluencers: ["budget", "churn"]
+        })
+      ])
+    );
+    expect(run3.error).toMatchObject({
+      errorType: "Unit mismatch",
+      errorData: { nodeId: "invalidOpaqueSum" }
+    });
+  });
+
+  it("rejects adding a bare scalar to a composite business unit or assigning uncancelled dimensions", async () => {
+    const scalarAdd = await runCalc(
+      message([
+        node("runs", "delay($runs, dt, best_guess) + 10", {
+          unit: "runs/month",
+          latestValue: 50
+        })
+      ])
+    );
+    expect(scalarAdd.error).toMatchObject({
+      errorType: "Unit mismatch",
+      errorData: { nodeId: "runs" }
+    });
+
+    const uncancelled = await runCalc(
+      message([
+        node("runs", "100", { unit: "runs/month" }),
+        node("badCost", "$runs * 2 USD", {
+          unit: "USD",
+          blockingInfluencers: ["runs"]
+        })
+      ])
+    );
+    expect(uncancelled.error).toMatchObject({
+      errorType: "Unit mismatch",
+      errorData: { nodeId: "badCost" }
+    });
+  });
+
+  it("simplifies multiplicative dimension cancellation (10 leads * 50 USD/lead = 500 USD) regardless of node order", async () => {
+    const forward = await baseline([
+      node("leads", "10", { unit: "leads" }),
+      node("cpl", "50", { unit: "USD/lead" }),
+      node("totalCost", "$leads * $cpl", {
+        unit: "USD",
+        blockingInfluencers: ["leads", "cpl"]
+      })
+    ]);
+    expect(forward.nodesValues.totalCost).toEqual(steps(500));
+    expect(forward.nodesUnit.leads).toBe("leads");
+    expect(forward.nodesUnit.cpl).toBe("USD/lead");
+    expect(forward.nodesUnit.totalCost).toBe("USD");
+
+    const reversed = await baseline([
+      node("cpl", "50", { unit: "USD/lead" }),
+      node("leads", "10", { unit: "leads" }),
+      node("totalCost", "$leads * $cpl", {
+        unit: "USD",
+        blockingInfluencers: ["leads", "cpl"]
+      })
+    ]);
+    expect(reversed.nodesValues.totalCost).toEqual(steps(500));
+
+    const inlineRate = await baseline([
+      node("leads", "10", { unit: "leads" }),
+      node("totalCost", "$leads * 50 USD/lead", {
+        unit: "USD",
+        blockingInfluencers: ["leads"]
+      })
+    ]);
+    expect(inlineRate.nodesValues.totalCost).toEqual(steps(500));
+  });
+
+  it("handles multi-factor cancellation, currency conversion, custom variables, dimensionless ratios, and underscore rates", async () => {
+    const r = await baseline(
+      [
+        node("leads", "10", { unit: "leads" }),
+        node("mrrPerLead", "25", { unit: "USD / (lead * month)" }),
+        node("horizon", "6", { unit: "months" }),
+        node("totalMrr", "$leads * $mrrPerLead * $horizon", {
+          unit: "USD",
+          blockingInfluencers: ["leads", "mrrPerLead", "horizon"]
+        }),
+        node("cplTwd", "1600", { unit: "TWD/lead" }),
+        node("spendUsd", "$leads * $cplTwd", {
+          unit: "USD",
+          blockingInfluencers: ["leads", "cplTwd"]
+        }),
+        node("varSpend", "$leads * cplVar", {
+          unit: "USD",
+          blockingInfluencers: ["leads"]
+        }),
+        node("leadsB", "2", { unit: "leads" }),
+        node("ratio", "$leads / $leadsB", {
+          unit: "",
+          blockingInfluencers: ["leads", "leadsB"]
+        }),
+        node("dau", "100", { unit: "active_users/day" }),
+        node("monthlyActive", "$dau * 30 days", {
+          unit: "active_users",
+          blockingInfluencers: ["dau"]
+        })
+      ],
+      {
+        customVariables: [{ name: "cplVar", value: 50, unit: "USD/lead" }]
+      }
+    );
+
+    r.nodesValues.totalMrr.forEach(v => expect(v).toBeCloseTo(1500, 9));
+    r.nodesValues.spendUsd.forEach(v => expect(v).toBeCloseTo(500, 9));
+    expect(r.nodesValues.varSpend).toEqual(steps(500));
+    expect(r.nodesValues.ratio).toEqual(steps(5));
+    expect(r.nodesValues.monthlyActive).toEqual(steps(3000));
+    expect(r.nodesUnit.dau).toBe("active_users/day");
+    expect(r.nodesUnit.monthlyActive).toBe("active_users");
   });
 });
