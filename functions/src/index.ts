@@ -62,3 +62,9 @@ export {
 } from "./complaints/complaints";
 export { publishAiUsageDays } from "./ops/aiUsageProjection";
 export { runSchemaMigration } from "./schema/runSchemaMigration";
+export {
+  generateMfaBackupCodes,
+  getMfaStatus,
+  revokeMfaBackupCodes,
+  consumeMfaBackupCode
+} from "./auth/mfa";

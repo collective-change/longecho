@@ -120,6 +120,18 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // MFA backup recovery codes (salted hashes), rate limits, and security audit logs (todo516):
+    // managed exclusively by Cloud Functions via Admin SDK; never accessible to browsers.
+    match /mfaBackupCodes/{userId} {
+      allow read, write: if false;
+    }
+    match /mfaRateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+    match /mfaAuditLogs/{logId} {
+      allow read, write: if false;
+    }
+
     // First-party cookieless telemetry events: written strictly via Admin SDK in Cloud Functions.
     // Closed to all direct browser reads and writes.
     match /telemetryEvents/{docId} {

@@ -18,7 +18,8 @@ export const CANARY_ORG_ID = "uzAnK9rURsUeYCbwrvB4";
 export const FLAG_DEFINITIONS = {
   onboardingLeveragePlayground: { enabled: true, default: true },
   aiDraftLinter: { enabled: true, default: true },
-  inAppPasswordReset: { enabled: true, default: true }
+  inAppPasswordReset: { enabled: true, default: true },
+  mfaTotp: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
