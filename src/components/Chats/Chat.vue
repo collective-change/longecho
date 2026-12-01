@@ -101,9 +101,7 @@ import { useUsersStore } from "@/store/store-users";
 import { useChatsStore } from "@/store/store-chats";
 import { useOrgsStore } from "@/store/store-orgs";
 import { firebaseAuth } from "@/boot/firebase";
-import {
-  Timestamp
-} from "firebase/firestore";
+import { chatsRepository } from "@/repositories";
 import {
   getUserDisplayNameOrTruncatedEmail,
   getUserPhotoURL,
@@ -178,7 +176,7 @@ export default {
             this.currentOrgUsers,
             firebaseAuth.currentUser.uid
           ),
-          timestamp: Timestamp.now(),
+          timestamp: chatsRepository.nowTimestamp(),
         },
       });
       this.clearMessage();

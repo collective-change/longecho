@@ -2,6 +2,16 @@ import js from "@eslint/js";
 import pluginVue from "eslint-plugin-vue";
 import globals from "globals";
 
+const FIRESTORE_IMPORT_RESTRICTION = {
+  paths: [
+    {
+      name: "firebase/firestore",
+      message:
+        "Import domain repositories from '@/repositories' instead of importing 'firebase/firestore' directly."
+    }
+  ]
+};
+
 export default [
   {
     ignores: ["dist/**", ".quasar/**", "src-pwa/node_modules/**", "functions/**"]
@@ -65,7 +75,6 @@ export default [
       "src/store/store-actions.js",
       "src/store/store-calculator.js",
       "src/store/store-model.js",
-      "src/store/store-orgs.js",
       "src/utils/util-calculateGraphLevels.js",
       "src/utils/util-shards.js",
       "src/utils/util-stripTags.js",
@@ -73,5 +82,37 @@ export default [
       "src/workers/calc/**"
     ],
     rules: { "no-console": "warn" }
+  },
+  {
+    // Design Pattern 3 (todo472): Isolate Firestore access behind src/repositories/.
+    files: [
+      "src/components/**/*.{js,vue}",
+      "src/pages/**/*.{js,vue}",
+      "src/layouts/**/*.{js,vue}",
+      "src/store/**/*.js"
+    ],
+    rules: {
+      "no-restricted-imports": ["error", FIRESTORE_IMPORT_RESTRICTION]
+    }
+  },
+  {
+    // Legacy debt: stores/components/pages not yet migrated to src/repositories/.
+    // Migrate each file to a domain repository and delete it from this list.
+    files: [
+      "src/store/firestore-bind.js",
+      "src/store/store-actions.js",
+      "src/store/store-adHocDocs.js",
+      "src/store/store-auth.js",
+      "src/store/store-members.js",
+      "src/store/store-model.js",
+      "src/store/store-users.js",
+      "src/components/Model/GettingStarted.vue",
+      "src/components/Model/Modals/DraftModelDialog.vue",
+      "src/pages/PageModelDossier.vue",
+      "src/pages/PageOrgAi.vue"
+    ],
+    rules: {
+      "no-restricted-imports": ["warn", FIRESTORE_IMPORT_RESTRICTION]
+    }
   }
 ];

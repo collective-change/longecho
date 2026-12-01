@@ -23,6 +23,7 @@ vi.mock("firebase/firestore", async (importOriginal) => {
         data: () => ({ count: 120 })
       };
     }),
+    onSnapshot: vi.fn(() => vi.fn())
   };
 });
 
@@ -140,15 +141,20 @@ describe("MIPA-23: Bounded Nodes Query and Model Graph Pagination", () => {
     expect(bound.options.maxRefDepth).toBeUndefined();
   });
 
-  it("store-chats binds do not request maxRefDepth: 1", () => {
+  it("store-chats binds do not request maxRefDepth: 1", async () => {
+    const { onSnapshot } = await import("firebase/firestore");
+    onSnapshot.mockClear();
     setActivePinia(createPinia());
     const chatsStore = useChatsStore();
     chatsStore.bindUnreadChats("user-1");
     chatsStore.bindCurrentChat("chat-1");
 
-    expect(boundRefs).toHaveLength(2);
-    expect(boundRefs[0].options.maxRefDepth).toBeUndefined();
-    expect(boundRefs[1].options.maxRefDepth).toBeUndefined();
+    expect(onSnapshot).toHaveBeenCalledTimes(2);
+    for (const call of onSnapshot.mock.calls) {
+      expect(call[0]?.maxRefDepth).toBeUndefined();
+    }
+    chatsStore.unbindUnreadChats();
+    chatsStore.unbindCurrentChat();
   });
 
   it("store-users binds do not request maxRefDepth: 1", () => {
