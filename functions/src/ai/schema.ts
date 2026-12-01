@@ -65,4 +65,6 @@ export const DraftReplySchema = z.object({
   changesToExisting: z.array(ChangeToExistingSchema)
 });
 
+export type DraftFactor = z.infer<typeof DraftFactorSchema>;
+export type ChangeToExisting = z.infer<typeof ChangeToExistingSchema>;
 export type DraftReply = z.infer<typeof DraftReplySchema>;

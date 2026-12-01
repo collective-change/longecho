@@ -27,7 +27,9 @@ export interface FlagConfig {
   logger?: FlagLogger | null;
 }
 
-export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {};
+export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
+  aiDraftLinter: { enabled: true, default: true }
+};
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
 let logger: FlagLogger | null = null;
