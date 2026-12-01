@@ -1110,9 +1110,14 @@ describe("resilience (retry + circuit breaker)", () => {
         signals.push(init?.signal);
         if (calls === 1) {
           return new Promise<Response>((_resolve, reject) => {
-            init?.signal?.addEventListener("abort", () => {
-              reject(init.signal?.reason ?? new Error("aborted"));
-            });
+            const onAbort = () => {
+              init?.signal?.removeEventListener("abort", onAbort);
+              reject(init?.signal?.reason ?? new Error("aborted"));
+            };
+            if (init?.signal?.aborted) {
+              return onAbort();
+            }
+            init?.signal?.addEventListener("abort", onAbort);
           });
         }
         assert.equal(init?.signal?.aborted, false);
