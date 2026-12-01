@@ -20,6 +20,7 @@ export default [
     rules: {
       // Legacy code style; keep the signal focused on real problems.
       "no-unused-vars": "off",
+      "no-console": ["error", { allow: ["warn", "error"] }],
       "no-empty-pattern": "off",
       "no-prototype-builtins": "off",
       "no-unreachable": "off",
@@ -42,5 +43,34 @@ export default [
   {
     files: ["src/workers/**"],
     languageOptions: { globals: { ...globals.worker } }
+  },
+  {
+    files: ["src/utils/logger.js", "**/*.test.js", "test/**"],
+    rules: { "no-console": "off" }
+  },
+  {
+    // Legacy debt: these files predate the no-console rule. Migrate them to
+    // src/utils/logger.js and delete them from this list; everything else is an error.
+    files: [
+      "src/api/idb.js",
+      "src/boot/firebase.js",
+      "src/components/Actions/ActionSummary.vue",
+      "src/components/Actions/Relationships/AddActionRelationship.vue",
+      "src/components/Actions/UnprioritizedActionsList.vue",
+      "src/components/Charts/ActionSimCharts.vue",
+      "src/components/Impacts/AddEditImpact.vue",
+      "src/components/Model/Modals/DeleteNode.vue",
+      "src/layouts/Layout.vue",
+      "src/pages/PageBulkUpdateNodes.vue",
+      "src/store/store-actions.js",
+      "src/store/store-calculator.js",
+      "src/store/store-model.js",
+      "src/store/store-orgs.js",
+      "src/utils/util-calculateGraphLevels.js",
+      "src/utils/util-shards.js",
+      "src/utils/util-stripTags.js",
+      "src/workers/calcWorker.js"
+    ],
+    rules: { "no-console": "warn" }
   }
 ];
