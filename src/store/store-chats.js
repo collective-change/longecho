@@ -1,18 +1,10 @@
 import { defineStore } from "pinia";
-import { firebaseDb, firebaseAuth } from "@/boot/firebase";
+import { firebaseAuth } from "@/boot/firebase";
 import {
-  collection,
-  doc,
-  addDoc,
-  updateDoc,
-  query,
-  where,
-  arrayUnion,
-  arrayRemove,
-  deleteField,
-  serverTimestamp
-} from "firebase/firestore";
-import { firestoreAction } from "./firestore-bind";
+  chatsRepository,
+  bindRepositoryStream,
+  unbindRepositoryStream
+} from "@/repositories";
 import { Notify } from "quasar";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { i18n } from "@/boot/i18n";
@@ -47,7 +39,7 @@ export const useChatsStore = defineStore("chats", {
         newestMessages: []
       };
 
-      const newChatRef = await addDoc(collection(firebaseDb, "chats"), chat);
+      const newChat = await chatsRepository.create(chat);
 
       switch (payload.subjectDocType) {
         case "action": {
@@ -55,7 +47,7 @@ export const useChatsStore = defineStore("chats", {
           if (actionsMod.useActionsStore) {
             actionsMod.useActionsStore(this.$pinia).updateAction({
               id: payload.subjectDocLineage.actionId,
-              updates: { chatId: newChatRef.id }
+              updates: { chatId: newChat.id }
             });
           }
           break;
@@ -67,7 +59,7 @@ export const useChatsStore = defineStore("chats", {
               modelId: payload.subjectDocLineage.modelId,
               updates: {
                 id: payload.subjectDocLineage.nodeId,
-                chatId: newChatRef.id
+                chatId: newChat.id
               },
               successNotice: "Chat added to node"
             });
@@ -76,15 +68,12 @@ export const useChatsStore = defineStore("chats", {
         }
       }
 
-      return newChatRef.id;
+      return newChat.id;
     },
 
     fsAddChatMember(payload) {
-      return updateDoc(doc(firebaseDb, "chats", payload.chatId), {
-        members: arrayUnion(payload.memberId),
-        [`unreadCounts.${payload.memberId}`]: 0,
-        [`unreadBy.${payload.memberId}`]: false
-      })
+      return chatsRepository
+        .addMember(payload.chatId, payload.memberId)
         .then(function () {
           Notify.create(i18n.global.t("toastChatMemberAdded"));
         })
@@ -94,11 +83,8 @@ export const useChatsStore = defineStore("chats", {
     },
 
     fsRemoveChatMember(payload) {
-      return updateDoc(doc(firebaseDb, "chats", payload.chatId), {
-        members: arrayRemove(payload.memberId),
-        [`unreadCounts.${payload.memberId}`]: deleteField(),
-        [`unreadBy.${payload.memberId}`]: deleteField()
-      })
+      return chatsRepository
+        .removeMember(payload.chatId, payload.memberId)
         .then(function () {
           Notify.create(i18n.global.t("toastChatMemberRemoved"));
         })
@@ -128,53 +114,37 @@ export const useChatsStore = defineStore("chats", {
           }
         });
       }
-      return updateDoc(doc(firebaseDb, "chats", payload.chatId), {
-        members: arrayUnion(firebaseAuth.currentUser.uid),
-        newestMessages: arrayUnion(payload.message),
+      return chatsRepository.addMessage(payload.chatId, {
+        senderId: firebaseAuth.currentUser.uid,
+        message: payload.message,
         unreadCounts,
-        unreadBy,
-        updateTime: serverTimestamp()
+        unreadBy
       });
     },
 
     fsResetReadCount(payload) {
-      return updateDoc(doc(firebaseDb, "chats", payload.chatId), {
-        [`unreadCounts.${payload.userId}`]: 0,
-        [`unreadBy.${payload.userId}`]: false
-      });
+      return chatsRepository.resetReadCount(payload.chatId, payload.userId);
     },
 
-    bindUnreadChats: firestoreAction(({ bindFirestoreRef }, userId) => {
-      return bindFirestoreRef(
-        "unreadChats",
-        query(
-          collection(firebaseDb, "chats"),
-          where("members", "array-contains", userId),
-          where(`unreadBy.${userId}`, "==", true)
-        ),
-        {
-          wait: true // this also forces reset: false
-        }
+    bindUnreadChats(userId) {
+      return bindRepositoryStream(this, "unreadChats", (onData, onError) =>
+        chatsRepository.subscribeUnread(userId, onData, { onError })
       );
-    }),
+    },
 
-    unbindUnreadChats: firestoreAction(({ unbindFirestoreRef }) => {
-      unbindFirestoreRef("unreadChats", true);
-    }),
+    unbindUnreadChats() {
+      unbindRepositoryStream(this, "unreadChats", true);
+    },
 
-    bindCurrentChat: firestoreAction(({ bindFirestoreRef }, chatId) => {
-      return bindFirestoreRef(
-        "currentChat",
-        doc(firebaseDb, "chats", chatId),
-        {
-          wait: true // this also forces reset: false
-        }
+    bindCurrentChat(chatId) {
+      return bindRepositoryStream(this, "currentChat", (onData, onError) =>
+        chatsRepository.subscribe(chatId, onData, { onError })
       );
-    }),
+    },
 
-    unbindCurrentChat: firestoreAction(({ unbindFirestoreRef }) => {
-      unbindFirestoreRef("currentChat", true);
-    })
+    unbindCurrentChat() {
+      unbindRepositoryStream(this, "currentChat", true);
+    }
   }
 });
 

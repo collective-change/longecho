@@ -10,6 +10,7 @@ export const GUARD_KIND = "static-source-and-query-scanner-vitest";
 
 export const DEFAULT_SCAN_TARGETS = [
   "src/store",
+  "src/repositories",
   "src/workers",
   "src/pages",
   "src/components",
@@ -62,10 +63,10 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   },
   {
     id: "USER-UNREAD-CHATS",
-    file: "src/store/store-chats.js",
-    line: 139,
-    anchor: 'bindFirestoreRef("unreadChats"',
-    date: "2026-11-20",
+    file: "src/repositories/chatsRepository.js",
+    line: 161,
+    anchor: "subscribeQuery(`unread:${userId}`",
+    date: "2026-12-01",
     reason: "Scoped strictly to signed-in user's currently unread chats (members array-contains uid && unreadBy.<uid> == true)."
   },
   {
@@ -86,10 +87,10 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   },
   {
     id: "USER-ORGS-MEMBERSHIP",
-    file: "src/store/store-orgs.js",
-    line: 267,
-    anchor: 'bindFirestoreRef("orgs"',
-    date: "2026-11-20",
+    file: "src/repositories/orgsRepository.js",
+    line: 104,
+    anchor: "subscribeQuery(`user:${userId}`",
+    date: "2026-12-01",
     reason: "Scoped to organizations where the signed-in user is an active member (users array-contains uid)."
   },
   {
@@ -159,7 +160,10 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
 ];
 
 const SELF_GUARD_PATH = "src/utils/unboundedReadsGuard.js";
-const GENERIC_BIND_WRAPPER_PATH = "src/store/firestore-bind.js";
+const GENERIC_WRAPPER_PATHS = new Set([
+  "src/store/firestore-bind.js",
+  "src/repositories/baseRepository.js"
+]);
 
 /**
  * Strips // and /* *\/ comments while keeping all newlines intact so 1-based line numbers
@@ -583,7 +587,7 @@ function buildViolation(filePath, line, rawLines) {
  */
 export function scanSourceForUnboundedReads(sourceText, filePath, exceptions = UNBOUNDED_READ_EXCEPTIONS) {
   const normPath = normalizeFilePath(filePath);
-  if (normPath === SELF_GUARD_PATH || normPath === GENERIC_BIND_WRAPPER_PATH) {
+  if (normPath === SELF_GUARD_PATH || GENERIC_WRAPPER_PATHS.has(normPath)) {
     return { violations: [], approvedExceptionsHit: [], checkedReads: 0 };
   }
 
@@ -679,8 +683,8 @@ export function scanSourceForUnboundedReads(sourceText, filePath, exceptions = U
     }
   };
 
-  // A. Client SDK sinks: bindFirestoreRef(key, queryOrDoc, ...), getDocs(query), onSnapshot(queryOrDoc, ...)
-  const clientSinkRe = /\b(bindFirestoreRef|getDocs|onSnapshot)\s*\(/g;
+  // A. Client SDK sinks: bindFirestoreRef(key, queryOrDoc, ...), getDocs(query), onSnapshot(queryOrDoc, ...), subscribeQuery(key, query, ...)
+  const clientSinkRe = /\b(bindFirestoreRef|getDocs|onSnapshot|subscribeQuery)\s*\(/g;
   let match;
   while ((match = clientSinkRe.exec(stripped)) !== null) {
     const fnName = match[1];
@@ -689,7 +693,7 @@ export function scanSourceForUnboundedReads(sourceText, filePath, exceptions = U
     if (!paren) continue;
 
     const args = splitTopLevelArgs(paren.inner, paren.innerStart);
-    const targetArg = fnName === "bindFirestoreRef" ? args[1] : args[0];
+    const targetArg = fnName === "bindFirestoreRef" || fnName === "subscribeQuery" ? args[1] : args[0];
     if (!targetArg) continue;
 
     const sinkLine = lineNumberAt(stripped, match.index);

@@ -1,23 +1,14 @@
 import { defineStore } from "pinia";
 import { uid, Notify } from "quasar";
 import { unref } from "vue";
-import { firebaseDb, firebaseAuth, firebaseFunctions } from "@/boot/firebase";
+import { firebaseAuth, firebaseFunctions } from "@/boot/firebase";
 import { httpsCallable } from "firebase/functions";
 import {
-  collection,
-  doc,
-  setDoc,
-  addDoc,
-  deleteDoc,
-  getDocs,
-  limit,
-  query,
-  where,
-  orderBy,
-  serverTimestamp,
-  writeBatch
-} from "firebase/firestore";
-import { firestoreAction } from "./firestore-bind";
+  orgsRepository,
+  bindRepositoryStream,
+  unbindRepositoryStream
+} from "@/repositories";
+import { logger } from "@/utils/logger";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { slugify } from "@/utils/util-slugify";
 import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
@@ -52,15 +43,14 @@ export const useOrgsStore = defineStore("orgs", {
     },
 
     updateOrg(payload) {
-      console.log(payload);
+      logger.debug("Updating organization", { action: "orgs.updateOrg", orgId: payload?.id });
       if (payload.updates.name) {
         payload.updates.nameSlug = slugify(payload.updates.name);
       }
       const newCurrency = payload.updates.currency;
       const pinia = this.$pinia;
-      return setDoc(doc(firebaseDb, "orgs", payload.id), payload.updates, {
-        merge: true
-      })
+      return orgsRepository
+        .updateOrg(payload.id, payload.updates)
         .then(async function () {
           Notify.create(i18n.global.t("toastOrgUpdated"));
           if (newCurrency) {
@@ -97,11 +87,17 @@ export const useOrgsStore = defineStore("orgs", {
       try {
         const deleteOrgFn = httpsCallable(firebaseFunctions, "deleteOrganization");
         await deleteOrgFn({ orgId });
+        orgsRepository.invalidate(orgId);
+        orgsRepository.invalidateQueries();
         Notify.create(i18n.global.t("toastOrgDeleted"));
       } catch (error) {
-        console.warn("deleteOrganization callable failed, falling back to direct delete:", error);
+        logger.warn("deleteOrganization callable failed, falling back to direct delete", {
+          action: "orgs.deleteOrg",
+          orgId,
+          error
+        });
         try {
-          await deleteDoc(doc(firebaseDb, "orgs", orgId));
+          await orgsRepository.delete(orgId);
           Notify.create(i18n.global.t("toastOrgDeleted"));
         } catch (directError) {
           showErrorMessage("Error deleting organization", directError.message || error.message);
@@ -118,28 +114,28 @@ export const useOrgsStore = defineStore("orgs", {
     addOrg(org) {
       org.users = [firebaseAuth.currentUser.uid];
       org.superAdmins = [firebaseAuth.currentUser.uid];
-      org.createTime = serverTimestamp();
       org.schemaVersion = CURRENT_SCHEMA_VERSION.orgs;
       org.createdBy = firebaseAuth.currentUser.uid;
       org.nameSlug = slugify(org.name);
       const pinia = this.$pinia;
-      return addDoc(collection(firebaseDb, "orgs"), org)
-        .then(async function (docRef) {
+      return orgsRepository
+        .create(org)
+        .then(async function (createdOrg) {
           const user = firebaseAuth.currentUser;
-          setDoc(doc(firebaseDb, "orgs", docRef.id, "members", user.uid), {
+          orgsRepository.saveMember(createdOrg.id, user.uid, {
             email: user.email,
             displayName: user.displayName || user.email.split("@")[0]
           });
           const modelMod = await import("./store-model");
           if (modelMod.useModelStore) {
             await modelMod.useModelStore(pinia).addOrgMainModel({
-              orgId: docRef.id,
-              modelId: docRef.id,
+              orgId: createdOrg.id,
+              modelId: createdOrg.id,
               currency: org.currency
             });
           }
           Notify.create(i18n.global.t("toastOrgAdded"));
-          return { orgId: docRef.id, nameSlug: org.nameSlug };
+          return { orgId: createdOrg.id, nameSlug: org.nameSlug };
         })
         .catch(function (error) {
           showErrorMessage("Error adding organization", error.message);
@@ -151,13 +147,11 @@ export const useOrgsStore = defineStore("orgs", {
     // never leaves a second empty organization behind.
     async createPersonalOrg() {
       const user = firebaseAuth.currentUser;
-      const existing = await getDocs(
-        query(collection(firebaseDb, "orgs"), where("users", "array-contains", user.uid), limit(200))
+      const existing = await orgsRepository.listByUser(user.uid, { maxResults: 200 });
+      const mine = existing.find(
+        (d) => d.isPersonal === true && (d.superAdmins || []).includes(user.uid)
       );
-      const mine = existing.docs.find(
-        (d) => d.get("isPersonal") === true && (d.get("superAdmins") || []).includes(user.uid)
-      );
-      if (mine) return { orgId: mine.id, nameSlug: mine.get("nameSlug") };
+      if (mine) return { orgId: mine.id, nameSlug: mine.nameSlug };
 
       const name = user.displayName || (user.email || "").split("@")[0] || "Personal";
       const org = {
@@ -178,20 +172,18 @@ export const useOrgsStore = defineStore("orgs", {
       // In the app bundle the global locale is a ref, not a plain string.
       const locale = unref(i18n.global.locale);
       const sample = buildSampleOrg(t, sampleCurrencyFor(locale));
-      const nodesRef = (modelId) => collection(firebaseDb, "models", modelId, "nodes");
 
       const org = {
         ...sample.org,
         users: [user.uid],
         superAdmins: [user.uid],
-        createTime: serverTimestamp(),
         createdBy: user.uid,
         schemaVersion: CURRENT_SCHEMA_VERSION.orgs,
         nameSlug: slugify(sample.org.name)
       };
-      const orgRef = await addDoc(collection(firebaseDb, "orgs"), org);
-      const orgId = orgRef.id;
-      await setDoc(doc(firebaseDb, "orgs", orgId, "members", user.uid), {
+      const createdOrg = await orgsRepository.create(org);
+      const orgId = createdOrg.id;
+      await orgsRepository.saveMember(orgId, user.uid, {
         email: user.email,
         displayName: user.displayName || user.email.split("@")[0]
       });
@@ -205,58 +197,42 @@ export const useOrgsStore = defineStore("orgs", {
         });
       }
 
-      const nodes = compileDraftNodes(sample, () => doc(nodesRef(orgId)).id);
+      const nodes = compileDraftNodes(sample, () => orgsRepository.allocateNodeId(orgId));
       const idOf = Object.fromEntries(nodes.map((n) => [n.symbol, n.id]));
       const roleNodes = roleNodesOf(nodes);
-      const batch = writeBatch(firebaseDb);
-      nodes.forEach(({ id, ...node }) =>
-        batch.set(doc(nodesRef(orgId), id), {
-          ...node,
-          createTime: serverTimestamp(),
-          createdBy: user.uid
-        })
-      );
-      batch.set(
-        doc(firebaseDb, "models", orgId),
-        { roleNodes, updateTime: serverTimestamp(), updatedBy: user.uid },
-        { merge: true }
-      );
 
-      const preparedActions = sample.actions.map((action) => {
-        const ref = doc(collection(firebaseDb, "actions"));
-        return {
-          ref,
-          data: {
-            orgId,
-            title: action.title,
-            notes: action.notes,
-            isProject: false,
-            actionMchState: { value: "initiating" },
-            useSimpleEstimateMethod: false,
-            impacts: action.impacts.map(({ symbol, ...impact }) => ({
-              ...impact,
-              id: uid(),
-              nodeId: idOf[symbol]
-            })),
-            estEffortHrs: action.estEffortHrs,
-            effortCompletionPercentage: 0,
-            effortCostPerHrType: action.effortCostSymbol ? "use_factor" : "use_average",
-            effortCostNodeId: action.effortCostSymbol ? idOf[action.effortCostSymbol] : null,
-            customEffortCostPerHr: null,
-            estSpending: action.estSpending,
-            spentAmount: 0,
-            outstandingSpending: action.estSpending,
-            totalDirectCost: 0,
-            marginalTotalBenefitNpv: 0,
-            marginalNetTotalBenefitNpv: 0,
-            marginalTotalCostNpv: 0,
-            actionLeverage: null,
-            initiator: user.uid,
-            responsiblePerson: user.uid,
-            accountablePerson: user.uid
-          }
-        };
-      });
+      const preparedActions = sample.actions.map((action) => ({
+        id: orgsRepository.allocateActionId(),
+        data: {
+          orgId,
+          title: action.title,
+          notes: action.notes,
+          isProject: false,
+          actionMchState: { value: "initiating" },
+          useSimpleEstimateMethod: false,
+          impacts: action.impacts.map(({ symbol, ...impact }) => ({
+            ...impact,
+            id: uid(),
+            nodeId: idOf[symbol]
+          })),
+          estEffortHrs: action.estEffortHrs,
+          effortCompletionPercentage: 0,
+          effortCostPerHrType: action.effortCostSymbol ? "use_factor" : "use_average",
+          effortCostNodeId: action.effortCostSymbol ? idOf[action.effortCostSymbol] : null,
+          customEffortCostPerHr: null,
+          estSpending: action.estSpending,
+          spentAmount: 0,
+          outstandingSpending: action.estSpending,
+          totalDirectCost: 0,
+          marginalTotalBenefitNpv: 0,
+          marginalNetTotalBenefitNpv: 0,
+          marginalTotalCostNpv: 0,
+          actionLeverage: null,
+          initiator: user.uid,
+          responsiblePerson: user.uid,
+          accountablePerson: user.uid
+        }
+      }));
 
       const adHocDocsStore = useAdHocDocsStore(this.$pinia);
       const exchangeRates = adHocDocsStore.exchangeRates || {
@@ -265,7 +241,7 @@ export const useOrgsStore = defineStore("orgs", {
       };
       const calc = await calculateActionsInWorker({
         nodes,
-        actions: preparedActions.map((a) => ({ id: a.ref.id, ...a.data })),
+        actions: preparedActions.map((a) => ({ id: a.id, ...a.data })),
         simulationParams: SAMPLE_SIMULATION_PARAMS,
         roleNodes,
         exchangeRates,
@@ -279,8 +255,8 @@ export const useOrgsStore = defineStore("orgs", {
       }
 
       const resultsById = Object.fromEntries((calc.actionsResults || []).map((r) => [r.id, r]));
-      preparedActions.forEach(({ ref, data }) => {
-        const matchedResult = resultsById[ref.id];
+      const actionsToWrite = preparedActions.map(({ id, data }) => {
+        const matchedResult = resultsById[id];
         const calculatedFields = matchedResult
           ? {
               ...matchedResult.effectiveResultsNumbers,
@@ -294,18 +270,23 @@ export const useOrgsStore = defineStore("orgs", {
                 : {})
             }
           : {};
-        batch.set(ref, {
-          ...data,
-          ...calculatedFields,
-          createTime: serverTimestamp(),
-          createdBy: user.uid,
-          schemaVersion: CURRENT_SCHEMA_VERSION.actions,
-          updateTime: serverTimestamp(),
-          updatedBy: user.uid
-        });
+        return {
+          id,
+          data: {
+            ...data,
+            ...calculatedFields
+          }
+        };
       });
 
-      await batch.commit();
+      await orgsRepository.commitSampleWorkspace({
+        orgId,
+        userId: user.uid,
+        nodes,
+        roleNodes,
+        actions: actionsToWrite,
+        actionsSchemaVersion: CURRENT_SCHEMA_VERSION.actions
+      });
       if (calc.baseline) {
         const calcResultsStore = useCalcResultsStore(this.$pinia);
         await Promise.resolve(calcResultsStore.saveBaseline(calc.baseline)).catch(() => {});
@@ -314,38 +295,26 @@ export const useOrgsStore = defineStore("orgs", {
       return { orgId, nameSlug: org.nameSlug };
     },
 
-    bindOrgs: firestoreAction(({ bindFirestoreRef }) => {
+    bindOrgs() {
       const userId = firebaseAuth.currentUser.uid;
-      return bindFirestoreRef(
-        "orgs",
-        query(
-          collection(firebaseDb, "orgs"),
-          where("users", "array-contains", userId),
-          orderBy("name", "asc"),
-          orderBy("goal", "asc")
-        ),
-        {
-          wait: true // this also forces reset: false
-        }
+      return bindRepositoryStream(this, "orgs", (onData, onError) =>
+        orgsRepository.subscribeByUser(userId, onData, { onError })
       );
-    }),
-    unbindOrgs: firestoreAction(({ unbindFirestoreRef }) => {
-      unbindFirestoreRef("orgs", false); // don't reset data when unbinding
-    }),
+    },
 
-    bindCurrentOrg: firestoreAction(({ bindFirestoreRef }, orgId) => {
-      return bindFirestoreRef(
-        "currentOrg",
-        doc(firebaseDb, "orgs", orgId),
-        {
-          wait: true // this also forces reset: false
-        }
+    unbindOrgs() {
+      unbindRepositoryStream(this, "orgs", false); // don't reset data when unbinding
+    },
+
+    bindCurrentOrg(orgId) {
+      return bindRepositoryStream(this, "currentOrg", (onData, onError) =>
+        orgsRepository.subscribe(orgId, onData, { onError })
       );
-    }),
+    },
 
-    unbindCurrentOrg: firestoreAction(({ unbindFirestoreRef }) => {
-      unbindFirestoreRef("currentOrg", true);
-    })
+    unbindCurrentOrg() {
+      unbindRepositoryStream(this, "currentOrg", true);
+    }
   }
 });
 
