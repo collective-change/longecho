@@ -1581,3 +1581,26 @@ test("todo356: the margin guard computes capacity, floor and paid headroom from 
   assert.equal(computeMarginGuardCeiling({ revenueBasis: 1000, paidSoldOps: 30000 }).paidHeadroomOps, 30000);
   assert.equal(computeMarginGuardCeiling({ revenueBasis: 1000, paidSoldOps: 100 }).paidHeadroomOps, 10000);
 });
+test("getSystemAiProvider: AI_MODEL_* env vars override defaults", () => {
+  const keys = ["SYSTEM_AI_PROVIDER_KEY", "AI_MODEL_PROVIDER", "AI_MODEL_NAME", "AI_MODEL_BASE_URL"];
+  const saved: Record<string, string | undefined> = {};
+  for (const k of keys) saved[k] = process.env[k];
+  try {
+    process.env.SYSTEM_AI_PROVIDER_KEY = "k";
+    process.env.AI_MODEL_PROVIDER = "openai-compatible";
+    process.env.AI_MODEL_NAME = "custom-model";
+    process.env.AI_MODEL_BASE_URL = "https://example.test/v1";
+    const p = getSystemAiProvider();
+    assert.equal(p?.settings.provider, "openai-compatible");
+    assert.equal(p?.settings.model, "custom-model");
+    assert.equal(p?.settings.baseUrl, "https://example.test/v1");
+    process.env.AI_MODEL_PROVIDER = "anthropic";
+    assert.equal(getSystemAiProvider()?.settings.provider, "anthropic");
+    assert.equal(getSystemAiProvider()?.settings.model, "custom-model");
+  } finally {
+    for (const k of keys) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  }
+});
