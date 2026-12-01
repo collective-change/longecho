@@ -15,7 +15,9 @@
 export const CANARY_ORG_ID = "uzAnK9rURsUeYCbwrvB4";
 
 /** Flag registry. Add new flags here; ship dark (enabled: false), then widen. */
-export const FLAG_DEFINITIONS = {};
+export const FLAG_DEFINITIONS = {
+  onboardingLeveragePlayground: { enabled: true, default: true }
+};
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
 let logger = null;

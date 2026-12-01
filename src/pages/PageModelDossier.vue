@@ -43,6 +43,12 @@
           </div>
         </div>
 
+        <!-- Onboarding Poka-Yoke: 30-Second Interactive Leverage Playground (todo483) -->
+        <leverage-playground
+          v-if="isSampleView"
+          class="q-mb-lg"
+        />
+
         <!-- Executive Brief Header -->
         <div class="dossier-header q-mb-lg q-pa-md bg-white rounded-borders border-grey">
           <div class="row items-start justify-between">
@@ -550,9 +556,13 @@ import { doc, getDoc } from "firebase/firestore";
 import { firebaseDb, firebaseFunctions } from "@/boot/firebase";
 import { httpsCallable } from "firebase/functions";
 import { buildDossierSummary, buildSampleDossierData, printDossierBrief } from "@/utils/modelDossier";
+import LeveragePlayground from "@/components/Shared/LeveragePlayground.vue";
 
 export default {
   name: "PageModelDossier",
+  components: {
+    LeveragePlayground
+  },
   data() {
     return {
       loading: true,
@@ -566,6 +576,9 @@ export default {
   computed: {
     modelId() {
       return this.$route.params.modelId;
+    },
+    isSampleView() {
+      return this.modelId === "sample" || Boolean(this.rawOrg && this.rawOrg.isSample);
     },
     formattedDate() {
       return new Date().toLocaleDateString(this.$i18n ? this.$i18n.locale : "en-US", {
