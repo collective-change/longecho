@@ -32,6 +32,9 @@
         </q-item>
       </q-list>
 
+      <!-- Security & Two-Factor Authentication -->
+      <mfa-security-card class="q-mb-lg" />
+
       <!-- Account & Data Management -->
       <q-card flat bordered class="rounded-borders">
         <q-card-section>
@@ -81,9 +84,13 @@ import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useAuthStore } from "@/store/store-auth";
 import { useOrgsStore } from "@/store/store-orgs";
 import { WEBSITE_URL, FEEDBACK_URL } from "@/utils/util-links";
+import MfaSecurityCard from "@/components/Settings/MfaSecurityCard.vue";
 
 export default {
   name: "PageSettings",
+  components: {
+    "mfa-security-card": MfaSecurityCard
+  },
   data() {
     return {
       websiteUrl: WEBSITE_URL,

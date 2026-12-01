@@ -193,8 +193,9 @@ export const deleteUserAccount = onCall(withCorrelation("deleteUserAccount", asy
     }
   }
 
-  // 2. Delete user profile document
+  // 2. Delete user profile document and MFA backup codes
   await db.doc(`users/${uid}`).delete().catch(() => {});
+  await db.doc(`mfaBackupCodes/${uid}`).delete().catch(() => {});
 
   // 3. Delete user in Firebase Authentication
   try {

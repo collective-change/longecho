@@ -1,5 +1,8 @@
 <template>
   <div>
+    <mfa-challenge-gate v-if="mfaChallenge" />
+
+    <template v-else>
     <q-form @submit.prevent="submitForm" class="q-gutter-y-md">
       <q-input
         outlined
@@ -189,14 +192,20 @@
         </q-card-actions>
       </q-card>
     </q-dialog>
+    </template>
   </div>
 </template>
 
 <script>
-import { pickActions } from "@/store/pinia-helpers";
+import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useAuthStore } from "@/store/store-auth";
+import { logger } from "@/utils/logger";
+import MfaChallengeGate from "@/components/Auth/MfaChallengeGate.vue";
 
 export default {
+  components: {
+    "mfa-challenge-gate": MfaChallengeGate
+  },
   props: ["tab"],
   data() {
     return {
@@ -209,6 +218,9 @@ export default {
       showWeChatDialog: false,
       customToken: ""
     };
+  },
+  computed: {
+    ...pickState(useAuthStore, ["mfaChallenge"])
   },
   methods: {
     ...pickActions(useAuthStore, [
@@ -252,7 +264,11 @@ export default {
           await this.loginWithApple();
         }
       } catch (err) {
-        console.error(`${provider} sign-in error:`, err);
+        logger.warn("OAuth sign-in error", {
+          action: "auth.oauth",
+          provider,
+          errorCode: err?.code || "unknown"
+        });
       } finally {
         this.loadingProvider = null;
       }
@@ -265,7 +281,10 @@ export default {
         this.showWeChatDialog = false;
         this.customToken = "";
       } catch (err) {
-        console.error("Custom token sign-in error:", err);
+        logger.warn("Custom token sign-in error", {
+          action: "auth.customToken",
+          errorCode: err?.code || "unknown"
+        });
       } finally {
         this.loadingProvider = null;
       }

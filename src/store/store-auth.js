@@ -25,8 +25,33 @@ import { i18n } from "@/boot/i18n";
 import { verifyUserAccess } from "@/utils/earlyAccess";
 import { measure } from "@/utils/measure";
 import { logger } from "@/utils/logger";
+import { withIdempotencyKey } from "@/utils/idempotencyKey";
+import {
+  isMfaRequiredError,
+  getEnrolledTotpFactors,
+  extractMfaResolver,
+  startTotpEnrollmentSdk,
+  completeTotpEnrollmentSdk,
+  unenrollTotpFactorSdk,
+  resolveTotpSignInSdk
+} from "@/utils/mfaFirebaseAdapter";
 import { useUsersStore } from "./store-users";
 import { useOrgsStore } from "./store-orgs";
+
+// Kept outside reactive Pinia state so Firebase's MultiFactorResolver instance
+// is never wrapped in a Vue Proxy.
+let activeMfaResolver = null;
+
+function createInitialMfaStatus() {
+  return {
+    enabled: false,
+    enrolledFactors: [],
+    remainingBackupCodes: null,
+    totalBackupCodes: 0,
+    generatedAt: null,
+    loaded: false
+  };
+}
 
 async function verifyAccessOrGate(result, router) {
   const additional = getAdditionalUserInfo(result);
@@ -73,7 +98,9 @@ export const useAuthStore = defineStore("auth", {
   state: () => ({
     loggedIn: false,
     userId: null,
-    user: null
+    user: null,
+    mfaChallenge: null,
+    mfaStatus: createInitialMfaStatus()
   }),
 
   actions: {
@@ -148,6 +175,8 @@ export const useAuthStore = defineStore("auth", {
 
     loginUser(payload) {
       Loading.show();
+      this.mfaChallenge = null;
+      activeMfaResolver = null;
       return signInWithEmailAndPassword(
         firebaseAuth,
         payload.email,
@@ -160,12 +189,19 @@ export const useAuthStore = defineStore("auth", {
           Loading.hide();
         })
         .catch((error) => {
+          Loading.hide();
+          if (isMfaRequiredError(error)) {
+            this.beginMfaChallenge(error, { email: payload?.email || "", provider: "password" });
+            return { mfaRequired: true };
+          }
           showErrorMessage("Error", error.message);
         });
     },
 
     async loginWithGoogle() {
       Loading.show();
+      this.mfaChallenge = null;
+      activeMfaResolver = null;
       try {
         const provider = new GoogleAuthProvider();
         provider.addScope("profile");
@@ -180,6 +216,10 @@ export const useAuthStore = defineStore("auth", {
         if (error && error.code === "auth/popup-closed-by-user") {
           return null;
         }
+        if (isMfaRequiredError(error)) {
+          this.beginMfaChallenge(error, { provider: "google" });
+          return { mfaRequired: true };
+        }
         if (error && error.code === "auth/account-exists-with-different-credential") {
           showErrorMessage("Account Exists", i18n.global.t("authAccountCollisionMsg"));
           return null;
@@ -191,6 +231,8 @@ export const useAuthStore = defineStore("auth", {
 
     async loginWithMicrosoft() {
       Loading.show();
+      this.mfaChallenge = null;
+      activeMfaResolver = null;
       try {
         const provider = new OAuthProvider("microsoft.com");
         provider.setCustomParameters({ prompt: "select_account" });
@@ -204,6 +246,10 @@ export const useAuthStore = defineStore("auth", {
         if (error && error.code === "auth/popup-closed-by-user") {
           return null;
         }
+        if (isMfaRequiredError(error)) {
+          this.beginMfaChallenge(error, { provider: "microsoft" });
+          return { mfaRequired: true };
+        }
         if (error && error.code === "auth/account-exists-with-different-credential") {
           showErrorMessage("Account Exists", i18n.global.t("authAccountCollisionMsg"));
           return null;
@@ -215,6 +261,8 @@ export const useAuthStore = defineStore("auth", {
 
     async loginWithApple() {
       Loading.show();
+      this.mfaChallenge = null;
+      activeMfaResolver = null;
       try {
         const provider = new OAuthProvider("apple.com");
         provider.addScope("email");
@@ -228,6 +276,10 @@ export const useAuthStore = defineStore("auth", {
         Loading.hide();
         if (error && error.code === "auth/popup-closed-by-user") {
           return null;
+        }
+        if (isMfaRequiredError(error)) {
+          this.beginMfaChallenge(error, { provider: "apple" });
+          return { mfaRequired: true };
         }
         if (error && error.code === "auth/account-exists-with-different-credential") {
           showErrorMessage("Account Exists", i18n.global.t("authAccountCollisionMsg"));
@@ -345,6 +397,184 @@ export const useAuthStore = defineStore("auth", {
       }
     },
 
+    beginMfaChallenge(error, { email = "", provider = "password" } = {}) {
+      const extracted = extractMfaResolver(firebaseAuth, error);
+      activeMfaResolver = extracted.resolver;
+      this.mfaChallenge = {
+        hints: extracted.hints.map((h) => ({
+          uid: h.uid,
+          factorId: h.factorId,
+          displayName: h.displayName || ""
+        })),
+        email: email || extracted.email || "",
+        provider
+      };
+      logger.info("MFA challenge state initialized", {
+        action: "auth.mfa.challenge",
+        provider,
+        hintCount: this.mfaChallenge.hints.length
+      });
+      return this.mfaChallenge;
+    },
+
+    clearMfaChallenge() {
+      activeMfaResolver = null;
+      this.mfaChallenge = null;
+    },
+
+    async resolveMfaWithTotp({ code, enrollmentId } = {}) {
+      const resolver = activeMfaResolver;
+      const hintUid =
+        enrollmentId ||
+        this.mfaChallenge?.hints?.find((h) => h.factorId === "totp")?.uid ||
+        this.mfaChallenge?.hints?.[0]?.uid;
+      const provider = this.mfaChallenge?.provider || "password";
+      const result = await resolveTotpSignInSdk(resolver, hintUid, code);
+      activeMfaResolver = null;
+      this.mfaChallenge = null;
+
+      if (provider !== "password") {
+        const allowed = await verifyAccessOrGate(result, this.$router);
+        if (!allowed) return null;
+      } else if (this.$router) {
+        this.$router.push("/");
+      }
+      return result.user;
+    },
+
+    async resolveMfaWithBackupCode({ backupCode, email, enrollmentId } = {}) {
+      const hintUid =
+        enrollmentId ||
+        this.mfaChallenge?.hints?.find((h) => h.factorId === "totp")?.uid ||
+        this.mfaChallenge?.hints?.[0]?.uid ||
+        "";
+      const targetEmail = (email || this.mfaChallenge?.email || "").trim();
+      const fn = httpsCallable(firebaseFunctions, "consumeMfaBackupCode");
+      const response = await fn(
+        withIdempotencyKey({
+          email: targetEmail,
+          backupCode,
+          enrollmentId: hintUid
+        })
+      );
+      const { customToken, remainingCodes } = response.data || {};
+      const cred = await signInWithCustomToken(firebaseAuth, customToken);
+      activeMfaResolver = null;
+      this.mfaChallenge = null;
+      if (this.$router) {
+        this.$router.push("/");
+      }
+      return {
+        user: cred.user,
+        remainingCodes
+      };
+    },
+
+    async refreshMfaStatus() {
+      const user = firebaseAuth.currentUser;
+      if (!user) {
+        this.mfaStatus = createInitialMfaStatus();
+        return this.mfaStatus;
+      }
+      const enrolledFactors = getEnrolledTotpFactors(user);
+      let serverStatus = null;
+      if (firebaseFunctions && typeof httpsCallable === "function") {
+        try {
+          const fn = httpsCallable(firebaseFunctions, "getMfaStatus");
+          const res = await fn({});
+          serverStatus = res?.data || null;
+        } catch (err) {
+          logger.warn("Could not fetch MFA backup status from Cloud Functions", {
+            action: "auth.mfa.status",
+            errorCode: err?.code || "unknown"
+          });
+        }
+      }
+      this.mfaStatus = {
+        enabled: enrolledFactors.length > 0 || Boolean(serverStatus?.enabled),
+        enrolledFactors,
+        remainingBackupCodes:
+          typeof serverStatus?.remainingBackupCodes === "number"
+            ? serverStatus.remainingBackupCodes
+            : null,
+        totalBackupCodes:
+          typeof serverStatus?.totalBackupCodes === "number" ? serverStatus.totalBackupCodes : 0,
+        generatedAt: serverStatus?.generatedAt || null,
+        loaded: true
+      };
+      return this.mfaStatus;
+    },
+
+    async startTotpEnrollment() {
+      return startTotpEnrollmentSdk(firebaseAuth.currentUser);
+    },
+
+    async completeTotpEnrollment({ totpSecret, code, displayName = "Authenticator App" } = {}) {
+      const result = await completeTotpEnrollmentSdk(
+        firebaseAuth.currentUser,
+        totpSecret,
+        code,
+        displayName
+      );
+      this.mfaStatus = {
+        ...this.mfaStatus,
+        enabled: true,
+        enrolledFactors: result.enrolledFactors,
+        loaded: true
+      };
+      return result;
+    },
+
+    async generateMfaBackupCodes({ enrollmentId = null, regenerate = false } = {}) {
+      const fn = httpsCallable(firebaseFunctions, "generateMfaBackupCodes");
+      const res = await fn(withIdempotencyKey({ enrollmentId, regenerate }));
+      const data = res?.data || {};
+      this.mfaStatus = {
+        ...this.mfaStatus,
+        enabled: true,
+        remainingBackupCodes:
+          typeof data.remainingCount === "number"
+            ? data.remainingCount
+            : Array.isArray(data.codes)
+              ? data.codes.length
+              : 0,
+        totalBackupCodes:
+          typeof data.totalCount === "number"
+            ? data.totalCount
+            : Array.isArray(data.codes)
+              ? data.codes.length
+              : 0,
+        generatedAt: data.generatedAt || null,
+        loaded: true
+      };
+      return data;
+    },
+
+    async unenrollTotpFactor(factorInfoOrUid) {
+      const remainingFactors = await unenrollTotpFactorSdk(
+        firebaseAuth.currentUser,
+        factorInfoOrUid
+      );
+      if (firebaseFunctions && typeof httpsCallable === "function") {
+        try {
+          const fn = httpsCallable(firebaseFunctions, "revokeMfaBackupCodes");
+          await fn(withIdempotencyKey({}));
+        } catch (err) {
+          logger.warn("Failed to revoke MFA backup codes after unenrollment", {
+            action: "auth.mfa.revokeBackupCodes",
+            errorCode: err?.code || "unknown"
+          });
+        }
+      }
+      this.mfaStatus = {
+        ...createInitialMfaStatus(),
+        enabled: remainingFactors.length > 0,
+        enrolledFactors: remainingFactors,
+        loaded: true
+      };
+      return remainingFactors;
+    },
+
     handleAuthStateChange() {
       onAuthStateChanged(firebaseAuth, (user) => {
         Loading.hide();
@@ -361,6 +591,12 @@ export const useAuthStore = defineStore("auth", {
             providerData: user.providerData
           };
           this.setUser({ ...authUserInfo });
+          const enrolledFactors = getEnrolledTotpFactors(user);
+          this.mfaStatus = {
+            ...this.mfaStatus,
+            enabled: enrolledFactors.length > 0,
+            enrolledFactors
+          };
           const profileUpdates = { ...authUserInfo };
           delete profileUpdates.phoneNumber;
           delete profileUpdates.providerData;
@@ -376,6 +612,9 @@ export const useAuthStore = defineStore("auth", {
           this.setLoggedIn(false);
           this.setUserId(null);
           this.setUser(null);
+          activeMfaResolver = null;
+          this.mfaChallenge = null;
+          this.mfaStatus = createInitialMfaStatus();
           LocalStorage.set("loggedIn", false);
           if (!isPublicPath(window.location.pathname) && this.$router) {
             this.$router.replace("/auth");
