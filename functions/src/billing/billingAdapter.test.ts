@@ -25,6 +25,7 @@ import {
   PADDLE_LIVE_API,
   PADDLE_SANDBOX_API,
   PaddleAdapter,
+  PaddleBillingAdapter,
   PaddleWebhookPayload,
   mapPaddleStatus,
   verifyPaddleSignature
@@ -145,8 +146,9 @@ describe("providerFactory & safe rollout", () => {
 });
 
 describe("PaddleAdapter", () => {
-  it("exposes adapter metadata and resolves price IDs from env", () => {
-    const adapter = new PaddleAdapter();
+  it("exposes PaddleBillingAdapter alias, metadata, and resolves price IDs from env", () => {
+    assert.equal(PaddleBillingAdapter, PaddleAdapter);
+    const adapter = new PaddleBillingAdapter();
     assert.equal(adapter.name, "paddle");
     assert.equal(adapter.webhookSignatureHeader, "paddle-signature");
     assert.equal(
@@ -383,6 +385,127 @@ describe("PaddleAdapter", () => {
       customerPortalUrl: null
     });
   });
+
+  it("supports subscribe, cancel, and resume lifecycle operations on PaddleBillingAdapter", async () => {
+    const unconfigured = new PaddleBillingAdapter();
+    await assert.rejects(
+      () => unconfigured.cancel("sub_1"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+    await assert.rejects(
+      () => unconfigured.resume("sub_1"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const adapter = new PaddleBillingAdapter({
+      apiKey: "pdl_live_key",
+      fetchImpl: async (url, init) => {
+        const parsedBody = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ url: String(url), method: init?.method || "GET", body: parsedBody });
+        if (String(url).endsWith("/transactions")) {
+          return new Response(
+            JSON.stringify({ data: { checkout: { url: "https://checkout.paddle.com/sub_tx" } } }),
+            { status: 200 }
+          );
+        }
+        if (String(url).endsWith("/cancel")) {
+          const immediate = (parsedBody as { effective_from?: string })?.effective_from === "immediately";
+          return new Response(
+            JSON.stringify({
+              data: {
+                id: "sub_1",
+                status: immediate ? "canceled" : "active",
+                canceled_at: immediate ? "2026-12-01T00:00:00Z" : null,
+                scheduled_change: immediate
+                  ? null
+                  : { action: "cancel", effective_at: "2027-01-01T00:00:00Z" }
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (String(url).endsWith("/resume")) {
+          return new Response(
+            JSON.stringify({
+              data: {
+                id: "sub_1",
+                status: "active",
+                next_billed_at: "2027-02-01T00:00:00Z",
+                scheduled_change: null
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }
+    });
+
+    const sub = await adapter.subscribe({ orgId: "org-1", userId: "u1", planId: "pri_1" });
+    assert.equal(sub.checkoutUrl, "https://checkout.paddle.com/sub_tx");
+
+    const cancelDefault = await adapter.cancel("sub_1");
+    assert.equal(cancelDefault.status, "active");
+    assert.equal(cancelDefault.endsAt, "2027-01-01T00:00:00Z");
+
+    const cancelImmediate = await adapter.cancel("sub_1", { effectiveFrom: "immediately" });
+    assert.equal(cancelImmediate.status, "cancelled");
+    assert.equal(cancelImmediate.endsAt, "2026-12-01T00:00:00Z");
+
+    const resumedDefault = await adapter.resume("sub_1");
+    assert.equal(resumedDefault.status, "active");
+    assert.equal(resumedDefault.renewsAt, "2027-02-01T00:00:00Z");
+    assert.equal(resumedDefault.endsAt, null);
+
+    const resumedNextPeriod = await adapter.resume("sub_1", { effectiveFrom: "next_billing_period" });
+    assert.equal(resumedNextPeriod.status, "active");
+
+    assert.deepEqual(calls, [
+      {
+        url: `${PADDLE_LIVE_API}/transactions`,
+        method: "POST",
+        body: {
+          items: [{ price_id: "pri_1", quantity: 1 }],
+          custom_data: { orgId: "org-1", userId: "u1" },
+          collection_mode: "automatic"
+        }
+      },
+      {
+        url: `${PADDLE_LIVE_API}/subscriptions/sub_1/cancel`,
+        method: "POST",
+        body: { effective_from: "next_billing_period" }
+      },
+      {
+        url: `${PADDLE_LIVE_API}/subscriptions/sub_1/cancel`,
+        method: "POST",
+        body: { effective_from: "immediately" }
+      },
+      {
+        url: `${PADDLE_LIVE_API}/subscriptions/sub_1/resume`,
+        method: "POST",
+        body: { effective_from: "immediately" }
+      },
+      {
+        url: `${PADDLE_LIVE_API}/subscriptions/sub_1/resume`,
+        method: "POST",
+        body: { effective_from: "next_billing_period" }
+      }
+    ]);
+
+    const errAdapter = new PaddleBillingAdapter({
+      apiKey: "pdl_live_key",
+      fetchImpl: async () => new Response("bad subscription", { status: 422 })
+    });
+    await assert.rejects(
+      () => errAdapter.cancel("sub_bad"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "api_error" && err.statusCode === 422
+    );
+    await assert.rejects(
+      () => errAdapter.resume("sub_bad"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "api_error" && err.statusCode === 422
+    );
+  });
 });
 
 describe("LemonSqueezyAdapter", () => {
@@ -450,6 +573,99 @@ describe("LemonSqueezyAdapter", () => {
     const status = await liveAdapter.getSubscriptionStatus("sub_99");
     assert.equal(status.status, "trialing");
     assert.equal(status.customerPortalUrl, "https://mipa.lemonsqueezy.com/portal/99");
+  });
+
+  it("supports subscribe, cancel, and resume lifecycle operations and error handling", async () => {
+    const unconfigured = new LemonSqueezyAdapter();
+    await assert.rejects(
+      () => unconfigured.cancel("sub_99"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+    await assert.rejects(
+      () => unconfigured.resume("sub_99"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+
+    const calls: Array<{ url: string; method: string; body: unknown }> = [];
+    const liveAdapter = new LemonSqueezyAdapter({
+      apiKey: "ls_key",
+      storeId: "store_1",
+      fetchImpl: async (url, init) => {
+        const body = init?.body ? JSON.parse(String(init.body)) : undefined;
+        calls.push({ url: String(url), method: init?.method || "GET", body });
+        if (String(url).endsWith("/checkouts")) {
+          return new Response(
+            JSON.stringify({ data: { attributes: { url: "https://mipa.lemonsqueezy.com/checkout/sub" } } }),
+            { status: 201 }
+          );
+        }
+        if (init?.method === "DELETE") {
+          return new Response(
+            JSON.stringify({
+              data: {
+                attributes: {
+                  customer_id: 99,
+                  status: "cancelled",
+                  ends_at: "2027-01-15T00:00:00Z",
+                  urls: { customer_portal: "https://mipa.lemonsqueezy.com/portal/99" }
+                }
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        if (init?.method === "PATCH") {
+          return new Response(
+            JSON.stringify({
+              data: {
+                attributes: {
+                  customer_id: 99,
+                  status: "active",
+                  renews_at: "2027-02-15T00:00:00Z",
+                  ends_at: null,
+                  urls: { customer_portal: "https://mipa.lemonsqueezy.com/portal/99" }
+                }
+              }
+            }),
+            { status: 200 }
+          );
+        }
+        return new Response("not found", { status: 404 });
+      }
+    });
+
+    const sub = await liveAdapter.subscribe({ orgId: "org-1", userId: "u1", planId: "var_1" });
+    assert.equal(sub.checkoutUrl, "https://mipa.lemonsqueezy.com/checkout/sub");
+
+    const cancelled = await liveAdapter.cancel("sub_99");
+    assert.equal(cancelled.status, "cancelled");
+    assert.equal(cancelled.endsAt, "2027-01-15T00:00:00Z");
+
+    const resumed = await liveAdapter.resume("sub_99");
+    assert.equal(resumed.status, "active");
+    assert.equal(resumed.renewsAt, "2027-02-15T00:00:00Z");
+    assert.equal(resumed.endsAt, null);
+
+    assert.equal(calls[1].method, "DELETE");
+    assert.match(calls[1].url, /\/subscriptions\/sub_99$/);
+    assert.equal(calls[2].method, "PATCH");
+    assert.match(calls[2].url, /\/subscriptions\/sub_99$/);
+    assert.deepEqual(calls[2].body, {
+      data: {
+        type: "subscriptions",
+        id: "sub_99",
+        attributes: { cancelled: false }
+      }
+    });
+
+    const errAdapter = new LemonSqueezyAdapter({
+      apiKey: "ls_key",
+      fetchImpl: async () => new Response("server error", { status: 400 })
+    });
+    await assert.rejects(
+      () => errAdapter.cancel("sub_bad"),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "api_error" && err.statusCode === 400
+    );
   });
 
   it("normalizes Lemon Squeezy payloads with item fallbacks and legacyOrgFields", () => {
@@ -540,12 +756,36 @@ describe("StripeAdapter (extensibility proof)", () => {
     assert.equal(failed.subscriptionId, "sub_str_1");
 
     await assert.rejects(
+      () => adapter.subscribe(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+    await assert.rejects(
       () => adapter.createCheckoutSession(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+    await assert.rejects(
+      () => adapter.cancel(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
+    );
+    await assert.rejects(
+      () => adapter.resume(),
       (err: unknown) => err instanceof BillingProviderError && err.code === "not_configured"
     );
     const configured = new StripeAdapter({ secretKey: "sk_test_1" });
     await assert.rejects(
+      () => configured.subscribe(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_implemented"
+    );
+    await assert.rejects(
       () => configured.createCheckoutSession(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_implemented"
+    );
+    await assert.rejects(
+      () => configured.cancel(),
+      (err: unknown) => err instanceof BillingProviderError && err.code === "not_implemented"
+    );
+    await assert.rejects(
+      () => configured.resume(),
       (err: unknown) => err instanceof BillingProviderError && err.code === "not_implemented"
     );
     await assert.rejects(
@@ -896,6 +1136,240 @@ describe("resilience (retry + circuit breaker)", () => {
     const metric = getBillingCircuitMetrics().find((m) => m.name === "billing:paddle");
     assert.equal(metric?.state, "CLOSED");
     assert.equal(metric?.successes, 1);
+  });
+});
+
+describe("LemonSqueezy to Paddle cutover parity", () => {
+  it("produces identical vendor-neutral org state across full subscription lifecycle", async () => {
+    const lsSecret = "ls_parity_secret";
+    const pdlSecret = "pdl_parity_secret";
+    const lsAdapter = new LemonSqueezyAdapter({ webhookSecret: lsSecret });
+    const pdlAdapter = new PaddleBillingAdapter({ webhookSecret: pdlSecret });
+
+    const { store: lsIdem } = memoryIdempotencyStore();
+    const { store: lsStore, orgs: lsOrgs } = memoryOrgStore();
+    const { store: pdlIdem } = memoryIdempotencyStore();
+    const { store: pdlStore, orgs: pdlOrgs } = memoryOrgStore();
+
+    const extractNeutralState = (org: Record<string, unknown>) => ({
+      billingSchemaVersion: org.billingSchemaVersion,
+      subscriptionTier: org.subscriptionTier,
+      seatLimit: org.seatLimit,
+      billingCycle: org.billingCycle,
+      subscriptionStatus: org.subscriptionStatus,
+      paidAmount: org.paidAmount,
+      currency: org.currency
+    });
+
+    // 1. Pro Monthly created
+    const lsCreated = JSON.stringify({
+      meta: { event_name: "subscription_created", custom_data: { orgId: "org-parity", userId: "u-1" } },
+      data: {
+        id: "ls_sub_p1",
+        type: "subscriptions",
+        attributes: {
+          customer_id: 101,
+          status: "active",
+          product_name: "Longecho",
+          variant_name: "Pro Monthly",
+          subtotal: 19900,
+          total: 19900,
+          currency: "USD",
+          renews_at: "2027-01-01T00:00:00Z"
+        }
+      }
+    });
+    const pdlCreated = JSON.stringify({
+      event_id: "evt_parity_1",
+      event_type: "subscription.created",
+      data: {
+        id: "pdl_sub_p1",
+        status: "active",
+        customer_id: "ctm_p1",
+        currency_code: "USD",
+        custom_data: { orgId: "org-parity", userId: "u-1" },
+        next_billed_at: "2027-01-01T00:00:00Z",
+        items: [{ price: { name: "Pro Monthly" }, product: { name: "Longecho" } }],
+        details: { totals: { subtotal: "19900", total: "19900", currency_code: "USD" } }
+      }
+    });
+
+    const lsR1 = await handleBillingWebhook(lsAdapter, lsCreated, signLemonSqueezy(lsCreated, lsSecret), { "x-event-id": "evt_parity_1" }, { requireSignature: true, requireEventId: true, orgStore: lsStore, idempotencyStore: lsIdem });
+    const pdlR1 = await handleBillingWebhook(pdlAdapter, pdlCreated, signPaddle(pdlCreated, pdlSecret), {}, { requireSignature: true, requireEventId: true, orgStore: pdlStore, idempotencyStore: pdlIdem });
+    assert.deepEqual(lsR1, pdlR1);
+    assert.deepEqual(extractNeutralState(lsOrgs.get("org-parity")!), extractNeutralState(pdlOrgs.get("org-parity")!));
+
+    // 2. Payment failed
+    const lsFailed = JSON.stringify({
+      meta: { event_name: "subscription_payment_failed", custom_data: { orgId: "org-parity" } },
+      data: {
+        id: "ls_sub_p1",
+        type: "subscriptions",
+        attributes: { customer_id: 101, status: "past_due", urls: { update_payment_method: "https://pay/ls" } }
+      }
+    });
+    const pdlFailed = JSON.stringify({
+      event_id: "evt_parity_2",
+      event_type: "transaction.payment_failed",
+      data: {
+        id: "txn_p1",
+        subscription_id: "pdl_sub_p1",
+        status: "past_due",
+        custom_data: { orgId: "org-parity" },
+        management_urls: { update_payment_method: "https://pay/pdl" }
+      }
+    });
+    const lsR2 = await handleBillingWebhook(lsAdapter, lsFailed, signLemonSqueezy(lsFailed, lsSecret), { "x-event-id": "evt_parity_2" }, { requireSignature: true, requireEventId: true, orgStore: lsStore, idempotencyStore: lsIdem });
+    const pdlR2 = await handleBillingWebhook(pdlAdapter, pdlFailed, signPaddle(pdlFailed, pdlSecret), {}, { requireSignature: true, requireEventId: true, orgStore: pdlStore, idempotencyStore: pdlIdem });
+    assert.deepEqual(lsR2, pdlR2);
+    assert.deepEqual(extractNeutralState(lsOrgs.get("org-parity")!), extractNeutralState(pdlOrgs.get("org-parity")!));
+
+    // 3. Upgrade to Enterprise Annual
+    const lsUpdated = JSON.stringify({
+      meta: { event_name: "subscription_updated", custom_data: { orgId: "org-parity" } },
+      data: {
+        id: "ls_sub_p1",
+        type: "subscriptions",
+        attributes: {
+          customer_id: 101,
+          status: "active",
+          product_name: "Longecho",
+          variant_name: "Enterprise Annual",
+          subtotal: 499000,
+          total: 499000,
+          currency: "USD"
+        }
+      }
+    });
+    const pdlUpdated = JSON.stringify({
+      event_id: "evt_parity_3",
+      event_type: "subscription.updated",
+      data: {
+        id: "pdl_sub_p1",
+        status: "active",
+        customer_id: "ctm_p1",
+        currency_code: "USD",
+        custom_data: { orgId: "org-parity" },
+        items: [{ price: { name: "Enterprise", description: "Annual" }, product: { name: "Longecho" } }],
+        details: { totals: { subtotal: "499000", total: "499000", currency_code: "USD" } }
+      }
+    });
+    const lsR3 = await handleBillingWebhook(lsAdapter, lsUpdated, signLemonSqueezy(lsUpdated, lsSecret), { "x-event-id": "evt_parity_3" }, { requireSignature: true, requireEventId: true, orgStore: lsStore, idempotencyStore: lsIdem });
+    const pdlR3 = await handleBillingWebhook(pdlAdapter, pdlUpdated, signPaddle(pdlUpdated, pdlSecret), {}, { requireSignature: true, requireEventId: true, orgStore: pdlStore, idempotencyStore: pdlIdem });
+    assert.deepEqual(lsR3, pdlR3);
+    assert.deepEqual(extractNeutralState(lsOrgs.get("org-parity")!), extractNeutralState(pdlOrgs.get("org-parity")!));
+
+    // 4. Expired / Canceled (note Paddle subscription.canceled maps to domain subscription.expired -> community downgrade, with status "cancelled" vs LS expired status "expired")
+    const lsExpired = JSON.stringify({
+      meta: { event_name: "subscription_expired", custom_data: { orgId: "org-parity" } },
+      data: { id: "ls_sub_p1", type: "subscriptions", attributes: { customer_id: 101, status: "expired", ends_at: "2027-06-01T00:00:00Z" } }
+    });
+    const pdlCanceled = JSON.stringify({
+      event_id: "evt_parity_4",
+      event_type: "subscription.canceled",
+      data: { id: "pdl_sub_p1", status: "canceled", canceled_at: "2027-06-01T00:00:00Z", custom_data: { orgId: "org-parity" } }
+    });
+    const lsR4 = await handleBillingWebhook(lsAdapter, lsExpired, signLemonSqueezy(lsExpired, lsSecret), { "x-event-id": "evt_parity_4" }, { requireSignature: true, requireEventId: true, orgStore: lsStore, idempotencyStore: lsIdem });
+    const pdlR4 = await handleBillingWebhook(pdlAdapter, pdlCanceled, signPaddle(pdlCanceled, pdlSecret), {}, { requireSignature: true, requireEventId: true, orgStore: pdlStore, idempotencyStore: pdlIdem });
+    assert.deepEqual(lsR4, pdlR4);
+    assert.equal(lsOrgs.get("org-parity")!.subscriptionTier, "community");
+    assert.equal(pdlOrgs.get("org-parity")!.subscriptionTier, "community");
+    assert.equal(lsOrgs.get("org-parity")!.seatLimit, 1);
+    assert.equal(pdlOrgs.get("org-parity")!.seatLimit, 1);
+  });
+
+  it("migrates existing LemonSqueezy orgs without breaking stored state and supports rollback", async () => {
+    const lsSecret = "ls_existing_secret";
+    const pdlSecret = "pdl_cutover_secret";
+    const lsAdapter = new LemonSqueezyAdapter({ webhookSecret: lsSecret });
+    const pdlAdapter = new PaddleBillingAdapter({ webhookSecret: pdlSecret });
+    const { store: idempotencyStore } = memoryIdempotencyStore();
+    const { store: orgStore, orgs } = memoryOrgStore();
+
+    // Seed an existing pre-cutover organization subscribed via Lemon Squeezy
+    orgs.set("org-existing-ls", {
+      subscriptionTier: "growth",
+      seatLimit: 20,
+      billingCycle: "monthly",
+      subscriptionStatus: "active",
+      lemonSqueezySubscriptionId: "ls_legacy_900",
+      lemonSqueezyCustomerId: "ls_cust_900",
+      customerPortalUrl: "https://mipa.lemonsqueezy.com/portal/900"
+    });
+
+    // 1. With Paddle primary flag enabled, an incoming LS renewal still updates cleanly without breaking existing state
+    assert.equal(resolveProviderName({}, { orgId: "org-existing-ls" }), "paddle");
+    const lsRenewal = JSON.stringify({
+      meta: { event_name: "subscription_updated", custom_data: { orgId: "org-existing-ls" } },
+      data: {
+        id: "ls_legacy_900",
+        type: "subscriptions",
+        attributes: {
+          customer_id: "ls_cust_900",
+          status: "active",
+          product_name: "Longecho",
+          variant_name: "Growth Monthly",
+          subtotal: 9900,
+          total: 9900,
+          currency: "USD",
+          renews_at: "2027-03-01T00:00:00Z",
+          urls: { customer_portal: "https://mipa.lemonsqueezy.com/portal/900" }
+        }
+      }
+    });
+    const r1 = await handleBillingWebhook(
+      lsAdapter,
+      lsRenewal,
+      signLemonSqueezy(lsRenewal, lsSecret),
+      { "x-event-id": "evt_ls_renew_900" },
+      { requireSignature: true, requireEventId: true, orgStore, idempotencyStore }
+    );
+    assert.equal(r1.status, 200);
+    assert.equal(orgs.get("org-existing-ls")!.subscriptionTier, "growth");
+    assert.equal(orgs.get("org-existing-ls")!.seatLimit, 20);
+    assert.equal(orgs.get("org-existing-ls")!.lemonSqueezySubscriptionId, "ls_legacy_900");
+
+    // 2. When org cuts over to Paddle, Paddle webhook updates vendor-neutral fields while preserving legacy LS identifiers
+    const pdlCutover = JSON.stringify({
+      event_id: "evt_pdl_cutover_900",
+      event_type: "subscription.created",
+      data: {
+        id: "sub_pdl_900",
+        status: "active",
+        customer_id: "ctm_pdl_900",
+        currency_code: "USD",
+        custom_data: { orgId: "org-existing-ls" },
+        next_billed_at: "2027-04-01T00:00:00Z",
+        management_urls: { update_payment_method: "https://paddle.com/update/900" },
+        items: [{ price: { name: "Growth Monthly" }, product: { name: "Longecho" } }],
+        details: { totals: { subtotal: "9900", total: "9900", currency_code: "USD" } }
+      }
+    });
+    const r2 = await handleBillingWebhook(
+      pdlAdapter,
+      pdlCutover,
+      signPaddle(pdlCutover, pdlSecret),
+      {},
+      { requireSignature: true, requireEventId: true, orgStore, idempotencyStore }
+    );
+    assert.equal(r2.status, 200);
+    const afterCutover = orgs.get("org-existing-ls")!;
+    assert.equal(afterCutover.billingProvider, "paddle");
+    assert.equal(afterCutover.billingSubscriptionId, "sub_pdl_900");
+    assert.equal(afterCutover.billingCustomerId, "ctm_pdl_900");
+    assert.equal(afterCutover.subscriptionTier, "growth");
+    assert.equal(afterCutover.seatLimit, 20);
+    assert.equal(afterCutover.subscriptionStatus, "active");
+    // Expand/contract: historical LemonSqueezy references remain intact
+    assert.equal(afterCutover.lemonSqueezySubscriptionId, "ls_legacy_900");
+    assert.equal(afterCutover.lemonSqueezyCustomerId, "ls_cust_900");
+
+    // 3. Feature-flag / env rollback restores lemonSqueezy without mutating stored org billing state
+    initFeatureFlags({ flags: { [BILLING_PADDLE_FLAG]: { enabled: false, default: true } } });
+    assert.equal(resolveProviderName({}, { orgId: "org-existing-ls" }), "lemonSqueezy");
+    assert.equal(resolveProviderName({ BILLING_PROVIDER: "lemonSqueezy" }), "lemonSqueezy");
+    assert.equal(orgs.get("org-existing-ls")!.subscriptionTier, "growth");
+    assert.equal(orgs.get("org-existing-ls")!.billingSubscriptionId, "sub_pdl_900");
   });
 });
 

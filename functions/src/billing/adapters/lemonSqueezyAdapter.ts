@@ -188,7 +188,7 @@ export class LemonSqueezyAdapter implements BillingProvider {
     );
   }
 
-  async createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
+  async subscribe(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
     const { apiKey, storeId } = this.config;
     const tier = (options.tier || "starter") as SubscriptionTier;
     const cycle = options.billingCycle || "monthly";
@@ -237,6 +237,10 @@ export class LemonSqueezyAdapter implements BillingProvider {
       throw new BillingProviderError("Lemon Squeezy API returned no checkout url", "api_error");
     }
     return { checkoutUrl: url };
+  }
+
+  async createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
+    return this.subscribe(options);
   }
 
   verifyWebhookSignature(rawBody: string | Buffer, signature: string): boolean {
@@ -294,13 +298,14 @@ export class LemonSqueezyAdapter implements BillingProvider {
     };
   }
 
-  async getSubscriptionStatus(subscriptionId: string): Promise<SubscriptionStatusResult> {
+  private async subscriptionRequest(
+    subscriptionId: string,
+    init: { method: string; body?: string }
+  ): Promise<SubscriptionStatusResult> {
     if (!this.config.apiKey) {
       throw new BillingProviderError("Lemon Squeezy API key not configured", "not_configured");
     }
-    const response = await this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}`, {
-      method: "GET"
-    });
+    const response = await this.request(`/subscriptions/${encodeURIComponent(subscriptionId)}`, init);
     if (!response.ok) {
       throw new BillingProviderError(`Lemon Squeezy API error: ${response.status}`, "api_error", response.status);
     }
@@ -316,5 +321,26 @@ export class LemonSqueezyAdapter implements BillingProvider {
       endsAt: attrs.ends_at || null,
       customerPortalUrl: attrs.urls?.customer_portal || null
     };
+  }
+
+  async cancel(subscriptionId: string): Promise<SubscriptionStatusResult> {
+    return this.subscriptionRequest(subscriptionId, { method: "DELETE" });
+  }
+
+  async resume(subscriptionId: string): Promise<SubscriptionStatusResult> {
+    return this.subscriptionRequest(subscriptionId, {
+      method: "PATCH",
+      body: JSON.stringify({
+        data: {
+          type: "subscriptions",
+          id: subscriptionId,
+          attributes: { cancelled: false }
+        }
+      })
+    });
+  }
+
+  async getSubscriptionStatus(subscriptionId: string): Promise<SubscriptionStatusResult> {
+    return this.subscriptionRequest(subscriptionId, { method: "GET" });
   }
 }

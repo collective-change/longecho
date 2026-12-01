@@ -1,6 +1,6 @@
 import { FlagContext, isFeatureEnabled } from "../utils/featureFlags";
 import { BillingProvider, BillingProviderError, BillingProviderName } from "./types";
-import { PaddleAdapter } from "./adapters/paddleAdapter";
+import { PaddleBillingAdapter } from "./adapters/paddleAdapter";
 import { LemonSqueezyAdapter } from "./adapters/lemonSqueezyAdapter";
 import { StripeAdapter } from "./adapters/stripeAdapter";
 
@@ -35,7 +35,7 @@ export function getBillingProvider(
 ): BillingProvider {
   switch (name) {
     case "paddle":
-      return PaddleAdapter.fromEnv();
+      return PaddleBillingAdapter.fromEnv();
     case "lemonSqueezy":
       return LemonSqueezyAdapter.fromEnv();
     case "stripe":

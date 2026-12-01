@@ -3,7 +3,12 @@ export * from "./tiers";
 export * from "./resilience";
 export * from "./providerFactory";
 export * from "./billingWebhook";
-export { PaddleAdapter, mapPaddleStatus, verifyPaddleSignature } from "./adapters/paddleAdapter";
+export {
+  PaddleBillingAdapter,
+  PaddleAdapter,
+  mapPaddleStatus,
+  verifyPaddleSignature
+} from "./adapters/paddleAdapter";
 export {
   LemonSqueezyAdapter,
   mapLemonSqueezyStatus,

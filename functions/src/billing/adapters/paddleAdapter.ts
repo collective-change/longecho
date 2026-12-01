@@ -6,9 +6,11 @@ import {
   BillingEventType,
   BillingProvider,
   BillingProviderError,
+  CancelSubscriptionOptions,
   CheckoutSessionResult,
   CreateCheckoutOptions,
   DomainSubscriptionStatus,
+  ResumeSubscriptionOptions,
   SubscriptionStatusResult,
   SubscriptionTier
 } from "../types";
@@ -123,7 +125,7 @@ export interface PaddleAdapterConfig {
 /**
  * Paddle Billing v2 adapter implementing the vendor-neutral BillingProvider port.
  */
-export class PaddleAdapter implements BillingProvider {
+export class PaddleBillingAdapter implements BillingProvider {
   readonly name = "paddle" as const;
   readonly webhookSignatureHeader = "paddle-signature" as const;
   private readonly config: PaddleAdapterConfig;
@@ -132,9 +134,9 @@ export class PaddleAdapter implements BillingProvider {
     this.config = config;
   }
 
-  /** Builds a PaddleAdapter from environment variables. */
-  static fromEnv(): PaddleAdapter {
-    return new PaddleAdapter({
+  /** Builds a PaddleBillingAdapter from environment variables. */
+  static fromEnv(): PaddleBillingAdapter {
+    return new PaddleBillingAdapter({
       apiKey: process.env.PADDLE_API_KEY,
       webhookSecret: process.env.PADDLE_WEBHOOK_SECRET,
       sandbox: process.env.PADDLE_ENVIRONMENT === "sandbox"
@@ -177,7 +179,7 @@ export class PaddleAdapter implements BillingProvider {
     );
   }
 
-  async createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
+  async subscribe(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
     const tier = (options.tier || "starter") as SubscriptionTier;
     const cycle = options.billingCycle || "monthly";
     const planId = options.planId || this.resolvePlanId(tier, cycle);
@@ -213,6 +215,10 @@ export class PaddleAdapter implements BillingProvider {
       throw new BillingProviderError("Paddle API returned no checkout url", "api_error");
     }
     return this.config.sandbox ? { checkoutUrl: url, sandbox: true } : { checkoutUrl: url };
+  }
+
+  async createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {
+    return this.subscribe(options);
   }
 
   verifyWebhookSignature(rawBody: string | Buffer, signature: string): boolean {
@@ -279,6 +285,72 @@ export class PaddleAdapter implements BillingProvider {
     };
   }
 
+  private toSubscriptionStatus(
+    subscriptionId: string,
+    d: PaddleWebhookPayload["data"]
+  ): SubscriptionStatusResult {
+    const scheduledCancel = d.scheduled_change?.action === "cancel" ? d.scheduled_change.effective_at : null;
+    return {
+      subscriptionId,
+      status: mapPaddleStatus(d.status),
+      renewsAt: d.next_billed_at || null,
+      endsAt: d.canceled_at || scheduledCancel || null,
+      customerPortalUrl: null
+    };
+  }
+
+  private async mutateSubscription(
+    subscriptionId: string,
+    action: "cancel" | "resume",
+    effectiveFrom: "immediately" | "next_billing_period"
+  ): Promise<SubscriptionStatusResult> {
+    if (!this.config.apiKey) {
+      throw new BillingProviderError("Paddle API key not configured", "not_configured");
+    }
+    const response = await this.request(
+      `/subscriptions/${encodeURIComponent(subscriptionId)}/${action}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ effective_from: effectiveFrom })
+      }
+    );
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      throw new BillingProviderError(
+        `Paddle API error: ${response.status}${errorText ? ` ${errorText}` : ""}`,
+        "api_error",
+        response.status
+      );
+    }
+    const json = (await response.json()) as { data?: PaddleWebhookPayload["data"] };
+    if (!json.data) {
+      throw new BillingProviderError("Paddle API returned no subscription", "api_error");
+    }
+    return this.toSubscriptionStatus(subscriptionId, json.data);
+  }
+
+  async cancel(
+    subscriptionId: string,
+    options?: CancelSubscriptionOptions
+  ): Promise<SubscriptionStatusResult> {
+    return this.mutateSubscription(
+      subscriptionId,
+      "cancel",
+      options?.effectiveFrom ?? "next_billing_period"
+    );
+  }
+
+  async resume(
+    subscriptionId: string,
+    options?: ResumeSubscriptionOptions
+  ): Promise<SubscriptionStatusResult> {
+    return this.mutateSubscription(
+      subscriptionId,
+      "resume",
+      options?.effectiveFrom ?? "immediately"
+    );
+  }
+
   async getSubscriptionStatus(subscriptionId: string): Promise<SubscriptionStatusResult> {
     if (!this.config.apiKey) {
       throw new BillingProviderError("Paddle API key not configured", "not_configured");
@@ -294,13 +366,8 @@ export class PaddleAdapter implements BillingProvider {
     if (!d) {
       throw new BillingProviderError("Paddle API returned no subscription", "api_error");
     }
-    const scheduledCancel = d.scheduled_change?.action === "cancel" ? d.scheduled_change.effective_at : null;
-    return {
-      subscriptionId,
-      status: mapPaddleStatus(d.status),
-      renewsAt: d.next_billed_at || null,
-      endsAt: d.canceled_at || scheduledCancel || null,
-      customerPortalUrl: null
-    };
+    return this.toSubscriptionStatus(subscriptionId, d);
   }
 }
+
+export { PaddleBillingAdapter as PaddleAdapter };

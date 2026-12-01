@@ -84,11 +84,27 @@ export class StripeAdapter implements BillingProvider {
     return env[`STRIPE_PRICE_${tier.toUpperCase()}_${billingCycle.toUpperCase()}`] || "";
   }
 
-  async createCheckoutSession(): Promise<CheckoutSessionResult> {
+  private assertConfiguredAndUnimplemented(operation: string): never {
     if (!this.config.secretKey) {
       throw new BillingProviderError("Stripe secret key not configured", "not_configured");
     }
-    throw new BillingProviderError("Stripe checkout is not implemented yet", "not_implemented");
+    throw new BillingProviderError(`Stripe ${operation} is not implemented yet`, "not_implemented");
+  }
+
+  async subscribe(): Promise<CheckoutSessionResult> {
+    return this.assertConfiguredAndUnimplemented("checkout");
+  }
+
+  async createCheckoutSession(): Promise<CheckoutSessionResult> {
+    return this.subscribe();
+  }
+
+  async cancel(): Promise<SubscriptionStatusResult> {
+    return this.assertConfiguredAndUnimplemented("subscription cancellation");
+  }
+
+  async resume(): Promise<SubscriptionStatusResult> {
+    return this.assertConfiguredAndUnimplemented("subscription resume");
   }
 
   /** Verifies a `Stripe-Signature` header of the form `t=<ts>,v1=<hmac>`. */
@@ -163,9 +179,6 @@ export class StripeAdapter implements BillingProvider {
   }
 
   async getSubscriptionStatus(): Promise<SubscriptionStatusResult> {
-    if (!this.config.secretKey) {
-      throw new BillingProviderError("Stripe secret key not configured", "not_configured");
-    }
-    throw new BillingProviderError("Stripe subscription lookup is not implemented yet", "not_implemented");
+    return this.assertConfiguredAndUnimplemented("subscription lookup");
   }
 }

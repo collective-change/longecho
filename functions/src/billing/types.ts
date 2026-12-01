@@ -61,6 +61,14 @@ export interface CheckoutSessionResult {
   sandbox?: boolean;
 }
 
+export interface CancelSubscriptionOptions {
+  effectiveFrom?: "immediately" | "next_billing_period";
+}
+
+export interface ResumeSubscriptionOptions {
+  effectiveFrom?: "immediately" | "next_billing_period";
+}
+
 export interface SubscriptionStatusResult {
   subscriptionId: string;
   status: DomainSubscriptionStatus;
@@ -119,7 +127,10 @@ export interface BillingProvider {
   readonly name: BillingProviderName;
   readonly webhookSignatureHeader: string;
   resolvePlanId(tier: SubscriptionTier, billingCycle: BillingCycle, env?: NodeJS.ProcessEnv): string;
+  subscribe(options: CreateCheckoutOptions): Promise<CheckoutSessionResult>;
   createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult>;
+  cancel(subscriptionId: string, options?: CancelSubscriptionOptions): Promise<SubscriptionStatusResult>;
+  resume(subscriptionId: string, options?: ResumeSubscriptionOptions): Promise<SubscriptionStatusResult>;
   verifyWebhookSignature(rawBody: string | Buffer, signature: string): boolean;
   parseWebhookEvent(rawBody: string | Buffer, headers?: BillingHeaders): BillingDomainEvent;
   getSubscriptionStatus(subscriptionId: string): Promise<SubscriptionStatusResult>;

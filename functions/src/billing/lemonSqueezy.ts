@@ -105,7 +105,7 @@ export const getCheckoutUrl = onCall(
         provider.resolvePlanId(tier, billingCycle);
 
       try {
-        const session = await provider.createCheckoutSession({
+        const session = await provider.subscribe({
           orgId,
           userId: request.auth.uid,
           planId,
