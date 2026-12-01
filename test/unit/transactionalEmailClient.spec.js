@@ -101,12 +101,14 @@ describe("MIPA-44: Client store transactional email wiring", () => {
 
       expect(ok).toBe(true);
       expect(mockHttpsCallable).toHaveBeenCalledWith(expect.anything(), "createInvitation");
-      expect(callableFn).toHaveBeenCalledWith({
-        orgId: "org-1",
-        email: "teammate@tzuchi.org.tw",
-        role: "member",
-        locale: "en-us"
-      });
+      expect(callableFn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: "org-1",
+          email: "teammate@tzuchi.org.tw",
+          role: "member",
+          locale: "en-us"
+        })
+      );
       expect(mockNotifyCreate).toHaveBeenCalledWith({ type: "positive", message: "Invitation created" });
       expect(mockAddDoc).not.toHaveBeenCalled();
     });
@@ -141,12 +143,14 @@ describe("MIPA-44: Client store transactional email wiring", () => {
 
       expect(ok).toBe(true);
       expect(mockHttpsCallable).toHaveBeenCalledWith(expect.anything(), "resendInvitation");
-      expect(callableFn).toHaveBeenCalledWith({
-        orgId: "org-1",
-        invitationId: "inv-9",
-        email: "teammate@tzuchi.org.tw",
-        locale: "en-us"
-      });
+      expect(callableFn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          orgId: "org-1",
+          invitationId: "inv-9",
+          email: "teammate@tzuchi.org.tw",
+          locale: "en-us"
+        })
+      );
       expect(mockNotifyCreate).toHaveBeenCalledWith(
         expect.objectContaining({ type: "positive" })
       );

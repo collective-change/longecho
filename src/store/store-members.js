@@ -21,6 +21,7 @@ import { firebaseAuth, firebaseDb, firebaseFunctions } from "@/boot/firebase";
 import { firestoreAction } from "./firestore-bind";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { i18n } from "@/boot/i18n";
+import { withIdempotencyKey } from "@/utils/idempotencyKey";
 
 const t = (key, values) => i18n.global.t(key, values);
 
@@ -33,7 +34,7 @@ function currentLocale() {
 
 async function call(name, data) {
   try {
-    await httpsCallable(firebaseFunctions, name)(data);
+    await httpsCallable(firebaseFunctions, name)(withIdempotencyKey(data));
     return true;
   } catch (error) {
     showErrorMessage(t("Something went wrong"), error.message);
@@ -53,7 +54,7 @@ export const useMembersStore = defineStore("members", {
       // Server-side createInvitation callable enforces seat limits, rate limits, and sends email
       try {
         const fn = httpsCallable(firebaseFunctions, "createInvitation");
-        await fn({ orgId: org.id, email, role, locale: currentLocale() });
+        await fn(withIdempotencyKey({ orgId: org.id, email, role, locale: currentLocale() }));
         Notify.create({ type: "positive", message: t("Invitation created") });
         return true;
       } catch (serverError) {
@@ -104,7 +105,7 @@ export const useMembersStore = defineStore("members", {
         if (firebaseFunctions && typeof httpsCallable === "function") {
           try {
             const fn = httpsCallable(firebaseFunctions, "resendInvitation");
-            await fn({ orgId, invitationId, email, locale: currentLocale() });
+            await fn(withIdempotencyKey({ orgId, invitationId, email, locale: currentLocale() }));
             Notify.create({
               type: "positive",
               message: t("toastInvitationResent", { email })

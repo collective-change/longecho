@@ -8,6 +8,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
 import { DraftReply, DraftReplySchema, DraftActionReply, DraftActionReplySchema } from "./schema";
 import { isAllowedEndpoint } from "./endpointValidator";
+import { fetchWithRetry, withRetry } from "../retry";
 export { isAllowedEndpoint };
 
 export type ProviderId = "anthropic" | "openai-compatible";
@@ -107,7 +108,7 @@ class AnthropicAdapter implements Adapter {
   private client: Anthropic;
   constructor(private model: string, apiKey: string) {
     // The function's own timeout is 300 s; leave room to save the result.
-    this.client = new Anthropic({ apiKey, timeout: 280_000, maxRetries: 2 });
+    this.client = new Anthropic({ apiKey, timeout: 280_000, maxRetries: 0 });
   }
 
   // Shared request/response path for every structured call: streams one
@@ -122,24 +123,27 @@ class AnthropicAdapter implements Adapter {
     let message;
     try {
       message = await guardProvider("anthropic", async () => {
-      const stream = this.client.beta.messages.stream({
-        model: this.model,
-        max_tokens: maxTokens,
-        // The instructions are the same for everyone: cache them. The
-        // top-level breakpoint also caches the conversation so far.
-        system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
-        cache_control: { type: "ephemeral" },
-        messages: request.turns.map((t) => ({ role: t.role, content: t.text })),
-        output_config: { format, ...(effort ? { effort } : {}) },
-        ...(withFallbacks
-          ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
-          : {})
-      });
-      try {
-        return await stream.finalMessage();
-      } catch (error) {
-        throw anthropicError(error);
-      }
+        try {
+          return await withRetry(
+            () =>
+              this.client.beta.messages.stream({
+                model: this.model,
+                max_tokens: maxTokens,
+                // The instructions are the same for everyone: cache them. The
+                // top-level breakpoint also caches the conversation so far.
+                system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
+                cache_control: { type: "ephemeral" },
+                messages: request.turns.map((t) => ({ role: t.role, content: t.text })),
+                output_config: { format, ...(effort ? { effort } : {}) },
+                ...(withFallbacks
+                  ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
+                  : {})
+              }).finalMessage(),
+            { maxAttempts: 3, baseDelayMs: 1000, maxDelayMs: 15_000 }
+          );
+        } catch (error) {
+          throw anthropicError(error);
+        }
       });
     } catch (error) {
       throw anthropicError(error);
@@ -231,7 +235,7 @@ class OpenAiCompatibleAdapter implements Adapter {
     const url = this.baseUrl.replace(/\/+$/, "") + path;
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await fetchWithRetry(url, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
         body: JSON.stringify(body),

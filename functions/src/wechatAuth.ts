@@ -1,4 +1,5 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
+import { fetchWithRetry } from "./retry";
 import { getAuth } from "firebase-admin/auth";
 import * as logger from "firebase-functions/logger";
 
@@ -43,7 +44,7 @@ export async function processWeChatCode(
     trimmed
   )}&grant_type=authorization_code`;
 
-  const res = await fetch(tokenUrl);
+  const res = await fetchWithRetry(tokenUrl);
   const data = (await res.json()) as { openid?: string; unionid?: string; errcode?: number; errmsg?: string };
 
   if (data.errcode || !data.openid) {

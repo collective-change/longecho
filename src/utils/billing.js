@@ -1,4 +1,5 @@
 import { httpsCallable } from "firebase/functions";
+import { withIdempotencyKey } from "@/utils/idempotencyKey";
 import { firebaseFunctions } from "@/boot/firebase";
 
 export const TIER_DEFINITIONS = {
@@ -61,7 +62,7 @@ export const TIER_DEFINITIONS = {
 export async function requestCheckoutUrl({ orgId, tier = "starter", billingCycle = "monthly" }) {
   if (!orgId) throw new Error("orgId is required");
   const fn = httpsCallable(firebaseFunctions, "getCheckoutUrl");
-  const result = await fn({ orgId, tier, billingCycle });
+  const result = await fn(withIdempotencyKey({ orgId, tier, billingCycle }));
   return result.data;
 }
 

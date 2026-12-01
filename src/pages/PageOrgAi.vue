@@ -344,6 +344,7 @@ import { useOrgsStore } from "@/store/store-orgs";
 import { useUsersStore } from "@/store/store-users";
 import { doc, onSnapshot } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
+  import { withIdempotencyKey } from "@/utils/idempotencyKey";
 import { firebaseDb, firebaseFunctions, useEmulators } from "@/boot/firebase";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { mayUseOwnKey } from "@/utils/aiKeyPolicy";
@@ -503,7 +504,7 @@ export default {
       );
     },
     call(name, data) {
-      return httpsCallable(firebaseFunctions, name, { timeout: 60000 })(data);
+      return httpsCallable(firebaseFunctions, name, { timeout: 60000 })(withIdempotencyKey(data));
     },
     getAdviceFromError(error) {
       const msg = (error?.message || "").toLowerCase();
