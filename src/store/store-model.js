@@ -3,8 +3,7 @@ import { uid, Notify } from "quasar";
 import { firebaseDb, firebaseAuth } from "@/boot/firebase";
 import {
   addDoc,
-  arrayRemove,
-  arrayUnion,
+  arrayRemove, arrayUnion,
   collection,
   deleteDoc,
   doc,
