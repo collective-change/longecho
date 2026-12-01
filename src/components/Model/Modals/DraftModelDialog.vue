@@ -225,6 +225,7 @@
       </div>
 
       <div v-else-if="step == 'error'" class="q-gutter-y-md">
+        <q-banner v-if="aiDegraded" dense rounded class="bg-warning text-dark" data-test="ai-degraded-banner">{{ $t("aiDegradedBanner") }}</q-banner>
         <div class="text-subtitle1 text-negative">{{ $t("aiErrorTitle") }}</div>
         <div class="text-body2">{{ errorMessage }}</div>
       </div>
@@ -330,6 +331,7 @@ export default {
       acceptAnywayReason: "",
       workingLabel: "",
       errorMessage: "",
+      aiDegraded: false,
       accepting: false,
       compiled: null,
       trialRun: 0,
@@ -443,6 +445,7 @@ export default {
           this.step = "noProvider";
           return;
         }
+        this.aiDegraded = reason == "degraded" || reason == "unavailable";
         this.errorMessage = error.message;
         this.step = "error";
       }

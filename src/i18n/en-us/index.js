@@ -899,6 +899,7 @@ export default {
   aiAcceptAnywayReasonPlaceholder: "e.g. Deliberate first-pass model; will add capacity limits next",
   aiAcceptAnywayDefaultReason: "Accepted as a deliberate first-pass draft",
   aiTrialFailed: "The draft doesn't calculate yet.",
+  aiDegradedBanner: "The AI service is slow or temporarily unavailable. Your model is unchanged - you can keep working manually and try again in a minute.",
   aiDraftProblem: "Problem in the draft",
   aiUsedBy: "Used by {names}",
   aiEstimateNote: "Estimate: {reasoning}",

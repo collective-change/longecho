@@ -880,6 +880,7 @@ export default {
   aiAcceptAnywayReasonPlaceholder: "例如：刻意先建立第一版初稿，稍後再補充產能限制",
   aiAcceptAnywayDefaultReason: "刻意先採用第一版初稿",
   aiTrialFailed: "草稿還無法計算。",
+  aiDegradedBanner: "AI 服務目前較慢或暫時無法使用。您的模型沒有變動，可以先手動編輯，稍後再試一次。",
   aiDraftProblem: "草稿有問題",
   aiUsedBy: "被 {names} 使用",
   aiEstimateNote: "估計：{reasoning}",

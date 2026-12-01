@@ -21,6 +21,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import * as logger from "firebase-functions/logger";
 import { Firestore, FieldValue, getFirestore } from "firebase-admin/firestore";
 import { sendTransactionalEmail, escapeHtml, DEFAULT_BASE_URL } from "../notifications/transactionalEmail";
+import { CircuitBreaker, CircuitOpenError } from "../utils/circuitBreaker";
 import { getEligibilityConfig } from "./config";
 import { DecisionRecord, RegisterPort, decideEducation, decideNonprofit } from "./decision";
 import { emailDomain, isAcademicDomain } from "./domains";
@@ -34,6 +35,7 @@ import {
   TW_MOF_REGISTER_ID,
   TW_XHR_CONTRACTS,
   TwNonprofitIndex,
+  US_REGISTER_ID,
   checkHtmlRegisterContract,
   loadTwNonprofitIndex,
   lookupTwBan,
@@ -50,18 +52,73 @@ export function hashToken(token: string): string {
 
 let twIndexCache: { at: number; index: TwNonprofitIndex } | null = null;
 
+/** One breaker per register family so an outage in one never blocks the other. */
+const registerBreakers = new Map<string, CircuitBreaker>();
+
+export function getRegisterBreaker(key: string): CircuitBreaker {
+  let b = registerBreakers.get(key);
+  if (!b) {
+    b = new CircuitBreaker({
+      name: `register:${key}`,
+      failureThreshold: 3,
+      cooldownMs: 60_000,
+      onStateChange: ({ name, from, to }) => logger.warn("Register circuit changed state", { name, from, to })
+    });
+    registerBreakers.set(key, b);
+  }
+  return b;
+}
+
+export function resetRegisterBreakers(): void {
+  registerBreakers.clear();
+}
+
+class RegisterUnavailableSignal extends Error {
+  constructor(public readonly lookup: Extract<RegisterLookup, { status: "unavailable" }>) {
+    super(lookup.reason);
+  }
+}
+
+/**
+ * Runs a register lookup behind a circuit breaker. FAIL OPEN: an outage, or an open circuit, is
+ * returned as `unavailable` (the decision grants + flags for re-verification, with the reason
+ * kept as the audit note) and never as a miss, so legitimate users are not blocked.
+ */
+async function guardedLookup(key: string, registerId: string, run: () => Promise<RegisterLookup>): Promise<RegisterLookup> {
+  return getRegisterBreaker(key).exec(
+    async () => {
+      const result = await run();
+      if (result.status === "unavailable") throw new RegisterUnavailableSignal(result);
+      return result;
+    },
+    (err): RegisterLookup => {
+      if (err instanceof RegisterUnavailableSignal) return err.lookup;
+      const reason =
+        err instanceof CircuitOpenError
+          ? `register circuit open (failing open; retry in ${err.retryAfterMs} ms)`
+          : `lookup failed: ${err.message}`;
+      logger.warn("Register lookup unavailable; failing open", { registerId, reason });
+      return { status: "unavailable", registerId, reason };
+    }
+  ) as Promise<RegisterLookup>;
+}
+
 /** Register port backed by the real registers. Failures surface as `unavailable`, never as a miss. */
 export function buildRegisterPort(fetchFn: FetchLike = fetch as unknown as FetchLike): RegisterPort {
   return async ({ kind, value }: { kind: IdentifierKind; value: string }): Promise<RegisterLookup> => {
-    if (kind === "US_EIN") return lookupUsEin(value, fetchFn);
-    if (!twIndexCache || Date.now() - twIndexCache.at > TW_INDEX_TTL_MS) {
-      const loaded = await loadTwNonprofitIndex(fetchFn);
-      if ("unavailable" in loaded) {
-        return { status: "unavailable", registerId: TW_MOF_REGISTER_ID, reason: loaded.unavailable };
-      }
-      twIndexCache = { at: Date.now(), index: loaded.index };
+    if (kind === "US_EIN") {
+      return guardedLookup("us", US_REGISTER_ID, () => lookupUsEin(value, fetchFn));
     }
-    return lookupTwBan(value, twIndexCache.index);
+    return guardedLookup("tw", TW_MOF_REGISTER_ID, async () => {
+      if (!twIndexCache || Date.now() - twIndexCache.at > TW_INDEX_TTL_MS) {
+        const loaded = await loadTwNonprofitIndex(fetchFn);
+        if ("unavailable" in loaded) {
+          return { status: "unavailable", registerId: TW_MOF_REGISTER_ID, reason: loaded.unavailable };
+        }
+        twIndexCache = { at: Date.now(), index: loaded.index };
+      }
+      return lookupTwBan(value, twIndexCache.index);
+    });
   };
 }
 

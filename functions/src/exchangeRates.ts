@@ -2,6 +2,7 @@ import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
 import * as logger from "firebase-functions/logger";
 import { getFirestore } from "firebase-admin/firestore";
+import { CircuitBreaker, CircuitOpenError } from "./utils/circuitBreaker";
 
 // Configuration (replaces the removed `functions.config()`):
 //  - functions/.env: UPDATE_EXCHANGE_RATES_REGION, _SCHEDULE, _TIME_ZONE
@@ -17,6 +18,16 @@ interface FixerResponse {
   error?: unknown;
 }
 
+export const RATES_FETCH_TIMEOUT_MS = 15_000;
+
+export const ratesBreaker = new CircuitBreaker({
+  name: "exchangeRates",
+  failureThreshold: 3,
+  cooldownMs: 6 * 60 * 60 * 1000,
+  timeoutMs: RATES_FETCH_TIMEOUT_MS,
+  onStateChange: ({ name, from, to }) => logger.warn("Exchange rates circuit changed state", { name, from, to })
+});
+
 export const updateExchangeRates = onSchedule(
   {
     schedule: process.env.UPDATE_EXCHANGE_RATES_SCHEDULE ?? "every 24 hours",
@@ -25,31 +36,51 @@ export const updateExchangeRates = onSchedule(
     secrets: [fixerAccessKey]
   },
   async () => {
-    const exchangeRates = await getExchangeRates(fixerAccessKey.value());
-    if (exchangeRates) await saveExchangeRates(exchangeRates);
+    await refreshExchangeRates(fixerAccessKey.value());
   }
 );
 
-async function getExchangeRates(
-  accessKey: string
-): Promise<FixerResponse | null> {
+export interface RatesDeps {
+  fetchRates: (accessKey: string, signal?: AbortSignal) => Promise<FixerResponse>;
+  save: (rates: FixerResponse) => Promise<void>;
+  breaker: CircuitBreaker;
+}
+
+/**
+ * Refreshes the stored rates. On any failure (5xx, timeout, bad payload, open circuit) the
+ * last-known rates already in adHocDocs/exchangeRates are deliberately left untouched and the
+ * outcome is "stale", so currency conversion keeps working with cached values.
+ */
+export async function refreshExchangeRates(
+  accessKey: string,
+  deps: RatesDeps = { fetchRates: fetchFixer, save: saveExchangeRates, breaker: ratesBreaker }
+): Promise<"fresh" | "stale"> {
+  return deps.breaker.exec(
+    async (signal) => {
+      const data = await deps.fetchRates(accessKey, signal);
+      if (!data.success || !data.rates) {
+        throw new Error("Failed to retrieve exchange rates");
+      }
+      await deps.save(data);
+      logger.info("Retrieved exchange rates");
+      return "fresh" as const;
+    },
+    (err) => {
+      const reason = err instanceof CircuitOpenError ? "circuit open" : err.message;
+      logger.warn("Exchange rates unavailable; keeping last-known cached rates", { reason });
+      return "stale" as const;
+    }
+  );
+}
+
+async function fetchFixer(accessKey: string, signal?: AbortSignal): Promise<FixerResponse> {
   // fixer.io's free plan only serves plain http.
   const url = `http://data.fixer.io/api/latest?access_key=${encodeURIComponent(
     accessKey
   )}&format=1`;
-  try {
-    const response = await fetch(url);
-    const data = (await response.json()) as FixerResponse;
-    if (data.success) {
-      logger.info("Retrieved exchange rates");
-    } else {
-      logger.error("Failed to retrieve exchange rates", data.error);
-    }
-    return data;
-  } catch (error) {
-    logger.error("Error requesting exchange rates", error);
-    return null;
-  }
+  const response = await fetch(url, signal ? { signal } : undefined);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  return (await response.json()) as FixerResponse;
 }
 
 async function saveExchangeRates(exchangeRates: FixerResponse) {
