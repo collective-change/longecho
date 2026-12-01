@@ -357,8 +357,10 @@ describe("baseline: errors", () => {
     await expectError([node("a", "1 +")], "Parse error");
   });
 
-  it("reports unknown units", async () => {
-    await expectError([node("a", "1", { unit: "flubbers" })], "Unit loading error");
+  it("handles custom business units resiliently without Unit loading error (todo481)", async () => {
+    const r = await baseline([node("a", "1", { unit: "flubbers" })]);
+    expect(r.nodesValues.a).toEqual(steps(1));
+    expect(r.nodesUnit.a).toBe("flubbers");
   });
 });
 
