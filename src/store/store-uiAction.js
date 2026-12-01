@@ -22,7 +22,8 @@ function initializeNewlyAddedProperties(uiAction) {
     departmentTag: null,
     climatePressure: null,
     sdgTargets: [],
-    counterfactual: null
+    counterfactual: null,
+    targetSituationId: null
   };
   for (const newProperty in newProperties) {
     if (!Object.prototype.hasOwnProperty.call(uiAction, newProperty)) {

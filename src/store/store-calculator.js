@@ -79,6 +79,9 @@ export const useCalculatorStore = defineStore("calculator", {
             (payload.model && payload.model.customVariables) ||
             null,
           actions: payload.actions ? payload.actions : null,
+          situation: payload.situation || null,
+          situations: payload.situations || null,
+          situationBaselineValues: payload.situationBaselineValues || null,
           currentUserId: firebaseAuth.currentUser.uid
         })
       );
