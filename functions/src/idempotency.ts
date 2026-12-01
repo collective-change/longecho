@@ -5,7 +5,7 @@
 // the side-effect: the first claims "in_progress", the effect runs, the result
 // is stored as "completed", and every replay returns the stored result.
 // A failed effect releases the claim so a client retry can run it again.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getFirestore, Firestore } from "firebase-admin/firestore";
 import { HttpsError, CallableRequest } from "firebase-functions/v2/https";
 
@@ -144,7 +144,8 @@ export function guardCallable<D = Record<string, unknown>, R = unknown>(
 ): (request: CallableRequest<D>) => Promise<R> {
   return async (request) => {
     const data = (request.data ?? {}) as Record<string, unknown>;
-    const key = validateIdempotencyKey(data.idempotencyKey);
+    const rawKey = data.idempotencyKey;
+    const key = rawKey ? validateIdempotencyKey(rawKey) : randomUUID();
     const { idempotencyKey: _ignored, ...payload } = data;
     void _ignored;
     const caller = request.auth?.uid ?? "anonymous";
