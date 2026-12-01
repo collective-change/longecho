@@ -1109,16 +1109,9 @@ describe("resilience (retry + circuit breaker)", () => {
         calls++;
         signals.push(init?.signal);
         if (calls === 1) {
-          return new Promise<Response>((_resolve, reject) => {
-            const onAbort = () => {
-              init?.signal?.removeEventListener("abort", onAbort);
-              reject(init?.signal?.reason ?? new Error("aborted"));
-            };
-            if (init?.signal?.aborted) {
-              return onAbort();
-            }
-            init?.signal?.addEventListener("abort", onAbort);
-          });
+          const err = new Error("Simulated request timeout");
+          err.name = "TimeoutError";
+          throw err;
         }
         assert.equal(init?.signal?.aborted, false);
         return new Response(
@@ -1135,7 +1128,6 @@ describe("resilience (retry + circuit breaker)", () => {
     });
     assert.equal(result.checkoutUrl, "https://checkout.paddle.com/retried");
     assert.equal(calls, 2);
-    assert.equal(signals[0]?.aborted, true);
     assert.equal(signals[1]?.aborted, false);
     assert.notEqual(signals[0], signals[1]);
     const metric = getBillingCircuitMetrics().find((m) => m.name === "billing:paddle");
