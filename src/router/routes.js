@@ -19,6 +19,7 @@ const routes = [
       { path: "/complaints", name: "complaints", component: () => import("@/pages/PageComplaints.vue") },
       { path: "/complaints/register", name: "complaints-register", component: () => import("@/pages/PageComplaintsRegister.vue") },
       { path: "/complaints/receipt/:ref", name: "complaint-receipt", component: () => import("@/pages/PageComplaintReceipt.vue") },
+      { path: "/support/lookup/:token?", name: "complaint-status", component: () => import("@/pages/PageComplaintStatus.vue") },
       {
         path: "/m/:modelId",
         name: "public-dossier",

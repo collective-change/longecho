@@ -60,6 +60,13 @@
       </q-list>
     </q-card-section>
 
+    <q-card-section v-if="org.aiTokensUsed != null" class="q-pt-none">
+
+      <ai-usage-meter :used="org.aiTokensUsed" :allowance="org.aiTokenAllowance || 50000" />
+
+    </q-card-section>
+
+
     <q-separator />
 
     <q-card-actions align="right">
@@ -98,6 +105,7 @@ import { useSettingsStore } from "@/store/store-settings";
 import { useAuthStore } from "@/store/store-auth";
 import { useOrgsStore } from "@/store/store-orgs";
 import EditOrg from "@/components/Orgs/Modals/EditOrg.vue";
+import AiUsageMeter from "@/components/Ai/AiUsageMeter.vue";
 
 export default {
   props: ["org", "id"],
@@ -130,6 +138,7 @@ export default {
   },
   components: {
     "edit-org": EditOrg,
+    "ai-usage-meter": AiUsageMeter,
   },
 };
 </script>

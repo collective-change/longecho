@@ -31,5 +31,6 @@ export function isPublicPath(path) {
   if (path.startsWith("/share/")) return true;
   if (path.startsWith("/records/")) return true;
   if (path.startsWith("/complaints/receipt/")) return true;
+  if (path === "/support/lookup" || path.startsWith("/support/lookup/")) return true;
   return false;
 }
