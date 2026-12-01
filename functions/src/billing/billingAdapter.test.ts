@@ -855,6 +855,48 @@ describe("resilience (retry + circuit breaker)", () => {
     );
     assert.equal(calls, BILLING_FAILURE_THRESHOLD);
   });
+
+  it("issues a fresh non-aborted timeout signal on each retry attempt after a timeout", async () => {
+    let calls = 0;
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const adapter = new PaddleAdapter({
+      apiKey: "pdl_key",
+      timeoutMs: 25,
+      sleep: noopSleep,
+      random: zeroRandom,
+      maxAttempts: 2,
+      fetchImpl: async (_url, init) => {
+        calls++;
+        signals.push(init?.signal);
+        if (calls === 1) {
+          return new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener("abort", () => {
+              reject(init.signal?.reason ?? new Error("aborted"));
+            });
+          });
+        }
+        assert.equal(init?.signal?.aborted, false);
+        return new Response(
+          JSON.stringify({ data: { checkout: { url: "https://checkout.paddle.com/retried" } } }),
+          { status: 200 }
+        );
+      }
+    });
+
+    const result = await adapter.createCheckoutSession({
+      orgId: "org-1",
+      userId: "u1",
+      planId: "pri_1"
+    });
+    assert.equal(result.checkoutUrl, "https://checkout.paddle.com/retried");
+    assert.equal(calls, 2);
+    assert.equal(signals[0]?.aborted, true);
+    assert.equal(signals[1]?.aborted, false);
+    assert.notEqual(signals[0], signals[1]);
+    const metric = getBillingCircuitMetrics().find((m) => m.name === "billing:paddle");
+    assert.equal(metric?.state, "CLOSED");
+    assert.equal(metric?.successes, 1);
+  });
 });
 
 describe("architectural boundary check", () => {

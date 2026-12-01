@@ -70,25 +70,24 @@ export async function billingFetch(
   options: BillingFetchOptions = {}
 ): Promise<Response> {
   const timeoutMs = options.timeoutMs ?? BILLING_DEFAULT_TIMEOUT_MS;
+  const baseFetch = options.fetchImpl ?? fetch;
+  const timedFetch: typeof fetch = (input, reqInit) =>
+    baseFetch(input, {
+      ...reqInit,
+      signal: AbortSignal.timeout(timeoutMs)
+    });
   return guardBillingCall(provider, async () => {
     let response: Response;
     try {
-      response = await fetchWithRetry(
-        url,
-        {
-          ...init,
-          signal: AbortSignal.timeout(timeoutMs)
-        },
-        {
-          maxAttempts: options.maxAttempts ?? 3,
-          baseDelayMs: options.baseDelayMs,
-          maxDelayMs: options.maxDelayMs,
-          fetchImpl: options.fetchImpl,
-          sleep: options.sleep,
-          random: options.random,
-          isRetryableError: () => true
-        }
-      );
+      response = await fetchWithRetry(url, init, {
+        maxAttempts: options.maxAttempts ?? 3,
+        baseDelayMs: options.baseDelayMs,
+        maxDelayMs: options.maxDelayMs,
+        fetchImpl: timedFetch,
+        sleep: options.sleep,
+        random: options.random,
+        isRetryableError: () => true
+      });
     } catch (err) {
       throw new BillingProviderError(
         `${provider} API request failed: ${(err as Error).message}`,
