@@ -198,11 +198,24 @@ describe("Model Governance Snapshots & Decision Provenance Engine", () => {
 
   describe("Localization Standard Compliance", () => {
     it("ensures zero Chinese characters in src/i18n/en-us/index.js", () => {
-      const enUsPath = path.resolve(__dirname, "../../src/i18n/en-us/index.js");
+      const enUsPath = path.resolve(process.cwd(), "src/i18n/en-us/index.js");
       const enUsContent = fs.readFileSync(enUsPath, "utf-8");
       const chineseCharMatch = enUsContent.match(/[\u4e00-\u9fff]/g);
 
       expect(chineseCharMatch).toBeNull();
     });
+  });
+});
+
+describe("Snapshot storage brand cutover", () => {
+  it("writes to the longecho key and still reads legacy mipa key", async () => {
+    const m = await import("../../src/utils/modelSnapshots");
+    const legacy = [{ id: "old1" }];
+    window.localStorage.setItem("mipa_model_snapshots_m1", JSON.stringify(legacy));
+    expect(m.loadSnapshotsFromStorage("m1")).toEqual(legacy);
+    m.saveSnapshotToStorage("m1", { id: "new1" });
+    expect(window.localStorage.getItem("longecho_model_snapshots_m1")).toContain("new1");
+    expect(m.loadSnapshotsFromStorage("m1").map((s) => s.id)).toEqual(["new1", "old1"]);
+    window.localStorage.clear();
   });
 });
