@@ -54,7 +54,8 @@ export const TIER_DEFINITIONS = {
 };
 
 /**
- * Request an authenticated Lemon Squeezy checkout URL for upgrading an organization.
+ * Request an authenticated checkout URL from the active Merchant of Record (Paddle primary)
+ * for upgrading an organization.
  *
  * @param {{ orgId: string, tier: string, billingCycle?: "monthly" | "annual" }} params
  * @returns {Promise<{ checkoutUrl: string, sandbox?: boolean }>}
@@ -81,7 +82,8 @@ export async function requestPersonalCheckout({ createPersonalOrg, tier = "indiv
 }
 
 /**
- * Request an authenticated Lemon Squeezy Customer Portal URL for card updates or cancellation.
+ * Request an authenticated Customer Portal URL from the active Merchant of Record
+ * for card updates or cancellation.
  *
  * @param {{ orgId: string }} params
  * @returns {Promise<{ portalUrl: string }>}
