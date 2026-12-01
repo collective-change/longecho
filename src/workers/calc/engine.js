@@ -73,6 +73,7 @@ export function createCalcEngine(ports) {
     testInitializeIdb();
 
     const defaultBaseline = calculateBaseline(sim);
+    if (!defaultBaseline || sim.errorOccurred) return;
 
     if (data.calculationType == "baseline") return;
 
@@ -93,23 +94,51 @@ export function createCalcEngine(ports) {
 
     let calcTimeMs = 0;
 
-    // Hourly costs of work come from the baseline: the organization's average
-    // and any factor an action names as the hourly cost of a role or person.
-    const hourlyCostOfNode = nodeId => {
-      const values = nodeId && defaultBaseline.nodesValues[nodeId];
-      return values && typeof values[0] == "number" ? values[0] : NaN;
-    };
-    let averageEffortCostPerHourNode = modelNodes.find(
-      node => node.id == sim.roleNodes?.averageEffortCostPerHour
+    let averageEffortCostPerHour = buildAverageEffortCostPerHour(
+      sim,
+      defaultBaseline
     );
-    let average = hourlyCostOfNode(sim.roleNodes?.averageEffortCostPerHour);
-    if (isNaN(average)) {
-      average = averageEffortCostPerHourNode
-        ? Number(averageEffortCostPerHourNode.symbolFormula)
-        : 0;
+
+    const situationBaselineCache = new Map();
+    const defaultSituationKey = canonicalOverridesKey(
+      sim.topLevelSituation?.baselineValues || null
+    );
+    situationBaselineCache.set(defaultSituationKey, {
+      baseline: defaultBaseline,
+      averageEffortCostPerHour
+    });
+
+    function getBaselineContextForOverrides(overrides) {
+      const key = canonicalOverridesKey(overrides);
+      if (situationBaselineCache.has(key)) {
+        return situationBaselineCache.get(key);
+      }
+      const prevOverrides = sim.activeSituationOverrides;
+      let sitBaseline = defaultBaseline;
+      try {
+        sim.activeSituationOverrides = overrides;
+        resetScope(sim);
+        iterateThroughTime(sim, { type: "situation_baseline" });
+        if (!sim.errorOccurred) {
+          const nodesValues = extractTimeSeriesNodesValues(sim);
+          if (!sim.errorOccurred) {
+            sitBaseline = {
+              ...defaultBaseline,
+              timeSPoints: sim.scope.timeSeries.timeSPoints,
+              nodesValues
+            };
+          }
+        }
+      } finally {
+        sim.activeSituationOverrides = prevOverrides;
+      }
+      const context = {
+        baseline: sitBaseline,
+        averageEffortCostPerHour: buildAverageEffortCostPerHour(sim, sitBaseline)
+      };
+      situationBaselineCache.set(key, context);
+      return context;
     }
-    if (isNaN(average)) average = 0;
-    let averageEffortCostPerHour = { average, ofNode: hourlyCostOfNode };
 
     //simulate each action
     let completedLoops = 0;
@@ -144,15 +173,32 @@ export function createCalcEngine(ports) {
           console.log("Switched to child action: ", action.title);
         }
 
-        //calculate branchAndBlockeesResults, save effectiveChainedCostsAndImpacts of self
-        let branchAndBlockeesResults = await simulateActionWithDependencies(
-          sim,
+        const actionSituation = resolveActionSituation(
+          sim.data,
           action,
-          averageEffortCostPerHour,
-          defaultBaseline,
-          actionsResults
-          //yearlyDiscountRate
+          sim.topLevelSituation
         );
+        const {
+          baseline: effectiveBaseline,
+          averageEffortCostPerHour: effectiveAverageEffortCostPerHour
+        } = getBaselineContextForOverrides(actionSituation.baselineValues);
+
+        const prevOverrides = sim.activeSituationOverrides;
+        let branchAndBlockeesResults;
+        try {
+          sim.activeSituationOverrides = actionSituation.baselineValues;
+          //calculate branchAndBlockeesResults, save effectiveChainedCostsAndImpacts of self
+          branchAndBlockeesResults = await simulateActionWithDependencies(
+            sim,
+            action,
+            effectiveAverageEffortCostPerHour,
+            effectiveBaseline,
+            actionsResults
+            //yearlyDiscountRate
+          );
+        } finally {
+          sim.activeSituationOverrides = prevOverrides;
+        }
 
         // Evaluate guardrail violations across trajectories
         const guardrailViolations = evaluateGuardrailViolations(
@@ -167,6 +213,9 @@ export function createCalcEngine(ports) {
 
         actionResults = {
           id: action.id,
+          targetSituationId:
+            action.targetSituationId || actionSituation.situationId || null,
+          appliedSituationBaselineValues: actionSituation.baselineValues || null,
           effectiveResultsNumbers: actionEffectiveResults.actionResultsNumbers,
           branchAndBlockeesResultsNumbers:
             branchAndBlockeesResults.actionResultsNumbers,
@@ -1180,8 +1229,33 @@ export function createCalcEngine(ports) {
             const imported = sim.nodeTimeSeries && sim.nodeTimeSeries[currentNode.id];
             const isPureSeriesNode = imported && imported.timeSPoints && imported.timeSPoints.length > 0 &&
               (!currentNode.sysFormula || currentNode.sysFormula === "0" || !currentNode.sysFormula.includes("$"));
+            const hasSituationOverride =
+              sim.activeSituationOverrides &&
+              Object.prototype.hasOwnProperty.call(
+                sim.activeSituationOverrides,
+                currentNode.id
+              ) &&
+              sim.activeSituationOverrides[currentNode.id] !== undefined &&
+              sim.activeSituationOverrides[currentNode.id] !== null;
 
-            if (isPureSeriesNode) {
+            if (hasSituationOverride && !isSelfDelayedBestGuessNode(currentNode)) {
+              try {
+                sim.scope["$" + currentNode.id] = evaluateSituationOverrideValue(
+                  sim.activeSituationOverrides[currentNode.id],
+                  currentNode
+                );
+              } catch (err) {
+                sim.errorOccurred = true;
+                ports.post({
+                  errorType: "Evaluation error",
+                  errorMessage: `For node "${
+                    sim.sortedNodes[nodeIndex].name
+                  }" situation override, <br/> ${err} <br/> (node ${nodeIndex +
+                    1} of ${totalNodeCount})`,
+                  errorData: { nodeId: sim.sortedNodes[nodeIndex].id }
+                });
+              }
+            } else if (isPureSeriesNode) {
               const interpolatedVal = interpolateFromLookup(imported.timeSPoints, imported.values, timeS);
               if (interpolatedVal !== undefined) {
                 sim.scope["$" + currentNode.id] = getValueWithUnitIfAvailable(interpolatedVal, currentNode.unit);
@@ -1393,6 +1467,7 @@ export function createCalcEngine(ports) {
     const results = {
       resultsType: "baseline",
       modelId: sim.data.modelId,
+      situationId: sim.topLevelSituation?.situationId || null,
       calcDate: sim.scope.calcDate,
       startTimeS: sim.scope.initialTimeS,
       timeSPoints: sim.scope.timeSeries.timeSPoints,
@@ -1585,8 +1660,169 @@ export function createCalcEngine(ports) {
     sim.calcTimeLog.push({ stage: "prepEnv", endTime: new Date() });
     sim.customVariables = data.customVariables || data.model?.customVariables || null;
     registerCustomVariableUnits(sim.customVariables);
+    sim.topLevelSituation = resolveTopLevelSituation(data);
+    sim.activeSituationOverrides = sim.topLevelSituation.baselineValues;
     sim.nodeTimeSeries = prepNodeTimeSeries(sim.nodes);
     return sim;
+  }
+
+  function buildAverageEffortCostPerHour(sim, baselineResults) {
+    // Hourly costs of work come from the baseline: the organization's average
+    // and any factor an action names as the hourly cost of a role or person.
+    const hourlyCostOfNode = nodeId => {
+      const values = nodeId && baselineResults.nodesValues[nodeId];
+      return values && typeof values[0] == "number" ? values[0] : NaN;
+    };
+    const averageEffortCostPerHourNode = modelNodes.find(
+      node => node.id == sim.roleNodes?.averageEffortCostPerHour
+    );
+    let average = hourlyCostOfNode(sim.roleNodes?.averageEffortCostPerHour);
+    if (isNaN(average)) {
+      average = averageEffortCostPerHourNode
+        ? Number(averageEffortCostPerHourNode.symbolFormula)
+        : 0;
+    }
+    if (isNaN(average)) average = 0;
+    return { average, ofNode: hourlyCostOfNode };
+  }
+
+  function normalizeBaselineOverridesMap(raw) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return null;
+    }
+    const source =
+      raw.baselineValues &&
+      typeof raw.baselineValues === "object" &&
+      !Array.isArray(raw.baselineValues)
+        ? raw.baselineValues
+        : raw;
+    const entries = Object.entries(source).filter(
+      ([k, v]) => typeof k === "string" && k.length > 0 && v !== undefined && v !== null
+    );
+    if (entries.length === 0) {
+      return null;
+    }
+    return Object.fromEntries(entries);
+  }
+
+  function resolveTopLevelSituation(data) {
+    const activeSit = data.situation || data.activeSituation || null;
+    const sitOverrides = activeSit
+      ? normalizeBaselineOverridesMap(activeSit.baselineValues)
+      : null;
+    const directOverrides = normalizeBaselineOverridesMap(
+      data.situationBaselineValues
+    );
+    const merged =
+      sitOverrides || directOverrides
+        ? { ...(sitOverrides || {}), ...(directOverrides || {}) }
+        : null;
+    return {
+      situationId: activeSit?.id || data.situationId || null,
+      baselineValues: merged
+    };
+  }
+
+  function findSituationInData(data, situationId) {
+    if (!situationId || !data) return null;
+    const activeSit = data.situation || data.activeSituation || null;
+    if (activeSit && activeSit.id === situationId) {
+      return activeSit;
+    }
+    const situations = data.situations;
+    if (Array.isArray(situations)) {
+      return situations.find(s => s && s.id === situationId) || null;
+    }
+    if (situations && typeof situations === "object") {
+      return situations[situationId] || null;
+    }
+    return null;
+  }
+
+  function resolveActionSituation(data, action, topLevelSituation) {
+    const targetSituationId = action && action.targetSituationId ? action.targetSituationId : null;
+    const actionDirectOverrides = normalizeBaselineOverridesMap(
+      action && action.situationBaselineValues
+    );
+
+    if (targetSituationId) {
+      const matched = findSituationInData(data, targetSituationId);
+      const matchedOverrides = matched
+        ? normalizeBaselineOverridesMap(matched.baselineValues)
+        : null;
+      const merged =
+        matchedOverrides || actionDirectOverrides
+          ? { ...(matchedOverrides || {}), ...(actionDirectOverrides || {}) }
+          : null;
+      return {
+        situationId: targetSituationId,
+        baselineValues: merged
+      };
+    }
+
+    if (actionDirectOverrides) {
+      const base = topLevelSituation?.baselineValues || null;
+      return {
+        situationId: topLevelSituation?.situationId || null,
+        baselineValues: base
+          ? { ...base, ...actionDirectOverrides }
+          : actionDirectOverrides
+      };
+    }
+
+    return {
+      situationId: topLevelSituation?.situationId || null,
+      baselineValues: topLevelSituation?.baselineValues || null
+    };
+  }
+
+  function canonicalOverridesKey(overrides) {
+    if (!overrides) return "__default__";
+    const keys = Object.keys(overrides).sort();
+    if (keys.length === 0) return "__default__";
+    return JSON.stringify(keys.map(k => [k, overrides[k]]));
+  }
+
+  function isSelfDelayedBestGuessNode(node) {
+    if (!node || typeof node.sysFormula !== "string") return false;
+    return (
+      node.sysFormula.includes("delay($" + node.id) &&
+      node.sysFormula.includes("best_guess")
+    );
+  }
+
+  function evaluateSituationOverrideValue(rawOverride, node) {
+    const isObj =
+      rawOverride !== null &&
+      typeof rawOverride === "object" &&
+      !Array.isArray(rawOverride) &&
+      "value" in rawOverride;
+    const rawValue = isObj ? rawOverride.value : rawOverride;
+    const effectiveUnit =
+      (isObj && typeof rawOverride.unit === "string" && rawOverride.unit.trim()) ||
+      (node && node.unit) ||
+      "";
+
+    if (typeof rawValue === "number") {
+      return effectiveUnit ? math.unit(rawValue, effectiveUnit) : rawValue;
+    }
+    if (typeof rawValue === "string") {
+      const trimmed = rawValue.trim();
+      const asNum = Number(trimmed);
+      if (trimmed !== "" && !isNaN(asNum)) {
+        return effectiveUnit ? math.unit(asNum, effectiveUnit) : asNum;
+      }
+      const evaluated = math.evaluate(trimmed);
+      if (math.isUnit(evaluated)) {
+        return evaluated;
+      }
+      if (typeof evaluated === "number") {
+        return effectiveUnit ? math.unit(evaluated, effectiveUnit) : evaluated;
+      }
+      return evaluated;
+    }
+    const fallbackNum = Number(rawValue);
+    return effectiveUnit ? math.unit(fallbackNum, effectiveUnit) : fallbackNum;
   }
 
   function registerCustomVariableUnits(customVars) {
@@ -1914,7 +2150,20 @@ export function createCalcEngine(ports) {
       if (!sim.errorOccurred)
         try {
           sim.scope["$" + node.id + "_unit"] = node.unit;
-          if ("latestValue" in node && node.latestValue !== "") {
+          const hasSituationOverride =
+            sim.activeSituationOverrides &&
+            Object.prototype.hasOwnProperty.call(
+              sim.activeSituationOverrides,
+              node.id
+            ) &&
+            sim.activeSituationOverrides[node.id] !== undefined &&
+            sim.activeSituationOverrides[node.id] !== null;
+          if (hasSituationOverride) {
+            sim.scope["$" + node.id] = evaluateSituationOverrideValue(
+              sim.activeSituationOverrides[node.id],
+              node
+            );
+          } else if ("latestValue" in node && node.latestValue !== "") {
             if (node.unit) {
               sim.scope["$" + node.id] = math.unit(
                 Number(node.latestValue),

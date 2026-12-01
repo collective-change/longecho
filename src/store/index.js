@@ -1,5 +1,6 @@
 import { createPinia, setActivePinia } from "pinia";
 import { markRaw } from "vue";
+export { useSituationsStore } from "./store-situations";
 
 // Creates the app's Pinia instance. Every store can reach the router via
 // `this.$router`.

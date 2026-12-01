@@ -29,6 +29,16 @@ import { useUiActionStore } from "./store-uiAction";
 
 export const DEFAULT_ACTIONS_LIMIT = 50;
 
+export function filterActionsForSituation(actions, situationId) {
+  if (!situationId || !actions) {
+    return [];
+  }
+  const list = Array.isArray(actions) ? actions : Object.values(actions);
+  return list
+    .filter((action) => action && action.targetSituationId === situationId)
+    .map((action) => ({ ...action, id: action.id }));
+}
+
 export const useActionsStore = defineStore("actions", {
   state: () => ({
     currentAction: null,
@@ -48,6 +58,10 @@ export const useActionsStore = defineStore("actions", {
         return [];
       }
       return state.actions.map((action) => ({ ...action, id: action.id }));
+    },
+
+    actionsForSituation: (state) => (situationId) => {
+      return filterActionsForSituation(state.actions, situationId);
     },
 
     actionsSorted: (state) => {
@@ -297,7 +311,14 @@ export const useActionsStore = defineStore("actions", {
         });
     },
 
-    addAction(action) {
+    addAction(action, options = {}) {
+      const targetSituationId =
+        options && Object.prototype.hasOwnProperty.call(options, "targetSituationId")
+          ? options.targetSituationId ?? null
+          : Object.prototype.hasOwnProperty.call(action, "targetSituationId")
+            ? action.targetSituationId ?? null
+            : null;
+      action.targetSituationId = targetSituationId;
       action.initiator = firebaseAuth.currentUser.uid;
       action.responsiblePerson = firebaseAuth.currentUser.uid;
       action.accountablePerson = firebaseAuth.currentUser.uid;
@@ -313,10 +334,77 @@ export const useActionsStore = defineStore("actions", {
           Notify.create(i18n.global.t("toastActionAdded"));
           useUiStore(pinia).setSelectedActionId(docRef.id);
           measure("goal_created");
+          return docRef;
         })
         .catch(function (error) {
           showErrorMessage("Error adding action", error.message);
         });
+    },
+
+    duplicateAction(actionOrId, overrides = {}) {
+      let source = null;
+      if (typeof actionOrId === "string") {
+        const list = Array.isArray(this.actions)
+          ? this.actions
+          : Object.values(this.actions || {});
+        source =
+          list.find((a) => a && a.id === actionOrId) ||
+          (this.currentAction && this.currentAction.id === actionOrId
+            ? this.currentAction
+            : null);
+      } else if (actionOrId && typeof actionOrId === "object") {
+        source = actionOrId;
+      }
+
+      if (!source) {
+        showErrorMessage("Error duplicating action", "Source action not found");
+        return Promise.resolve(null);
+      }
+
+      const cloned = JSON.parse(JSON.stringify(source));
+      const fieldsToStrip = [
+        "id",
+        "createTime",
+        "updateTime",
+        "createdBy",
+        "updatedBy",
+        "effectiveResultsNumbers",
+        "branchAndBlockeesResultsNumbers",
+        "inheritedResultsNumbers",
+        "effectiveChainedCostsAndImpacts",
+        "effectiveChainedCostsAndImpactsExcludingSelf",
+        "childrenActionIds",
+        "parentActionId",
+        "blockerActionIds",
+        "blockeeActionIds"
+      ];
+      fieldsToStrip.forEach((field) => {
+        delete cloned[field];
+      });
+
+      const resolvedTargetSituationId = Object.prototype.hasOwnProperty.call(
+        overrides,
+        "targetSituationId"
+      )
+        ? overrides.targetSituationId ?? null
+        : source.targetSituationId ?? null;
+
+      const duplicated = {
+        ...cloned,
+        ...overrides,
+        targetSituationId: resolvedTargetSituationId
+      };
+
+      if (!Object.prototype.hasOwnProperty.call(overrides, "title") && cloned.title) {
+        duplicated.title = `${cloned.title} (Copy)`;
+      }
+      if (!Object.prototype.hasOwnProperty.call(overrides, "name") && cloned.name) {
+        duplicated.name = `${cloned.name} (Copy)`;
+      }
+
+      return this.addAction(duplicated, {
+        targetSituationId: resolvedTargetSituationId
+      });
     },
 
     bindActions: firestoreAction(async function ({ bindFirestoreRef }, payload) {
@@ -366,6 +454,11 @@ export const useActionsStore = defineStore("actions", {
       if (payload.accountablePersonToSearch) {
         filters.push(
           where("accountablePerson", "==", payload.accountablePersonToSearch)
+        );
+      }
+      if (payload.targetSituationId) {
+        filters.push(
+          where("targetSituationId", "==", payload.targetSituationId)
         );
       }
 
