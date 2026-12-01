@@ -327,13 +327,17 @@ export function diffModelSnapshots(baseline, current, options = {}) {
 // In-memory fallback for test and non-browser environments
 const inMemorySnapshotStore = new Map();
 
+const SNAPSHOT_KEY_PREFIX = "longecho_model_snapshots_";
+// Legacy prefix from the Mipa brand; still read so existing snapshots survive the cutover.
+const LEGACY_SNAPSHOT_KEY_PREFIX = "mipa_model_snapshots_";
+
 /**
  * Saves a snapshot to local persistence.
  */
 export function saveSnapshotToStorage(modelId, snapshot) {
   if (!modelId || !snapshot) return false;
   try {
-    const key = `mipa_model_snapshots_${modelId}`;
+    const key = `${SNAPSHOT_KEY_PREFIX}${modelId}`;
     let list = loadSnapshotsFromStorage(modelId);
     list = [snapshot, ...list.filter((s) => s.id !== snapshot.id)];
 
@@ -355,12 +359,16 @@ export function saveSnapshotToStorage(modelId, snapshot) {
 export function loadSnapshotsFromStorage(modelId) {
   if (!modelId) return [];
   try {
-    const key = `mipa_model_snapshots_${modelId}`;
+    const key = `${SNAPSHOT_KEY_PREFIX}${modelId}`;
     if (typeof window !== "undefined" && window.localStorage) {
-      const raw = window.localStorage.getItem(key);
+      const raw =
+        window.localStorage.getItem(key) ||
+        window.localStorage.getItem(`${LEGACY_SNAPSHOT_KEY_PREFIX}${modelId}`);
       if (raw) return JSON.parse(raw);
     } else if (inMemorySnapshotStore.has(key)) {
       return inMemorySnapshotStore.get(key);
+    } else if (inMemorySnapshotStore.has(`${LEGACY_SNAPSHOT_KEY_PREFIX}${modelId}`)) {
+      return inMemorySnapshotStore.get(`${LEGACY_SNAPSHOT_KEY_PREFIX}${modelId}`);
     }
     return [];
   } catch (err) {
