@@ -47,10 +47,12 @@ export interface ActionAdapterResult {
 }
 
 // A reply the provider declined to give, or couldn't give in the format.
+import { guardProvider, hostOf } from "./providerResilience";
+
 export class ProviderReplyError extends Error {
   constructor(
     message: string,
-    readonly reason: "refusal" | "invalid-reply" | "too-long" | "auth" | "unavailable"
+    readonly reason: "refusal" | "invalid-reply" | "too-long" | "auth" | "unavailable" | "degraded"
   ) {
     super(message);
   }
@@ -119,6 +121,7 @@ class AnthropicAdapter implements Adapter {
     const withFallbacks = CLAUDE_FALLBACK_MODELS.has(this.model);
     let message;
     try {
+      message = await guardProvider("anthropic", async () => {
       const stream = this.client.beta.messages.stream({
         model: this.model,
         max_tokens: maxTokens,
@@ -132,7 +135,12 @@ class AnthropicAdapter implements Adapter {
           ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
           : {})
       });
-      message = await stream.finalMessage();
+      try {
+        return await stream.finalMessage();
+      } catch (error) {
+        throw anthropicError(error);
+      }
+      });
     } catch (error) {
       throw anthropicError(error);
     }
@@ -215,7 +223,11 @@ class OpenAiCompatibleAdapter implements Adapter {
     }
   }
 
-  private async post(path: string, body: unknown) {
+  private post(path: string, body: unknown) {
+    return guardProvider("openai-compatible:" + hostOf(this.baseUrl), () => this.rawPost(path, body));
+  }
+
+  private async rawPost(path: string, body: unknown) {
     const url = this.baseUrl.replace(/\/+$/, "") + path;
     let response: Response;
     try {
