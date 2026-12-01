@@ -108,23 +108,26 @@ class AnthropicAdapter implements Adapter {
     this.client = new Anthropic({ apiKey, timeout: 280_000, maxRetries: 2 });
   }
 
-  async draft(request: AdapterRequest): Promise<AdapterResult> {
-    const known = RECOMMENDED_CLAUDE_MODELS.includes(this.model);
+  // Shared request/response path for every structured call: streams one
+  // message, maps stop reasons to ProviderReplyError, returns text + usage.
+  private async complete(
+    request: { system: string; turns: Turn[] },
+    maxTokens: number,
+    format: ReturnType<typeof zodOutputFormat>,
+    effort?: "high" | "medium"
+  ): Promise<{ text: string; usage: Usage }> {
     const withFallbacks = CLAUDE_FALLBACK_MODELS.has(this.model);
     let message;
     try {
       const stream = this.client.beta.messages.stream({
         model: this.model,
-        max_tokens: 64000,
+        max_tokens: maxTokens,
         // The instructions are the same for everyone: cache them. The
         // top-level breakpoint also caches the conversation so far.
         system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
         cache_control: { type: "ephemeral" },
         messages: request.turns.map((t) => ({ role: t.role, content: t.text })),
-        output_config: {
-          format: zodOutputFormat(DraftReplySchema),
-          ...(known ? { effort: request.kindHint == "draft" ? "high" : "medium" } : {})
-        },
+        output_config: { format, ...(effort ? { effort } : {}) },
         ...(withFallbacks
           ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
           : {})
@@ -149,7 +152,7 @@ class AnthropicAdapter implements Adapter {
       .join("");
     const usage = message.usage;
     return {
-      reply: parseReply(text),
+      text,
       usage: {
         inputTokens: usage.input_tokens,
         outputTokens: usage.output_tokens,
@@ -159,51 +162,16 @@ class AnthropicAdapter implements Adapter {
     };
   }
 
-  async draftAction(request: { system: string; turns: Turn[] }): Promise<ActionAdapterResult> {
-    const withFallbacks = CLAUDE_FALLBACK_MODELS.has(this.model);
-    let message;
-    try {
-      const stream = this.client.beta.messages.stream({
-        model: this.model,
-        max_tokens: 16000,
-        system: [{ type: "text", text: request.system, cache_control: { type: "ephemeral" } }],
-        cache_control: { type: "ephemeral" },
-        messages: request.turns.map((t) => ({ role: t.role, content: t.text })),
-        output_config: {
-          format: zodOutputFormat(DraftActionReplySchema)
-        },
-        ...(withFallbacks
-          ? { betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" as const }
-          : {})
-      });
-      message = await stream.finalMessage();
-    } catch (error) {
-      throw anthropicError(error);
-    }
+  async draft(request: AdapterRequest): Promise<AdapterResult> {
+    const known = RECOMMENDED_CLAUDE_MODELS.includes(this.model);
+    const effort = known ? (request.kindHint == "draft" ? "high" : "medium") : undefined;
+    const { text, usage } = await this.complete(request, 64000, zodOutputFormat(DraftReplySchema), effort);
+    return { reply: parseReply(text), usage };
+  }
 
-    if (message.stop_reason == "refusal") {
-      throw new ProviderReplyError(
-        message.stop_details?.explanation || "The model declined this request.",
-        "refusal"
-      );
-    }
-    if (message.stop_reason == "max_tokens") {
-      throw new ProviderReplyError("The reply was too long.", "too-long");
-    }
-    const text = message.content
-      .filter((b) => b.type == "text")
-      .map((b) => (b as { text: string }).text)
-      .join("");
-    const usage = message.usage;
-    return {
-      reply: parseActionReply(text),
-      usage: {
-        inputTokens: usage.input_tokens,
-        outputTokens: usage.output_tokens,
-        cacheReadTokens: usage.cache_read_input_tokens || 0,
-        cacheWriteTokens: usage.cache_creation_input_tokens || 0
-      }
-    };
+  async draftAction(request: { system: string; turns: Turn[] }): Promise<ActionAdapterResult> {
+    const { text, usage } = await this.complete(request, 16000, zodOutputFormat(DraftActionReplySchema));
+    return { reply: parseActionReply(text), usage };
   }
 
   async test(): Promise<void> {
@@ -272,8 +240,13 @@ class OpenAiCompatibleAdapter implements Adapter {
     }>;
   }
 
-  async draft(request: AdapterRequest): Promise<AdapterResult> {
-    const body = {
+  // Shared structured-output call for every reply kind.
+  private async complete(
+    request: { system: string; turns: Turn[] },
+    schemaName: string,
+    schema: z.ZodType
+  ): Promise<{ text: string; usage: Usage }> {
+    const json = await this.post("/chat/completions", {
       model: this.model,
       messages: [
         { role: "system", content: request.system },
@@ -281,16 +254,15 @@ class OpenAiCompatibleAdapter implements Adapter {
       ],
       response_format: {
         type: "json_schema",
-        json_schema: { name: "draft_reply", strict: true, schema: z.toJSONSchema(DraftReplySchema) }
+        json_schema: { name: schemaName, strict: true, schema: z.toJSONSchema(schema) }
       }
-    };
-    const json = await this.post("/chat/completions", body);
+    });
     const choice = json.choices?.[0];
     if (choice?.message?.refusal) throw new ProviderReplyError(choice.message.refusal, "refusal");
     if (choice?.finish_reason == "length") throw new ProviderReplyError("The reply was too long.", "too-long");
     const cached = json.usage?.prompt_tokens_details?.cached_tokens || 0;
     return {
-      reply: parseReply(choice?.message?.content || ""),
+      text: choice?.message?.content || "",
       usage: {
         inputTokens: (json.usage?.prompt_tokens || 0) - cached,
         outputTokens: json.usage?.completion_tokens || 0,
@@ -300,32 +272,14 @@ class OpenAiCompatibleAdapter implements Adapter {
     };
   }
 
+  async draft(request: AdapterRequest): Promise<AdapterResult> {
+    const { text, usage } = await this.complete(request, "draft_reply", DraftReplySchema);
+    return { reply: parseReply(text), usage };
+  }
+
   async draftAction(request: { system: string; turns: Turn[] }): Promise<ActionAdapterResult> {
-    const body = {
-      model: this.model,
-      messages: [
-        { role: "system", content: request.system },
-        ...request.turns.map((t) => ({ role: t.role, content: t.text }))
-      ],
-      response_format: {
-        type: "json_schema",
-        json_schema: { name: "action_draft_reply", strict: true, schema: z.toJSONSchema(DraftActionReplySchema) }
-      }
-    };
-    const json = await this.post("/chat/completions", body);
-    const choice = json.choices?.[0];
-    if (choice?.message?.refusal) throw new ProviderReplyError(choice.message.refusal, "refusal");
-    if (choice?.finish_reason == "length") throw new ProviderReplyError("The reply was too long.", "too-long");
-    const cached = json.usage?.prompt_tokens_details?.cached_tokens || 0;
-    return {
-      reply: parseActionReply(choice?.message?.content || ""),
-      usage: {
-        inputTokens: (json.usage?.prompt_tokens || 0) - cached,
-        outputTokens: json.usage?.completion_tokens || 0,
-        cacheReadTokens: cached,
-        cacheWriteTokens: 0
-      }
-    };
+    const { text, usage } = await this.complete(request, "action_draft_reply", DraftActionReplySchema);
+    return { reply: parseActionReply(text), usage };
   }
 
   async test(): Promise<void> {
@@ -339,7 +293,7 @@ class OpenAiCompatibleAdapter implements Adapter {
 
 // ---------------------------------------------------------------------------
 
-export function parseReply(text: string): DraftReply {
+function parseStructured<T>(text: string, schema: z.ZodType<T>): T {
   // Some endpoints wrap JSON in a code fence despite the format.
   const trimmed = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
   let json: unknown;
@@ -348,7 +302,7 @@ export function parseReply(text: string): DraftReply {
   } catch {
     throw new ProviderReplyError("The reply wasn't valid JSON.", "invalid-reply");
   }
-  const parsed = DraftReplySchema.safeParse(json);
+  const parsed = schema.safeParse(json);
   if (!parsed.success) {
     throw new ProviderReplyError(
       `The reply didn't match the format: ${parsed.error.issues[0]?.message || "unknown"}`,
@@ -358,20 +312,10 @@ export function parseReply(text: string): DraftReply {
   return parsed.data;
 }
 
+export function parseReply(text: string): DraftReply {
+  return parseStructured(text, DraftReplySchema);
+}
+
 export function parseActionReply(text: string): DraftActionReply {
-  const trimmed = text.trim().replace(/^```(?:json)?\s*/, "").replace(/\s*```$/, "");
-  let json: unknown;
-  try {
-    json = JSON.parse(trimmed);
-  } catch {
-    throw new ProviderReplyError("The reply wasn't valid JSON.", "invalid-reply");
-  }
-  const parsed = DraftActionReplySchema.safeParse(json);
-  if (!parsed.success) {
-    throw new ProviderReplyError(
-      `The reply didn't match the format: ${parsed.error.issues[0]?.message || "unknown"}`,
-      "invalid-reply"
-    );
-  }
-  return parsed.data;
+  return parseStructured(text, DraftActionReplySchema);
 }
