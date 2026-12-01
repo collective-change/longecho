@@ -69,7 +69,8 @@ export default [
       "src/utils/util-calculateGraphLevels.js",
       "src/utils/util-shards.js",
       "src/utils/util-stripTags.js",
-      "src/workers/calcWorker.js"
+      "src/workers/calcWorker.js",
+      "src/workers/calc/**"
     ],
     rules: { "no-console": "warn" }
   }
