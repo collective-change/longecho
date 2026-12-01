@@ -844,6 +844,7 @@ export default {
   aiAcceptAnywayDefaultReason: "有意先采用第一版初稿",
   aiTrialFailed: "草稿還無法计算。",
   aiDraftProblem: "草稿有問題",
+  aiDraftAutoRepairedTitle: "预览前已自动修复 {count} 个公式问题",
   aiUsedBy: "被 {names} 使用",
   aiEstimateNote: "估計：{reasoning}",
   aiDraftedNote: "由 AI 起草。",

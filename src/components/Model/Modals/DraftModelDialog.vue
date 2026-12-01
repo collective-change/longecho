@@ -82,6 +82,25 @@
           </span>
         </q-banner>
 
+        <!-- Deterministic linter auto-repair summary -->
+        <q-banner
+          v-if="lintRepairs.length"
+          dense
+          rounded
+          class="q-mt-sm bg-blue-1"
+          data-testid="draft-lint-repairs"
+        >
+          <template v-slot:avatar>
+            <q-icon name="build_circle" color="primary" />
+          </template>
+          <div class="text-subtitle2 text-weight-medium">
+            {{ $t("aiDraftAutoRepairedTitle", { count: lintRepairs.length }) }}
+          </div>
+          <div v-for="(repair, idx) in lintRepairs" :key="idx" class="text-caption q-mt-xs">
+            {{ repair.message }}
+          </div>
+        </q-banner>
+
         <!-- Limits, loop pairing, numerical horizon growth & connectivity check -->
         <q-banner
           v-if="trial.status == 'ok' && limitAssessment"
@@ -292,10 +311,12 @@ import { useAdHocDocsStore } from "@/store/store-adHocDocs";
 import { doc, getDoc } from "firebase/firestore";
 import { parse } from "mathjs";
 import { firebaseDb } from "@/boot/firebase";
-import { compileModelDraft, roleNodesOf } from "@/utils/util-model-draft";
+import { compileModelDraft, lintModelDraft, roleNodesOf } from "@/utils/util-model-draft";
 import { requestDraft, draftForCompile, writeDraft } from "@/utils/util-aiDraft";
 import { trialCalculate } from "@/utils/util-trialCalc";
 import { assessDraftLimits } from "@/utils/draftLimitCheck";
+import { isFeatureEnabled } from "@/utils/featureFlags";
+import { logger } from "@/utils/logger";
 
 const MAX_REPAIRS = 2;
 const MAX_LIMIT_REPAIRS = 1;
@@ -335,7 +356,8 @@ export default {
       accepting: false,
       compiled: null,
       trialRun: 0,
-      newIds: {}
+      newIds: {},
+      lintRepairs: []
     };
   },
   computed: {
@@ -423,12 +445,36 @@ export default {
 
         const result = await requestDraft(requestPayload);
         this.draftId = result.draftId;
-        this.reply = result.reply;
-        if (this.reply.kind == "questions") {
+        let reply = result.reply;
+        if (reply.kind == "questions") {
+          this.reply = reply;
+          this.lintRepairs = [];
           this.answers = this.reply.questions.map(() => "");
           this.step = "questions";
           return;
         }
+        const serverRepairs = Array.isArray(result.lintReport?.repairs) ? result.lintReport.repairs : [];
+        let clientRepairs = [];
+        if (reply.kind == "draft" && isFeatureEnabled("aiDraftLinter", { orgId: this.orgId }, true)) {
+          const orgCurrency =
+            (this.currentModel && this.currentModel.simulationParams && this.currentModel.simulationParams.currency) ||
+            (this.exchangeRates && this.exchangeRates.base) ||
+            "";
+          const lintResult = lintModelDraft(reply, this.nodes, { orgCurrency, autoRepair: true });
+          reply = lintResult.draft;
+          clientRepairs = lintResult.repairs;
+          if (clientRepairs.length) {
+            logger.info("Client draft linter auto-repaired draft before preview", {
+              action: "draftModelDialog.lint",
+              orgId: this.orgId,
+              draftId: this.draftId,
+              repairCount: clientRepairs.length,
+              repairCodes: clientRepairs.map((r) => r.code)
+            });
+          }
+        }
+        this.reply = reply;
+        this.lintRepairs = [...serverRepairs, ...clientRepairs];
         if (!params.errors) {
           this.repairs = 0;
           this.limitRepairs = 0;

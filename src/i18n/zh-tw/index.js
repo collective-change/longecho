@@ -882,6 +882,7 @@ export default {
   aiTrialFailed: "草稿還無法計算。",
   aiDegradedBanner: "AI 服務目前較慢或暫時無法使用。您的模型沒有變動，可以先手動編輯，稍後再試一次。",
   aiDraftProblem: "草稿有問題",
+  aiDraftAutoRepairedTitle: "預覽前已自動修復 {count} 個公式問題",
   aiUsedBy: "被 {names} 使用",
   aiEstimateNote: "估計：{reasoning}",
   aiDraftedNote: "由 AI 起草。",

@@ -901,6 +901,7 @@ export default {
   aiTrialFailed: "The draft doesn't calculate yet.",
   aiDegradedBanner: "The AI service is slow or temporarily unavailable. Your model is unchanged - you can keep working manually and try again in a minute.",
   aiDraftProblem: "Problem in the draft",
+  aiDraftAutoRepairedTitle: "Automatically repaired {count} formula issue(s) before preview",
   aiUsedBy: "Used by {names}",
   aiEstimateNote: "Estimate: {reasoning}",
   aiDraftedNote: "Drafted with AI.",

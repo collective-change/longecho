@@ -879,6 +879,7 @@ export default {
   "aiAcceptAnywayDefaultReason": "Aceptado como borrador inicial deliberado",
   "aiTrialFailed": "The draft doesn't calculate yet.",
   "aiDraftProblem": "Problem in the draft",
+  "aiDraftAutoRepairedTitle": "Se repararon automáticamente {count} problema(s) de fórmula antes de la vista previa",
   "aiUsedBy": "Used by {names}",
   "aiEstimateNote": "Estimate: {reasoning}",
   "aiDraftedNote": "Drafted with AI.",

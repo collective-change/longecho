@@ -879,6 +879,7 @@ export default {
   "aiAcceptAnywayDefaultReason": "初期案として意図的に採用",
   "aiTrialFailed": "The draft doesn't calculate yet.",
   "aiDraftProblem": "Problem in the draft",
+  "aiDraftAutoRepairedTitle": "プレビュー前に {count} 件の数式の問題を自動修復しました",
   "aiUsedBy": "Used by {names}",
   "aiEstimateNote": "Estimate: {reasoning}",
   "aiDraftedNote": "Drafted with AI.",

@@ -19,6 +19,22 @@ import { adapterFor, ProviderReplyError, Turn, Usage } from "./providers";
 import { SYSTEM_PROMPT, contextText, repairText, ModelContext } from "./prompt";
 import { DraftReply } from "./schema";
 import { recordAiUsageRow, computeChargeWeight, AiEntryPoint } from "./usageMetering";
+import {
+  lintAndRepairDraft,
+  detectAndRepairSelfReference,
+  extractFormulaSymbols,
+  ExistingFactorLike,
+  DraftLintResult
+} from "./draftLinter";
+import { isFeatureEnabled } from "../utils/featureFlags";
+import { logger } from "../utils/logger";
+
+export {
+  lintAndRepairDraft,
+  detectAndRepairSelfReference,
+  extractFormulaSymbols
+};
+export type { ExistingFactorLike, DraftLintResult };
 
 const MAX_TEXT = 8000;
 const MAX_REQUESTS_PER_DRAFT = 6;
@@ -97,7 +113,15 @@ export async function draftModelWithCreditProtection(params: {
   repair?: boolean;
   recordUsage?: boolean;
   month?: string;
-}): Promise<{ reply: DraftReply; usage: Usage; requests: number; allowance: AllowanceResult | null }> {
+  existingFactors?: ExistingFactorLike[];
+  orgCurrency?: string;
+}): Promise<{
+  reply: DraftReply;
+  usage: Usage;
+  requests: number;
+  allowance: AllowanceResult | null;
+  lintResult?: DraftLintResult;
+}> {
   const { result, allowance } = await withAiCreditProtection(
     params.db,
     params.uid,
@@ -153,7 +177,37 @@ export async function draftModelWithCreditProtection(params: {
     });
   }
 
-  return { ...result, allowance };
+  let finalReply = result.reply;
+  let lintResult: DraftLintResult | undefined;
+  if (
+    finalReply.kind === "draft" &&
+    Array.isArray(params.existingFactors) &&
+    isFeatureEnabled("aiDraftLinter", { orgId: params.orgId, userId: params.uid }, true)
+  ) {
+    lintResult = lintAndRepairDraft(finalReply, params.existingFactors, {
+      orgCurrency: params.orgCurrency,
+      autoRepair: true
+    });
+    finalReply = lintResult.draft;
+    if (lintResult.repaired || lintResult.issues.length > 0) {
+      logger.info("AI draft linted and repaired before returning to user", {
+        action: "draftModel.lint",
+        orgId: params.orgId,
+        userId: params.uid,
+        repaired: lintResult.repaired,
+        issueCount: lintResult.issues.length,
+        repairCount: lintResult.repairs.length,
+        repairCodes: lintResult.repairs.map((r) => r.code)
+      });
+    }
+  }
+
+  return {
+    ...result,
+    reply: finalReply,
+    allowance,
+    ...(lintResult ? { lintResult } : {})
+  };
 }
 
 export const draftModel = onCall(
@@ -226,10 +280,11 @@ export const draftModel = onCall(
 
     // The new user turn. The organization and model go into the first one,
     // after the cached instructions.
+    let loadedContext: ModelContext | null = null;
     let userText: string;
     if (!session.turns.length) {
-      const context = await modelContext(orgId, modelId);
-      userText = `${contextText(context)}\n\n# What the user wrote\n${text}`;
+      loadedContext = await modelContext(orgId, modelId);
+      userText = `${contextText(loadedContext)}\n\n# What the user wrote\n${text}`;
     } else if (errors.length) {
       userText = repairText(errors);
     } else if (draftNow) {
@@ -243,7 +298,7 @@ export const draftModel = onCall(
     const mustDraft = errors.length > 0 || draftNow || session.questionRounds >= 2;
 
     const adapter = adapterFor(provider.settings, provider.apiKey);
-    const { reply, usage, requests, allowance } = await draftModelWithCreditProtection({
+    const { reply: rawReply, usage, requests, allowance } = await draftModelWithCreditProtection({
       db,
       uid,
       orgId,
@@ -254,6 +309,35 @@ export const draftModel = onCall(
       adapter,
       repair: errors.length > 0
     });
+
+    // Run deterministic AST linter & auto-repair before persisting or returning a draft.
+    let reply = rawReply;
+    let lintReport: { repaired: boolean; issues: DraftLintResult["issues"]; repairs: DraftLintResult["repairs"] } | undefined;
+    if (reply.kind === "draft" && isFeatureEnabled("aiDraftLinter", { orgId, userId: uid }, true)) {
+      const context = loadedContext || (await modelContext(orgId, modelId));
+      const lintResult = lintAndRepairDraft(reply, context.factors, {
+        orgCurrency: context.org.currency,
+        autoRepair: true
+      });
+      reply = lintResult.draft;
+      lintReport = {
+        repaired: lintResult.repaired,
+        issues: lintResult.issues,
+        repairs: lintResult.repairs
+      };
+      if (lintResult.repaired || lintResult.issues.length > 0) {
+        logger.info("AI draft linted and repaired", {
+          action: "draftModel.lint",
+          orgId,
+          userId: uid,
+          draftId: sessionRef.id,
+          repaired: lintResult.repaired,
+          issueCount: lintResult.issues.length,
+          repairCount: lintResult.repairs.length,
+          repairCodes: lintResult.repairs.map((r) => r.code)
+        });
+      }
+    }
 
     // Record usage row for metering: parser repair, question round, or model draft
     const entryPoint: AiEntryPoint =
@@ -297,6 +381,6 @@ export const draftModel = onCall(
       { merge: true }
     );
 
-    return { draftId: sessionRef.id, reply, allowance };
+    return { draftId: sessionRef.id, reply, allowance, ...(lintReport ? { lintReport } : {}) };
   }
 );
