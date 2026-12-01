@@ -8,6 +8,8 @@
 
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { withCorrelation } from "../utils/logger";
+import { logger } from "../utils/logger";
 
 export type SupportCategory = "defect" | "billing" | "modeling" | "feature_request" | "general";
 export type CustomerTier = "community" | "starter" | "growth" | "pro" | "enterprise";
@@ -96,7 +98,7 @@ export function fileSupportBoardTask(
  * Callable Cloud Function: In-app support ticket intake.
  * Validates requester and persists ticket in Firestore supportTickets collection.
  */
-export const submitSupportTicket = onCall(async (request: CallableRequest) => {
+export const submitSupportTicket = onCall(withCorrelation("submitSupportTicket", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in to submit a support request.");
   }
@@ -159,7 +161,7 @@ export const submitSupportTicket = onCall(async (request: CallableRequest) => {
   try {
     boardFilingResult = fileSupportBoardTask(ticketId, subject, message, email, orgId, tier);
   } catch (err) {
-    console.warn("[Support] Automatic backlog filing note:", err);
+    logger.warn("[Support] Automatic backlog filing note", { action: "supportIntake" }, err);
   }
 
   return {
@@ -171,4 +173,4 @@ export const submitSupportTicket = onCall(async (request: CallableRequest) => {
     boardFiled: boardFilingResult.success,
     boardTaskId: boardFilingResult.taskId || null
   };
-});
+}));

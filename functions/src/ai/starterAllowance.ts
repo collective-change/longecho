@@ -11,6 +11,8 @@ import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
 import { IdentityDocData, resolveIdentityPool } from "../eligibility/identityPool";
 import { getEligibilityConfig } from "../eligibility/config";
 import { mayUseOwnKey, withinByoLimit, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
+import { withCorrelation } from "../utils/logger";
+import { logger, getTraceId } from "../utils/logger";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -217,16 +219,14 @@ export async function computeCurrentMrr(db: Firestore): Promise<number> {
         const fallbackTable = FALLBACK_TIER_PRICES[tier] || FALLBACK_TIER_PRICES.starter;
         const fallbackNominal = fallbackTable[cycle] ?? fallbackTable.monthly;
         const fallbackMrr = cycle === "annual" ? fallbackNominal / 12 : fallbackNominal;
-        console.log(
-          `[AI Margin Guard] Using fallback price for org ${doc.id}: tier=${tier}, billingCycle=${cycle}, fallbackMRR=$${fallbackMrr.toFixed(2)}`
-        );
+        logger.info(`[AI Margin Guard] Using fallback price for org ${doc.id}: tier=${tier}, billingCycle=${cycle}, fallbackMRR=$${fallbackMrr.toFixed(2)}`, { action: "aiMarginGuard" });
         totalMrr += fallbackMrr;
       }
     }
 
     return Math.round(totalMrr * 100) / 100;
   } catch (err) {
-    console.error("[AI Margin Guard] Failed to read subscription revenue from Firestore, failing closed to 0 MRR:", err);
+    logger.error("[AI Margin Guard] Failed to read subscription revenue from Firestore, failing closed to 0 MRR", { action: "aiMarginGuard" }, err);
     return 0;
   }
 }
@@ -250,8 +250,9 @@ export async function resolveGlobalMonthlyCeiling(
 
   const guard = computeMarginGuardCeiling({ revenueBasis });
 
-  console.log(
-    `[AI Margin Guard] Evaluated dynamic ceiling: revenue_basis=$${guard.revenueBasis.toFixed(2)}, margin_pct=${(guard.marginPct * 100).toFixed(1)}%, unit_cost=$${guard.unitCostUsd}, capacity=${guard.capacityOps} ops, free_headroom=${guard.freeHeadroomOps}, paid_headroom=${guard.paidHeadroomOps} (floor=${guard.floor}, cap=${guard.absoluteCap})`
+  logger.info(
+    `[AI Margin Guard] Evaluated dynamic ceiling: revenue_basis=$${guard.revenueBasis.toFixed(2)}, margin_pct=${(guard.marginPct * 100).toFixed(1)}%, unit_cost=$${guard.unitCostUsd}, capacity=${guard.capacityOps} ops, free_headroom=${guard.freeHeadroomOps}, paid_headroom=${guard.paidHeadroomOps} (floor=${guard.floor}, cap=${guard.absoluteCap})`,
+    { action: "aiMarginGuard" }
   );
 
   // The global counter now counts free-tier use only, so it is held to the free headroom (A5).
@@ -447,6 +448,7 @@ export interface SystemAuditLogData {
   refunded?: boolean;
   refundReason?: string;
   refundedAt?: unknown;
+  traceId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
@@ -478,6 +480,7 @@ export async function createAuditRecord(
     creditsUsed?: number;
     ceiling?: number;
     reason?: string;
+    traceId?: string;
   }
 ): Promise<{ ref: import("firebase-admin/firestore").DocumentReference; auditKey: string }> {
   const docRef = params.auditKey
@@ -497,6 +500,7 @@ export async function createAuditRecord(
       creditsUsed: params.creditsUsed,
       ceiling: params.ceiling,
       reason: params.reason,
+      traceId: params.traceId ?? getTraceId(),
       createdAt: FieldValue.serverTimestamp()
     })
   );
@@ -612,7 +616,7 @@ export async function verifyAndConsumeAiCredit(
       // 2. Global ceiling and the per-organization starter ceiling guard the free tiers only.
       if (!paid) {
         if (globalMonthlyUsed >= globalCeiling) {
-          console.warn(`[AI Spend Ceiling] Global ceiling reached: ${globalMonthlyUsed}/${globalCeiling} in ${yearMonth}`);
+          logger.warn(`[AI Spend Ceiling] Global ceiling reached: ${globalMonthlyUsed}/${globalCeiling} in ${yearMonth}`);
           throw new HttpsError(
             "resource-exhausted",
             `System AI monthly capacity ceiling reached for this month. To continue drafting models immediately, please connect your organization's own Anthropic or OpenAI API key in AI Settings.`,
@@ -621,7 +625,7 @@ export async function verifyAndConsumeAiCredit(
         }
 
         if (orgMonthlyUsed >= orgStarterCeiling) {
-          console.warn(`[AI Spend Ceiling] Org ceiling reached for ${orgId}: ${orgMonthlyUsed}/${orgStarterCeiling} in ${yearMonth}`);
+          logger.warn(`[AI Spend Ceiling] Org ceiling reached: ${orgMonthlyUsed}/${orgStarterCeiling} in ${yearMonth}`, { orgId });
           throw new HttpsError(
             "resource-exhausted",
             `Organization monthly starter AI quota reached (${orgStarterCeiling} operations for ${yearMonth}). Please add headroom (a top-up) or upgrade.`,
@@ -975,7 +979,7 @@ export async function withAiCreditProtection<T>(
         if (settled.settled) allowance.creditsCharged = Math.max(0, finalWeight);
       } catch (settleError) {
         // The reservation stands (it is never lower than a failed settlement's intent by more than one op).
-        console.error("[AI Credit Settle] Failed to settle credit to measured weight:", settleError);
+        logger.error("[AI Credit Settle] Failed to settle credit to measured weight", {}, settleError);
         options.onRefundError?.(settleError);
       }
     }
@@ -986,7 +990,7 @@ export async function withAiCreditProtection<T>(
         const reason = error instanceof Error ? error.message : String(error);
         await refundAiCredit(db, uid, orgId, allowance, reason);
       } catch (refundError) {
-        console.error("[AI Credit Refund] Failed to refund credit after provider error:", refundError);
+        logger.error("[AI Credit Refund] Failed to refund credit after provider error", {}, refundError);
         options.onRefundError?.(refundError);
       }
     }
@@ -996,7 +1000,7 @@ export async function withAiCreditProtection<T>(
 /**
  * Callable endpoint to inspect the current AI allowance status for a user/org.
  */
-export const getAiAllowanceStatus = onCall(async (request) => {
+export const getAiAllowanceStatus = onCall(withCorrelation("getAiAllowanceStatus", async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
   const uid = request.auth.uid;
   const { orgId } = request.data || {};
@@ -1046,6 +1050,6 @@ export const getAiAllowanceStatus = onCall(async (request) => {
     orgMonthlyUsed: poolMonthlyUsed,
     orgMonthlyCeiling: getOrgStarterMonthlyCeiling()
   });
-});
+}));
 
 

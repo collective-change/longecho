@@ -13,6 +13,8 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { onCall, CallableRequest } from "firebase-functions/v2/https";
 import { dispatchProductionAlert, AlertResult } from "./alerting";
+import { withCorrelation } from "../utils/logger";
+import { logger } from "../utils/logger";
 
 export interface FunnelStepResult {
   step: string;
@@ -262,12 +264,12 @@ export const scheduledSyntheticFunnelCheck = onSchedule(
     region: "asia-east1"
   },
   async () => {
-    console.log("[Synthetic Monitor] Starting 15-minute synthetic funnel check...");
+    logger.info("[Synthetic Monitor] Starting 15-minute synthetic funnel check...", { action: "syntheticCheck" });
     const report = await executeSyntheticFunnelCheck();
     if (report.success) {
-      console.log(`[Synthetic Monitor] Funnel healthy (all 4 steps passed in ${report.totalLatencyMs}ms)`);
+      logger.info(`[Synthetic Monitor] Funnel healthy (all 4 steps passed in ${report.totalLatencyMs}ms)`, { action: "syntheticCheck" });
     } else {
-      console.error(`[Synthetic Monitor] Funnel failure detected on ${report.failedStep}`);
+      logger.error(`[Synthetic Monitor] Funnel failure detected on ${report.failedStep}`, { action: "syntheticCheck" });
     }
   }
 );
@@ -275,11 +277,11 @@ export const scheduledSyntheticFunnelCheck = onSchedule(
 /**
  * Callable Function: Run synthetic check on demand (with optional positive control)
  */
-export const triggerSyntheticCheck = onCall(async (request: CallableRequest) => {
+export const triggerSyntheticCheck = onCall(withCorrelation("triggerSyntheticCheck", async (request: CallableRequest) => {
   const isPositiveControl = Boolean(request.data?.positiveControl);
   const report = await executeSyntheticFunnelCheck({
     positiveControl: isPositiveControl,
     skipNetworkFetch: true
   });
   return report;
-});
+}));

@@ -2,6 +2,8 @@ import * as crypto from "crypto";
 import { onRequest, Request, Response } from "firebase-functions/v2/https";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
+import { withCorrelation } from "../utils/logger";
+import { logger } from "../utils/logger";
 
 export interface LemonSqueezyWebhookMeta {
   event_name: string;
@@ -138,7 +140,7 @@ export function verifyLemonSqueezySignature(rawBody: string | Buffer, signatureH
     }
     return crypto.timingSafeEqual(signatureBuffer, digestBuffer);
   } catch (err) {
-    console.error("Signature verification error:", err);
+    logger.error("Signature verification error", { action: "lemonSqueezyWebhook" }, err);
     return false;
   }
 }
@@ -153,7 +155,7 @@ export async function processWebhookPayload(payload: LemonSqueezyWebhookPayload,
   const orgId = customData?.orgId || attributes?.first_subscription_item?.meta?.custom_data?.orgId;
 
   if (!orgId) {
-    console.warn("Lemon Squeezy event received without orgId:", eventName, payload.data?.id);
+    logger.warn("Lemon Squeezy event received without orgId", { action: "lemonSqueezyWebhook", eventName, eventId: payload.data?.id });
     return { success: false, action: "missing_org_id" };
   }
 
@@ -289,7 +291,7 @@ export const lemonSqueezyWebhook = onRequest(async (req: Request, res: Response)
     const result = await processWebhookPayload(payload, eventId);
     res.status(200).json(result);
   } catch (err: unknown) {
-    console.error("Failed to process Lemon Squeezy webhook:", err);
+    logger.error("Failed to process Lemon Squeezy webhook", { action: "lemonSqueezyWebhook" }, err);
     res.status(500).send("Internal Server Error");
   }
 });
@@ -297,7 +299,7 @@ export const lemonSqueezyWebhook = onRequest(async (req: Request, res: Response)
 /**
  * Callable Function: Generate checkout URL for organization tier upgrade.
  */
-export const getCheckoutUrl = onCall(async (request: CallableRequest) => {
+export const getCheckoutUrl = onCall(withCorrelation("getCheckoutUrl", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in to manage billing.");
   }
@@ -370,7 +372,7 @@ export const getCheckoutUrl = onCall(async (request: CallableRequest) => {
         checkoutUrl: resJson.data?.attributes?.url
       };
     } catch (err: unknown) {
-      console.error("Error creating Lemon Squeezy checkout:", err);
+      logger.error("Error creating Lemon Squeezy checkout", {}, err);
       throw new HttpsError("internal", "Failed to create checkout session with Merchant of Record.");
     }
   }
@@ -378,12 +380,12 @@ export const getCheckoutUrl = onCall(async (request: CallableRequest) => {
   // Graceful fallback for test/sandbox/emulator environments
   const mockCheckoutUrl = `https://mipa.lemonsqueezy.com/checkout/buy/mock-${tier}-${billingCycle}?checkout[custom][orgId]=${encodeURIComponent(orgId)}`;
   return { checkoutUrl: mockCheckoutUrl, sandbox: true };
-});
+}));
 
 /**
  * Callable Function: Retrieve Customer Portal link for managing cards and subscriptions.
  */
-export const getCustomerPortalUrl = onCall(async (request: CallableRequest) => {
+export const getCustomerPortalUrl = onCall(withCorrelation("getCustomerPortalUrl", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in.");
   }
@@ -410,4 +412,4 @@ export const getCustomerPortalUrl = onCall(async (request: CallableRequest) => {
   }
 
   return { portalUrl: customerPortalUrl };
-});
+}));

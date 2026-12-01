@@ -35,6 +35,7 @@ import {
   sendTransactionalEmail,
   SendEmailOptions
 } from "./notifications/transactionalEmail";
+import { withCorrelation } from "./utils/logger";
 
 /** 24 random bytes = 192 bits of entropy from Node's CSPRNG (>= 120 bits required). */
 export const DECISION_TOKEN_BYTES = 24;
@@ -1249,7 +1250,7 @@ export async function executeRequestMoreAccess(
 // Exported Firebase Callable Cloud Functions
 // ============================================================================
 
-export const createDecisionShare = onCall(async (request: CallableRequest) => {
+export const createDecisionShare = onCall(withCorrelation("createDecisionShare", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in.");
   }
@@ -1271,9 +1272,9 @@ export const createDecisionShare = onCall(async (request: CallableRequest) => {
           : undefined,
     label: typeof request.data?.label === "string" ? request.data.label : null
   });
-});
+}));
 
-export const listDecisionShares = onCall(async (request: CallableRequest) => {
+export const listDecisionShares = onCall(withCorrelation("listDecisionShares", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in.");
   }
@@ -1282,9 +1283,9 @@ export const listDecisionShares = onCall(async (request: CallableRequest) => {
     uid: request.auth.uid,
     modelId: String(request.data?.modelId || "")
   });
-});
+}));
 
-export const revokeDecisionShare = onCall(async (request: CallableRequest) => {
+export const revokeDecisionShare = onCall(withCorrelation("revokeDecisionShare", async (request: CallableRequest) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in.");
   }
@@ -1293,14 +1294,14 @@ export const revokeDecisionShare = onCall(async (request: CallableRequest) => {
     uid: request.auth.uid,
     shareId: String(request.data?.shareId || "")
   });
-});
+}));
 
-export const getDecisionShare = onCall(async (request: CallableRequest) => {
+export const getDecisionShare = onCall(withCorrelation("getDecisionShare", async (request: CallableRequest) => {
   const db = getFirestore();
   return executeGetDecisionShare(db, {
     token: request.data?.token
   });
-});
+}));
 
 export const sendModelViewerInvite = onCall(
   { secrets: [aiKeyEncryptionKey] },

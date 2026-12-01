@@ -1,6 +1,7 @@
 import { Firestore, FieldValue } from "firebase-admin/firestore";
 import { getCurrentYearMonth, getUnitCostUsd } from "./starterAllowance";
 import { Usage } from "./providers";
+import { logger } from "../utils/logger";
 
 export type AiEntryPoint =
   | "question round"
@@ -139,7 +140,7 @@ export async function recordAiUsageRow(
       }
     }
   } catch (err) {
-    console.warn(`[AI Usage Metering] Could not write usage row for ${params.entryPoint}:`, err);
+    logger.warn(`[AI Usage Metering] Could not write usage row for ${params.entryPoint}`, { orgId: params.orgId }, err);
   }
 
   return rowData;

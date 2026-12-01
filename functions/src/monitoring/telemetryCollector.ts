@@ -1,5 +1,6 @@
 import { onRequest, Request, Response } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
+import { logger } from "../utils/logger";
 
 export interface CleanTelemetryRecord {
   e: string;
@@ -173,7 +174,7 @@ export const collectTelemetry = onRequest(async (req: Request, res: Response) =>
 
     await batch.commit();
   } catch (err) {
-    console.error("Telemetry collector failed to write events:", err);
+    logger.error("Telemetry collector failed to write events", { action: "telemetryCollector" }, err);
     // Don't leak internals to client
     res.status(500).send("Error recording telemetry");
     return;

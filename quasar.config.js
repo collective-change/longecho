@@ -23,7 +23,7 @@ export default defineConfig(ctx => {
   const env = Object.fromEntries(ENV_KEYS.map(k => [k, fileEnv[k] ?? ""]));
 
   return {
-    boot: ["firebase", "store", "router-auth", "i18n"],
+    boot: ["correlation", "firebase", "store", "router-auth", "i18n"],
 
     css: ["app.scss"],
 
@@ -72,3 +72,4 @@ export default defineConfig(ctx => {
     }
   };
 });
+

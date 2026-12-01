@@ -14,6 +14,7 @@ import { getFirestore, FieldValue, Firestore } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, seal, open } from "./keyBox";
 import { mayUseOwnKey, withinByoLimit, FREE_TIER_KEY_REFUSAL, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 import { adapterFor, isAllowedEndpoint, ProviderId, ProviderReplyError, ProviderSettings } from "./providers";
+import { withCorrelation } from "../utils/logger";
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openai-compatible"];
 
@@ -197,7 +198,7 @@ export async function setAiSettingsHandler(request: CallableRequest, db: Firesto
 }
 
 /** Turn AI off for the organization: forget the provider and key. */
-export const disconnectAi = onCall(async (request) => {
+export const disconnectAi = onCall(withCorrelation("disconnectAi", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   if (!(await canManageAi(orgId, auth.uid))) {
@@ -221,10 +222,10 @@ export const disconnectAi = onCall(async (request) => {
   );
   await batch.commit();
   return { ok: true };
-});
+}));
 
 /** Admins choose which members may also change the AI settings. */
-export const setAiManagers = onCall(async (request) => {
+export const setAiManagers = onCall(withCorrelation("setAiManagers", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const org = await loadOrg(orgId);
@@ -242,4 +243,4 @@ export const setAiManagers = onCall(async (request) => {
     { merge: true }
   );
   return { managers: valid };
-});
+}));

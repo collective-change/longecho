@@ -16,6 +16,7 @@ import { aiKeyEncryptionKey } from "./ai/keyBox";
 import { sendInvitationEmail, SendEmailOptions } from "./notifications/transactionalEmail";
 import { getEligibilityConfig } from "./eligibility/config";
 import { FreeOrgKind, planJoinFreeOrg } from "./eligibility/groups";
+import { withCorrelation } from "./utils/logger";
 
 type Role = "member" | "admin";
 
@@ -62,7 +63,7 @@ export function checkSeatCapacity(usersCount: number, pendingInvitesCount: numbe
 }
 
 /** The signed-in user accepts an invitation addressed to their email. */
-export const acceptInvitation = onCall(async (request) => {
+export const acceptInvitation = onCall(withCorrelation("acceptInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const invitationId = requireString(request.data?.invitationId, "invitationId");
@@ -165,7 +166,7 @@ export const acceptInvitation = onCall(async (request) => {
     tx.delete(invitationRef);
   });
   return { orgId };
-});
+}));
 
 export interface CreateInvitationInput {
   uid: string;
@@ -262,7 +263,7 @@ export async function executeCreateInvitation(
 }
 
 /** An administrator invites someone by email, enforcing tier seat limit and sending invitation email. */
-export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, async (request) => {
+export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("createInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const email = requireString(request.data?.email, "email").trim().toLowerCase();
@@ -279,7 +280,7 @@ export const createInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, async 
     role,
     locale
   });
-});
+}));
 
 export interface ResendInvitationInput {
   uid: string;
@@ -353,7 +354,7 @@ export async function executeResendInvitation(
 }
 
 /** An administrator resends a pending organization invitation email (rate-limited). */
-export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, async (request) => {
+export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCorrelation("resendInvitation", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const invitationId = requireString(request.data?.invitationId, "invitationId");
@@ -368,13 +369,13 @@ export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, async 
     invitationId,
     locale
   });
-});
+}));
 
 /**
  * An admin removes a member, or a member leaves (memberId = own uid).
  * The last admin can't leave or be removed.
  */
-export const removeMember = onCall(async (request) => {
+export const removeMember = onCall(withCorrelation("removeMember", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
@@ -414,10 +415,10 @@ export const removeMember = onCall(async (request) => {
     }
   });
   return { orgId };
-});
+}));
 
 /** An admin makes a member an admin, or an admin a member. */
-export const setMemberRole = onCall(async (request) => {
+export const setMemberRole = onCall(withCorrelation("setMemberRole", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
@@ -450,7 +451,7 @@ export const setMemberRole = onCall(async (request) => {
     });
   });
   return { orgId };
-});
+}));
 
 export async function evaluateUserAccess(
   db: FirebaseFirestore.Firestore,
@@ -480,10 +481,10 @@ export async function evaluateUserAccess(
  * Verifies whether the authenticated user has pending invitations or is already an org member.
  * Runs on the server so the client does not rely on unauthenticated or brittle queries.
  */
-export const checkUserAccess = onCall(async (request) => {
+export const checkUserAccess = onCall(withCorrelation("checkUserAccess", async (request) => {
   const auth = requireAuth(request);
   const email = (auth.token.email || "").toLowerCase().trim();
   const uid = auth.uid;
   const db = getFirestore();
   return evaluateUserAccess(db, uid, email);
-});
+}));
