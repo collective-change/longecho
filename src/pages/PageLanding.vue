@@ -95,6 +95,13 @@
       </div>
     </section>
 
+    <!-- Interactive 30-Second Leverage Playground (todo483) -->
+    <section class="q-py-lg q-px-md bg-white">
+      <div class="landing-container">
+        <leverage-playground :show-sample-link="true" />
+      </div>
+    </section>
+
     <!-- Why Systemic Leverage Matters -->
     <section class="q-py-xl q-px-md bg-white">
       <div class="landing-container">
@@ -328,8 +335,13 @@
 </template>
 
 <script>
+import LeveragePlayground from "@/components/Shared/LeveragePlayground.vue";
+
 export default {
-  name: "PageLanding"
+  name: "PageLanding",
+  components: {
+    LeveragePlayground
+  }
 };
 </script>
 
