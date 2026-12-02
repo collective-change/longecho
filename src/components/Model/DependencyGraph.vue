@@ -1,5 +1,10 @@
 <template>
-  <div style="position: relative; max-width: 100%; overflow: hidden;" class="full-width full-height">
+  <div
+    class="dependency-graph-container full-width full-height"
+    :class="{ 'is-dark': isDarkMode, 'graph-redesign': useModernGraph }"
+    :data-theme="isDarkMode ? 'dark' : 'light'"
+    style="position: relative; max-width: 100%; overflow: hidden;"
+  >
     <!-- Floating Graph Controls Toolbar -->
     <div class="graph-floating-toolbar glass-panel print-hide" style="top: 12px; left: 12px">
       <q-btn
@@ -36,7 +41,8 @@
         dense
         options-dense
         style="width: 200px"
-        bg-color="white"
+        :bg-color="isDarkMode ? 'dark' : 'white'"
+        :dark="isDarkMode"
       />
       <q-separator vertical class="q-mx-xs" />
       <q-btn
@@ -45,7 +51,7 @@
         dense
         size="sm"
         icon="zoom_in"
-        color="grey-8"
+        :color="isDarkMode ? 'grey-3' : 'grey-8'"
         :aria-label="$t('zoomIn')"
         @click="zoomIn"
       >
@@ -57,7 +63,7 @@
         dense
         size="sm"
         icon="zoom_out"
-        color="grey-8"
+        :color="isDarkMode ? 'grey-3' : 'grey-8'"
         :aria-label="$t('zoomOut')"
         @click="zoomOut"
       >
@@ -69,7 +75,7 @@
         dense
         size="sm"
         icon="filter_center_focus"
-        color="grey-8"
+        :color="isDarkMode ? 'grey-3' : 'grey-8'"
         :aria-label="$t('resetZoom')"
         @click="resetZoom"
       >
@@ -82,7 +88,7 @@
         dense
         size="sm"
         :icon="showWorldFactors ? 'public' : 'public_off'"
-        :color="showWorldFactors ? 'primary' : 'grey-7'"
+        :color="showWorldFactors ? 'primary' : (isDarkMode ? 'grey-4' : 'grey-7')"
         :aria-label="showWorldFactors ? $t('hideWorldFactors') : $t('showWorldFactors')"
         @click="toggleShowWorldFactors"
       >
@@ -92,12 +98,41 @@
 
     <svg
       id="dependencyGraph"
+      class="dependency-graph-svg"
       :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
       preserveAspectRatio="xMinYMid meet"
       :width="svgWidth"
       :height="svgHeight"
       style="width: 100%; max-width: 100%; height: auto; display: block; border: black; border-style: solid; border-width: 0px; overflow: hidden"
     />
+
+    <!-- Role & Feedback Loop Legend Pill -->
+    <div
+      class="graph-legend glass-panel print-hide"
+      role="region"
+      :aria-label="$t('graphLegendAria')"
+    >
+      <span class="graph-legend-item">
+        <span class="graph-legend-dot legend-input" />
+        <span>{{ $t("graphRoleInput") }}</span>
+      </span>
+      <span class="graph-legend-item">
+        <span class="graph-legend-dot legend-stock" />
+        <span>{{ $t("graphRoleStock") }}</span>
+      </span>
+      <span class="graph-legend-item">
+        <span class="graph-legend-dot legend-output" />
+        <span>{{ $t("graphRoleOutput") }}</span>
+      </span>
+      <span class="graph-legend-item">
+        <span class="graph-legend-dot legend-role" />
+        <span>{{ $t("graphRoleKey") }}</span>
+      </span>
+      <span class="graph-legend-item">
+        <span class="graph-legend-dot legend-circular" />
+        <span>{{ $t("graphFeedbackLoop") }}</span>
+      </span>
+    </div>
     <q-dialog v-model="showAddNode">
       <add-node
         :sourceNodeId="addNodeProps.sourceNodeId"
@@ -137,6 +172,14 @@ import AddNode from "@/components/Model/Modals/AddNode.vue";
 import DeleteNode from "@/components/Model/Modals/DeleteNode.vue";
 import AddLink from "@/components/Model/Modals/AddLink.vue";
 import { isWorldFactor } from "@/utils/worldModel";
+import { isFeatureEnabled } from "@/utils/featureFlags";
+import {
+  computeCurvedLinkPath,
+  resolveNodeRole,
+  buildNodeDisplayLabel,
+  wrapLabelLines,
+  resolveLabelOverlaps
+} from "@/utils/dependencyGraphGeometry";
 
 // based on https://bl.ocks.org/agnjunio/fd86583e176ecd94d37f3d2de3a56814
 
@@ -215,6 +258,7 @@ export default {
       },
       selectedNodeGroup: null,
       lastClickType: null,
+      labelMetricsById: {},
     };
   },
 
@@ -228,6 +272,19 @@ export default {
     ]),
     ...pickState(useModelStore, { nodes: "nodesList", links: "links" }),
     ...pickState(useModelStore, ["currentModel"]),
+    isDarkMode() {
+      return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
+    },
+    useModernGraph() {
+      return isFeatureEnabled(
+        "dependencyGraphRedesign",
+        { orgId: this.currentModel && this.currentModel.orgId },
+        true
+      );
+    },
+    roleNodesMap() {
+      return (this.currentModel && this.currentModel.roleNodes) || {};
+    },
     /*debugLinks() {
       return this.d3Data.links.map(link => {
         return { source: link.source.id, target: link.target.id };
@@ -306,92 +363,125 @@ export default {
       .attr("height", this.svgHeight)
       .call(responsify);
 
-    // Define the arrow marker
-    svg
-      .append("svg:defs")
-      .selectAll("marker")
-      .data(["end"]) // Different link/path types can be defined here
-      .enter()
-      .append("svg:marker") // This section adds in the arrows
-      .attr("id", "end")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 5) //Prevents arrowhead from being covered by circle
-      .attr("refY", 0)
-      .attr("markerUnits", "userSpaceOnUse")
-      .attr("markerWidth", 15)
-      .attr("markerHeight", 15)
-      .attr("fill", "#666")
-      .attr("orient", "auto")
-      .append("svg:path")
-      .attr("d", "M0,-5L10,0L0,5");
+    const defs = svg.append("svg:defs");
 
-    // Define the arrow marker for unused links
-    svg
-      .select("defs")
-      .append("svg:marker") // This section adds in the arrows
-      .attr("id", "end-unused")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 5) //Prevents arrowhead from being covered by circle
-      .attr("refY", 0)
-      .attr("markerUnits", "userSpaceOnUse")
-      .attr("markerWidth", 15)
-      .attr("markerHeight", 15)
-      .attr("fill", "#e77")
-      .attr("orient", "auto")
-      .append("svg:path")
-      .attr("d", "M0,-5L10,0L0,5");
+    // Subtle dot-matrix canvas background pattern synced with zoom/pan transforms
+    const dotPattern = defs
+      .append("pattern")
+      .attr("id", "graph-dot-matrix")
+      .attr("width", 24)
+      .attr("height", 24)
+      .attr("patternUnits", "userSpaceOnUse");
+    dotPattern
+      .append("circle")
+      .attr("class", "canvas-dot")
+      .attr("cx", 12)
+      .attr("cy", 12)
+      .attr("r", 1.15);
+    this.selections.dotPattern = dotPattern;
 
-    // Define the arrow marker for relaxed links
-    svg
-      .select("defs")
-      .append("svg:marker") // This section adds in the arrows
-      .attr("id", "end-relaxed")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 5) //Prevents arrowhead from being covered by circle
-      .attr("refY", 0)
-      .attr("markerUnits", "userSpaceOnUse")
-      .attr("markerWidth", 15)
-      .attr("markerHeight", 15)
-      .attr("fill", "#eee")
-      .attr("orient", "auto")
-      .append("svg:path")
-      .attr("d", "M0,-5L10,0L0,5");
+    // Soft ambient node drop-shadow filter
+    const shadowFilter = defs
+      .append("filter")
+      .attr("id", "graph-node-shadow")
+      .attr("x", "-35%")
+      .attr("y", "-35%")
+      .attr("width", "170%")
+      .attr("height", "170%");
+    shadowFilter
+      .append("feGaussianBlur")
+      .attr("in", "SourceAlpha")
+      .attr("stdDeviation", "3.2")
+      .attr("result", "shadowBlur");
+    shadowFilter
+      .append("feOffset")
+      .attr("in", "shadowBlur")
+      .attr("dx", "0")
+      .attr("dy", "2.5")
+      .attr("result", "shadowOffset");
+    shadowFilter
+      .append("feColorMatrix")
+      .attr("in", "shadowOffset")
+      .attr("type", "matrix")
+      .attr("values", "0 0 0 0 0.06  0 0 0 0 0.09  0 0 0 0 0.16  0 0 0 0.18 0")
+      .attr("result", "shadowMatrix");
+    const shadowMerge = shadowFilter.append("feMerge");
+    shadowMerge.append("feMergeNode").attr("in", "shadowMatrix");
+    shadowMerge.append("feMergeNode").attr("in", "SourceGraphic");
 
-    // Define the arrow marker for unused, relaxed links
+    // Amber warning glow filter for circular dependency feedback loops
+    const amberGlowFilter = defs
+      .append("filter")
+      .attr("id", "graph-amber-glow")
+      .attr("x", "-45%")
+      .attr("y", "-45%")
+      .attr("width", "190%")
+      .attr("height", "190%");
+    amberGlowFilter
+      .append("feGaussianBlur")
+      .attr("in", "SourceGraphic")
+      .attr("stdDeviation", "3.2")
+      .attr("result", "amberBlur");
+    const amberMerge = amberGlowFilter.append("feMerge");
+    amberMerge.append("feMergeNode").attr("in", "amberBlur");
+    amberMerge.append("feMergeNode").attr("in", "SourceGraphic");
+
+    // Glassmorphic role-coded node gradients
+    const createNodeGradient = (id, prefix) => {
+      const grad = defs
+        .append("linearGradient")
+        .attr("id", id)
+        .attr("x1", "15%")
+        .attr("y1", "10%")
+        .attr("x2", "85%")
+        .attr("y2", "90%");
+      grad.append("stop").attr("offset", "0%").attr("class", `${prefix}-start`);
+      grad.append("stop").attr("offset", "100%").attr("class", `${prefix}-end`);
+    };
+    createNodeGradient("nodeGradInput", "node-grad-input");
+    createNodeGradient("nodeGradStock", "node-grad-stock");
+    createNodeGradient("nodeGradOutput", "node-grad-output");
+    createNodeGradient("nodeGradRole", "node-grad-role");
+    createNodeGradient("nodeGradUnlinked", "node-grad-unlinked");
+    createNodeGradient("nodeGradGroup", "node-grad-group");
+
+    // Refined tapered dart arrowhead markers (themed via CSS variables, no inline fill)
+    const createArrowMarker = (id, cssClass) => {
+      defs
+        .append("svg:marker")
+        .attr("id", id)
+        .attr("viewBox", "0 -4 9 8")
+        .attr("refX", 7.5)
+        .attr("refY", 0)
+        .attr("markerUnits", "userSpaceOnUse")
+        .attr("markerWidth", 9)
+        .attr("markerHeight", 9)
+        .attr("orient", "auto")
+        .append("svg:path")
+        .attr("class", `graph-marker-path ${cssClass}`)
+        .attr("d", "M0,-3.2 L8.2,0 L0,3.2 L1.8,0 Z");
+    };
+    createArrowMarker("end", "marker-default");
+    createArrowMarker("end-unused", "marker-unused");
+    createArrowMarker("end-relaxed", "marker-relaxed");
+    createArrowMarker("end-unused-relaxed", "marker-unused-relaxed");
+    createArrowMarker("end-circularDependency", "marker-circular");
+    createArrowMarker("end-highlight", "marker-highlight");
+
+    // Dot-matrix background layer beneath the zoomable graph viewport
     svg
-      .select("defs")
-      .append("svg:marker") // This section adds in the arrows
-      .attr("id", "end-unused-relaxed")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 5) //Prevents arrowhead from being covered by circle
-      .attr("refY", 0)
-      .attr("markerUnits", "userSpaceOnUse")
-      .attr("markerWidth", 15)
-      .attr("markerHeight", 15)
-      .attr("fill", "#fdd")
-      .attr("orient", "auto")
-      .append("svg:path")
-      .attr("d", "M0,-5L10,0L0,5");
-    // Define the arrow marker for inCircularDependency links
-    svg
-      .select("defs")
-      .append("svg:marker") // This section adds in the arrows
-      .attr("id", "end-circularDependency")
-      .attr("viewBox", "0 -5 10 10")
-      .attr("refX", 5) //Prevents arrowhead from being covered by circle
-      .attr("refY", 0)
-      .attr("markerUnits", "userSpaceOnUse")
-      .attr("markerWidth", 15)
-      .attr("markerHeight", 15)
-      .attr("fill", "#e73")
-      .attr("orient", "auto")
-      .append("svg:path")
-      .attr("d", "M0,-5L10,0L0,5");
+      .append("rect")
+      .attr("class", "graph-canvas-bg")
+      .attr("x", 0)
+      .attr("y", 0)
+      .attr("width", "100%")
+      .attr("height", "100%")
+      .attr("fill", "url(#graph-dot-matrix)");
 
     // Add zoom and panning triggers
     this.zoom = d3
       .zoom()
-      .scaleExtent([1 / 4, 2])
+      .scaleExtent([0.25, 2.5])
       .wheelDelta(myDelta)
       .on("zoom", this.zoomed);
     svg.call(this.zoom);
@@ -400,8 +490,12 @@ export default {
       return (-event.deltaY * (event.deltaMode ? 120 : 1)) / 1500;
     }
 
-    this.selections.graph = svg.append("g");
-    const graph = this.selections.graph;
+    const graph = svg.append("g").attr("class", "graph-viewport");
+    this.selections.graph = graph;
+    this.selections.linksLayer = graph.append("g").attr("class", "links-layer");
+    this.selections.nodesLayer = graph.append("g").attr("class", "nodes-layer");
+    this.selections.badgesLayer = graph.append("g").attr("class", "badges-layer");
+    this.selections.labelsLayer = graph.append("g").attr("class", "labels-layer");
 
     await this.updateData();
     await this.handleSelectedNodeIdChange();
@@ -522,14 +616,27 @@ export default {
         this.simulation.velocityDecay(0.1);
       }
 
+      const isPositioned = (d) =>
+        d && d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y);
+
       const transform = (d) => {
-        if (d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y)) {
+        if (isPositioned(d)) {
           return "translate(" + d.x + "," + d.y + ")";
         }
         return "translate(-9999,-9999)";
       };
 
+      const badgeTransform = (d) => {
+        if (isPositioned(d)) {
+          return `translate(${d.x + 21},${d.y - 21})`;
+        }
+        return "translate(-9999,-9999)";
+      };
+
       const link = (d) => {
+        if (this.useModernGraph) {
+          return computeCurvedLinkPath(d, nodeRadius, 6);
+        }
         const linkEndPoints = getNodeLinkEndPoints(d, nodeRadius, 3);
         return (
           "M" +
@@ -544,19 +651,43 @@ export default {
       };
 
       const graph = this.selections.graph;
-      graph.selectAll("path").attr("d", link);
-      graph
+      const linksLayer = this.selections.linksLayer || graph;
+      const nodesLayer = this.selections.nodesLayer || graph;
+      const badgesLayer = this.selections.badgesLayer || graph;
+      const labelsLayer = this.selections.labelsLayer || graph;
+
+      linksLayer.selectAll("path.link").attr("d", link);
+      nodesLayer
         .selectAll("circle")
         .attr("transform", transform)
-        .style("opacity", (d) =>
-          d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y) ? 1 : 0
-        );
-      graph
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+      badgesLayer
+        .selectAll("g.node-role-badge")
+        .attr("transform", badgeTransform)
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      const overlapOffsets = resolveLabelOverlaps(
+        this.d3Data.nodes,
+        this.labelMetricsById || {}
+      );
+
+      labelsLayer
+        .selectAll("rect.node-label-pill")
+        .attr("transform", (d) => {
+          if (!isPositioned(d)) return "translate(-9999,-9999)";
+          const offY = overlapOffsets[d.id] || 0;
+          return `translate(${d.x},${d.y + offY})`;
+        })
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      labelsLayer
         .selectAll("text")
         .attr("transform", transform)
-        .style("opacity", (d) =>
-          d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y) ? 1 : 0
-        );
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0))
+        .each(function (d) {
+          const offY = overlapOffsets[d.id] || 0;
+          d3.select(this).selectAll("tspan").attr("y", offY);
+        });
       this.iterationCount++;
       //this.simulation.stop();
     },
@@ -1037,36 +1168,22 @@ export default {
       //const simulation = this.simulation;
       const graph = this.selections.graph;
       const svg = this.selections.svg;
+      const linksLayer = this.selections.linksLayer || graph;
+      const nodesLayer = this.selections.nodesLayer || graph;
 
-      graph.selectAll("path").data(this.d3Data.links).exit().remove();
+      const markerForLink = (d) => {
+        if (d.isInCircularDependency) return "url(#end-circularDependency)";
+        if (d.isUnused && d.strengthFactor < 1) return "url(#end-unused-relaxed)";
+        if (d.strengthFactor < 1) return "url(#end-relaxed)";
+        if (d.isUnused) return "url(#end-unused)";
+        return "url(#end)";
+      };
 
-      //Ted: Somehow, we need to remove all links if there are more than 1.
-      //Otherwise link styles won't update when isBlocking/isUnused changes.
-      if (
-        graph.selectAll("path").data(this.d3Data.links).exit()._groups[0]
-          .length > 1
-      ) {
-        graph.selectAll("path").data(this.d3Data.links).remove();
-      }
-
-      graph
-        .selectAll("path")
-        .data(this.d3Data.links)
-        .enter()
-        .append("path")
-        .attr(
-          "class",
-          (d) =>
-            "link " +
-            (d.isBlocking ? "" : "nonBlocking ") +
-            (d.isUnused ? "unused " : "") +
-            (d.isInCircularDependency ? "inCircularDependency " : "") +
-            (d.strengthFactor < 1 ? "relaxed " : "")
-        )
-        .on("contextmenu", function (event, d) {
+      const attachLinkContextMenu = (selection) => {
+        selection.on("contextmenu", function (event, d) {
           event.preventDefault();
-          function composeLinkContextMenuItems(d) {
-            let linkIsRelaxed = d.strengthFactor < 1;
+          function composeLinkContextMenuItems(linkDatum) {
+            let linkIsRelaxed = linkDatum.strengthFactor < 1;
             const baseLinkContextMenuItems = [
               {
                 label: that.$t("Remove this link"),
@@ -1146,12 +1263,29 @@ export default {
             d
           );
         });
+      };
+
+      const linkSelection = linksLayer
+        .selectAll("path.link")
+        .data(this.d3Data.links)
+        .join("path")
+        .attr(
+          "class",
+          (d) =>
+            "link " +
+            (d.isBlocking ? "" : "nonBlocking ") +
+            (d.isUnused ? "unused " : "") +
+            (d.isInCircularDependency ? "inCircularDependency " : "") +
+            (d.strengthFactor < 1 ? "relaxed " : "")
+        )
+        .attr("marker-end", markerForLink);
+
+      attachLinkContextMenu(linkSelection);
 
       // Nodes should always be redrawn to avoid lines above them
-      let nodes = graph.selectAll("circle");
-      graph.selectAll("circle").remove();
+      nodesLayer.selectAll("circle").remove();
 
-      graph
+      nodesLayer
         .selectAll("circle")
         .data(this.d3Data.nodes)
         .enter()
@@ -1164,7 +1298,7 @@ export default {
         .style("opacity", (d) =>
           d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y) ? 1 : 0
         )
-        .each(function (node, i) {
+        .each(function (node) {
           if (node.newlyEntered) {
             d3.select(this).transition().attr("r", nodeRadius);
           } else {
@@ -1376,25 +1510,6 @@ export default {
         });
       this.updateNodeClassAndText(false);
 
-      // Add 'marker-end' attribute to each path
-      svg.selectAll("g").selectAll("path.link").attr("marker-end", "url(#end)");
-      svg
-        .selectAll("g")
-        .selectAll("path.link.unused")
-        .attr("marker-end", "url(#end-unused)");
-      svg
-        .selectAll("g")
-        .selectAll("path.link.relaxed")
-        .attr("marker-end", "url(#end-relaxed)");
-      svg
-        .selectAll("g")
-        .selectAll("path.link.unused.relaxed")
-        .attr("marker-end", "url(#end-unused-relaxed)");
-      svg
-        .selectAll("g")
-        .selectAll("path.link.inCircularDependency")
-        .attr("marker-end", "url(#end-circularDependency)");
-
       if (restartForceSimulation) {
         this.simulation.on("end", this.savePositions);
         this.iterationCount = 0;
@@ -1404,56 +1519,177 @@ export default {
     },
     updateNodeClassAndText(restartSimulation, alpha) {
       const graph = this.selections.graph;
-      const selectedCircle = graph.selectAll("circle.selected");
+      const nodesLayer = this.selections.nodesLayer || graph;
+      const badgesLayer = this.selections.badgesLayer || graph;
+      const labelsLayer = this.selections.labelsLayer || graph;
+      const roleNodesMap = this.roleNodesMap;
+
+      const selectedIds = new Set(
+        nodesLayer
+          .selectAll("circle.selected")
+          .data()
+          .map((d) => d && d.id)
+          .filter(Boolean)
+      );
       const nodeIdsInNodeGroup = this.selectedNodeGroup
         ? this.selectedNodeGroup.nodeIds
         : [];
-      graph
+      const isPositioned = (d) =>
+        d && d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y);
+
+      nodesLayer
         .selectAll("circle")
         .data(this.d3Data.nodes)
-        //.attr("r", nodeRadius)
-        .attr("class", (d) =>
-          (d.class || "").concat(
-            d.isSelfBlocking ? " selfBlocking" : "",
-            d.isNew ? " new" : "",
-            d.isInCircularDependency ? " inCircularDependency" : "",
-            d.symbolFormula && d.symbolFormula ? "" : " noFormula",
-            nodeIdsInNodeGroup.includes(d.id) ? " nodeGroupSelected" : "",
-            d.isNodeGroup &&
-              this.selectedNodeGroup &&
-              d.id == this.selectedNodeGroup.id
-              ? " nodeGroupSelected"
-              : ""
-          )
-        );
-      selectedCircle.classed("selected", true);
+        .attr("data-role", (d) => resolveNodeRole(d, roleNodesMap).key)
+        .attr("class", (d) => {
+          const roleMeta = resolveNodeRole(d, roleNodesMap);
+          return (
+            "factor-node " +
+            roleMeta.cssClass +
+            " " +
+            (d.class || "").concat(
+              d.isSelfBlocking ? " selfBlocking" : "",
+              d.isNew ? " new" : "",
+              d.isInCircularDependency ? " inCircularDependency" : "",
+              d.symbolFormula ? "" : " noFormula",
+              nodeIdsInNodeGroup.includes(d.id) ? " nodeGroupSelected" : "",
+              d.isNodeGroup &&
+                this.selectedNodeGroup &&
+                d.id == this.selectedNodeGroup.id
+                ? " nodeGroupSelected"
+                : "",
+              selectedIds.has(d.id) || d.id == this.selectedNodeId
+                ? " selected"
+                : ""
+            )
+          );
+        });
 
-      graph.selectAll("text").remove();
-      graph
+      // Role-coded micro-badges on the upper-right perimeter of each factor node
+      badgesLayer.selectAll("g.node-role-badge").remove();
+      const that = this;
+      const badgeGroups = badgesLayer
+        .selectAll("g.node-role-badge")
+        .data(this.d3Data.nodes)
+        .enter()
+        .append("g")
+        .attr("class", (d) => {
+          const roleMeta = resolveNodeRole(d, roleNodesMap);
+          return (
+            `node-role-badge ${roleMeta.cssClass}` +
+            (d.isInCircularDependency ? " inCircularDependency" : "")
+          );
+        })
+        .attr("data-role", (d) => resolveNodeRole(d, roleNodesMap).key)
+        .attr("aria-label", (d) =>
+          that.$t(resolveNodeRole(d, roleNodesMap).labelKey)
+        )
+        .attr("transform", (d) =>
+          isPositioned(d)
+            ? `translate(${d.x + 21},${d.y - 21})`
+            : "translate(-9999,-9999)"
+        )
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      badgeGroups
+        .append("rect")
+        .attr("class", "role-badge-pill")
+        .attr("x", -8)
+        .attr("y", -8)
+        .attr("width", 16)
+        .attr("height", 16)
+        .attr("rx", 8)
+        .attr("ry", 8);
+
+      badgeGroups
+        .append("path")
+        .attr("class", "role-badge-icon")
+        .attr("d", (d) => resolveNodeRole(d, roleNodesMap).iconPath);
+
+      badgeGroups
+        .append("title")
+        .text((d) => that.$t(resolveNodeRole(d, roleNodesMap).labelKey));
+
+      // Precompute readable wrapped label metrics & overlap separation offsets
+      const labelMetricsById = {};
+      this.d3Data.nodes.forEach((d) => {
+        if (!d || d.id == null) return;
+        const displayText = buildNodeDisplayLabel(d);
+        labelMetricsById[d.id] = wrapLabelLines(displayText, 88, 3);
+      });
+      this.labelMetricsById = labelMetricsById;
+      const overlapOffsets = resolveLabelOverlaps(
+        this.d3Data.nodes,
+        labelMetricsById
+      );
+
+      labelsLayer.selectAll("rect.node-label-pill").remove();
+      labelsLayer.selectAll("text").remove();
+
+      labelsLayer
+        .selectAll("rect.node-label-pill")
+        .data(this.d3Data.nodes)
+        .enter()
+        .append("rect")
+        .attr("class", (d) => {
+          const roleMeta = resolveNodeRole(d, roleNodesMap);
+          return (
+            `node-label-pill ${roleMeta.cssClass}` +
+            (d.isInCircularDependency ? " inCircularDependency" : "")
+          );
+        })
+        .attr("data-node-id", (d) => d.id)
+        .attr("x", (d) => -(labelMetricsById[d.id]?.pillWidth || 64) / 2)
+        .attr("y", (d) => -(labelMetricsById[d.id]?.pillHeight || 22) / 2)
+        .attr("width", (d) => labelMetricsById[d.id]?.pillWidth || 64)
+        .attr("height", (d) => labelMetricsById[d.id]?.pillHeight || 22)
+        .attr("rx", 6)
+        .attr("ry", 6)
+        .attr("transform", (d) => {
+          if (!isPositioned(d)) return "translate(-9999,-9999)";
+          const offY = overlapOffsets[d.id] || 0;
+          return `translate(${d.x},${d.y + offY})`;
+        })
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      const textSelection = labelsLayer
         .selectAll("text")
         .data(this.d3Data.nodes)
         .enter()
         .append("text")
+        .attr("class", (d) => {
+          const roleMeta = resolveNodeRole(d, roleNodesMap);
+          return (
+            `node-label ${roleMeta.cssClass}` +
+            (d.isInCircularDependency ? " inCircularDependency" : "")
+          );
+        })
         .attr("x", 0)
-        .attr("y", ".31em")
+        .attr("y", 0)
         .attr("text-anchor", "middle")
         .attr("transform", (d) =>
-          d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y)
+          isPositioned(d)
             ? `translate(${d.x},${d.y})`
             : "translate(-9999,-9999)"
         )
-        .style("opacity", (d) =>
-          d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y) ? 1 : 0
-        )
-        .text((d) =>
-          d.name.concat(
-            d.isSelfBlocking ? " (self-blocking)" : "",
-            d.isNew ? " (new)" : "",
-            d.symbolFormula ? "" : " (no formula)"
-          )
-        )
-        .call(this.wrap, nodeRadius * 2); // wrap the text in <= node diameter
-      //update circle styles as well
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      textSelection.each(function (d) {
+        const textEl = d3.select(this);
+        const metric = labelMetricsById[d.id] || wrapLabelLines(buildNodeDisplayLabel(d), 88, 3);
+        const lines = metric.lines;
+        const offY = overlapOffsets[d.id] || 0;
+        const totalLines = lines.length;
+        lines.forEach((line, idx) => {
+          const dyEm = (idx - (totalLines - 1) / 2) * 1.18 + 0.34;
+          textEl
+            .append("tspan")
+            .attr("x", 0)
+            .attr("y", offY)
+            .attr("dy", `${dyEm.toFixed(2)}em`)
+            .text(line);
+        });
+      });
 
       if (restartSimulation && alpha > this.simulation.alpha()) {
         this.simulation.alpha(alpha).restart();
@@ -1516,26 +1752,35 @@ export default {
     zoomed(event, d) {
       const transform = event.transform;
       this.selections.graph.attr("transform", transform);
+      if (this.selections.dotPattern) {
+        this.selections.dotPattern.attr("patternTransform", transform);
+      }
     },
     zoomIn() {
       if (!this.zoom) return;
-      d3.select("#dependencyGraph")
+      const svgSel = this.selections.svg || d3.select("#dependencyGraph");
+      svgSel
         .transition()
-        .duration(300)
+        .duration(280)
+        .ease(d3.easeCubicOut)
         .call(this.zoom.scaleBy, 1.3);
     },
     zoomOut() {
       if (!this.zoom) return;
-      d3.select("#dependencyGraph")
+      const svgSel = this.selections.svg || d3.select("#dependencyGraph");
+      svgSel
         .transition()
-        .duration(300)
-        .call(this.zoom.scaleBy, 0.7);
+        .duration(280)
+        .ease(d3.easeCubicOut)
+        .call(this.zoom.scaleBy, 0.72);
     },
     resetZoom() {
       if (!this.zoom) return;
-      d3.select("#dependencyGraph")
+      const svgSel = this.selections.svg || d3.select("#dependencyGraph");
+      svgSel
         .transition()
-        .duration(400)
+        .duration(360)
+        .ease(d3.easeCubicOut)
         .call(this.zoom.transform, d3.zoomIdentity);
     },
     toggleShowWorldFactors() {
@@ -1568,19 +1813,24 @@ export default {
     },
     nodeMouseOver(event, d) {
       const graph = this.selections.graph;
-      const circles = graph.selectAll("circle");
-      const paths = graph.selectAll("path");
-      const texts = graph.selectAll("text");
+      const nodesLayer = this.selections.nodesLayer || graph;
+      const linksLayer = this.selections.linksLayer || graph;
+      const badgesLayer = this.selections.badgesLayer || graph;
+      const labelsLayer = this.selections.labelsLayer || graph;
+
+      const circles = nodesLayer.selectAll("circle");
+      const paths = linksLayer.selectAll("path.link");
+      const badges = badgesLayer.selectAll("g.node-role-badge");
+      const pills = labelsLayer.selectAll("rect.node-label-pill");
+      const texts = labelsLayer.selectAll("text");
 
       const related = [];
-      const relatedLinks = [];
       related.push(d);
       this.simulation
         .force("link")
         .links()
         .forEach((link) => {
           if (link.source === d || link.target === d) {
-            relatedLinks.push(link);
             if (related.indexOf(link.source) === -1) {
               related.push(link.source);
             }
@@ -1592,26 +1842,47 @@ export default {
       circles.classed("faded", true);
       circles
         .filter((df) => related.indexOf(df) > -1)
+        .classed("faded", false)
+        .classed("highlight", true);
+      badges.classed("faded", true);
+      badges
+        .filter((df) => related.indexOf(df) > -1)
+        .classed("faded", false)
         .classed("highlight", true);
       paths.classed("faded", true);
       paths
         .filter((df) => df.source === d || df.target === d)
+        .classed("faded", false)
+        .classed("highlight", true);
+      pills.classed("faded", true);
+      pills
+        .filter((df) => related.indexOf(df) > -1)
+        .classed("faded", false)
         .classed("highlight", true);
       texts.classed("faded", true);
-      texts.filter((df) => related.indexOf(df) > -1).classed("highlight", true);
+      texts
+        .filter((df) => related.indexOf(df) > -1)
+        .classed("faded", false)
+        .classed("highlight", true);
     },
     nodeMouseOut(event, d) {
       const graph = this.selections.graph;
-      const circles = graph.selectAll("circle");
-      const paths = graph.selectAll("path");
-      const texts = graph.selectAll("text");
+      const nodesLayer = this.selections.nodesLayer || graph;
+      const linksLayer = this.selections.linksLayer || graph;
+      const badgesLayer = this.selections.badgesLayer || graph;
+      const labelsLayer = this.selections.labelsLayer || graph;
 
-      circles.classed("faded", false);
-      circles.classed("highlight", false);
-      paths.classed("faded", false);
-      paths.classed("highlight", false);
-      texts.classed("faded", false);
-      texts.classed("highlight", false);
+      const circles = nodesLayer.selectAll("circle");
+      const paths = linksLayer.selectAll("path.link");
+      const badges = badgesLayer.selectAll("g.node-role-badge");
+      const pills = labelsLayer.selectAll("rect.node-label-pill");
+      const texts = labelsLayer.selectAll("text");
+
+      circles.classed("faded", false).classed("highlight", false);
+      badges.classed("faded", false).classed("highlight", false);
+      paths.classed("faded", false).classed("highlight", false);
+      pills.classed("faded", false).classed("highlight", false);
+      texts.classed("faded", false).classed("highlight", false);
     },
     nodeClick(event, d, clickType) {
       //console.log("nodeClick", clickType);
@@ -1705,6 +1976,9 @@ export default {
 
         let rects = d3.selectAll(".menu-entry").append("rect");
         rects
+          .attr("class", "context-menu-rect")
+          .attr("rx", 6)
+          .attr("ry", 6)
           .attr("x", x)
           .attr("y", function (event, d) {
             const e = rects.nodes();
@@ -1713,15 +1987,13 @@ export default {
           })
           .attr("width", width)
           .attr("height", height)
-          .style("fill", "rgb(244,244,244)")
-          .style("stroke", "white")
-          .style("stroke-width", "1px")
           .on("click", function (event, d) {
             d.handler.call(hostD);
           });
 
         let texts = d3.selectAll(".menu-entry").append("text");
         texts
+          .attr("class", "context-menu-text")
           .text(function (d) {
             return d.label;
           })
@@ -1732,9 +2004,7 @@ export default {
             return y + i * height;
           })
           .attr("dy", height - margin / 2)
-          .attr("dx", margin)
-          .style("fill", "steelblue")
-          .style("font-size", "15");
+          .attr("dx", margin);
 
         // Other interactions
         d3.select("body").on("click", function () {
@@ -1854,7 +2124,8 @@ export default {
         await new Promise((resolve) => setTimeout(resolve, 200));
 
       // highlight the selected node
-      const circles = this.selections.graph.selectAll("circle");
+      const nodesLayer = this.selections.nodesLayer || this.selections.graph;
+      const circles = nodesLayer.selectAll("circle");
       circles.classed("selected", false);
       circles
         .filter((circle) => circle.id == this.selectedNodeId)
@@ -1979,6 +2250,15 @@ export default {
       },
     },
 
+    roleNodesMap: {
+      deep: true,
+      handler() {
+        if (this.selections && this.selections.graph && this.d3Data.nodes.length) {
+          this.updateNodeClassAndText(false);
+        }
+      },
+    },
+
     expandedNodeGroups: {
       immediate: true,
       deep: true,
@@ -2021,107 +2301,386 @@ export default {
 </script>
 
 <style>
-.faded {
+.dependency-graph-container {
+  --graph-canvas-bg: #f8fafc;
+  --graph-dot-color: rgba(100, 116, 139, 0.24);
+  --graph-link-stroke: rgba(71, 85, 105, 0.58);
+  --graph-link-highlight: #0284c7;
+  --graph-link-unused: rgba(239, 68, 68, 0.68);
+  --graph-link-relaxed: rgba(148, 163, 184, 0.42);
+  --graph-link-unused-relaxed: rgba(248, 113, 113, 0.4);
+  --graph-circular-stroke: #f59e0b;
+  --graph-node-input-start: rgba(16, 185, 129, 0.24);
+  --graph-node-input-end: rgba(5, 150, 105, 0.12);
+  --graph-node-input-stroke: rgba(5, 150, 105, 0.72);
+  --graph-node-stock-start: rgba(14, 165, 233, 0.26);
+  --graph-node-stock-end: rgba(2, 132, 199, 0.12);
+  --graph-node-stock-stroke: rgba(2, 132, 199, 0.75);
+  --graph-node-output-start: rgba(139, 92, 246, 0.24);
+  --graph-node-output-end: rgba(109, 40, 217, 0.12);
+  --graph-node-output-stroke: rgba(109, 40, 217, 0.72);
+  --graph-node-role-start: rgba(245, 158, 11, 0.26);
+  --graph-node-role-end: rgba(217, 119, 6, 0.12);
+  --graph-node-role-stroke: rgba(217, 119, 6, 0.85);
+  --graph-node-unlinked-start: rgba(148, 163, 184, 0.22);
+  --graph-node-unlinked-end: rgba(100, 116, 139, 0.1);
+  --graph-node-unlinked-stroke: rgba(100, 116, 139, 0.55);
+  --graph-node-group-start: rgba(226, 232, 240, 0.6);
+  --graph-node-group-end: rgba(203, 213, 225, 0.35);
+  --graph-node-group-stroke: rgba(71, 85, 105, 0.65);
+  --graph-node-warn-stroke: #ef4444;
+  --graph-node-group-selected: #0284c7;
+  --graph-node-selected-stroke: #0284c7;
+  --graph-badge-input-bg: #059669;
+  --graph-badge-stock-bg: #0284c7;
+  --graph-badge-output-bg: #7c3aed;
+  --graph-badge-role-bg: #d97706;
+  --graph-badge-group-bg: #475569;
+  --graph-badge-unlinked-bg: #64748b;
+  --graph-pill-bg: rgba(255, 255, 255, 0.88);
+  --graph-pill-border: rgba(148, 163, 184, 0.34);
+  --graph-label-text: #0f172a;
+  --graph-legend-text: #334155;
+  --graph-menu-bg: rgba(255, 255, 255, 0.96);
+  --graph-menu-hover: rgba(14, 165, 233, 0.12);
+  --graph-menu-border: rgba(148, 163, 184, 0.35);
+  --graph-menu-text: #0f172a;
+  background: var(--graph-canvas-bg);
+  transition: background-color 0.25s ease;
+}
+
+.dependency-graph-container.is-dark,
+body.body--dark .dependency-graph-container {
+  --graph-canvas-bg: #0b1120;
+  --graph-dot-color: rgba(148, 163, 184, 0.22);
+  --graph-link-stroke: rgba(148, 163, 184, 0.56);
+  --graph-link-highlight: #38bdf8;
+  --graph-link-unused: rgba(248, 113, 113, 0.72);
+  --graph-link-relaxed: rgba(100, 116, 139, 0.42);
+  --graph-link-unused-relaxed: rgba(248, 113, 113, 0.36);
+  --graph-circular-stroke: #fbbf24;
+  --graph-node-input-start: rgba(16, 185, 129, 0.32);
+  --graph-node-input-end: rgba(6, 78, 59, 0.36);
+  --graph-node-input-stroke: rgba(52, 211, 153, 0.78);
+  --graph-node-stock-start: rgba(56, 189, 248, 0.32);
+  --graph-node-stock-end: rgba(12, 74, 110, 0.38);
+  --graph-node-stock-stroke: rgba(56, 189, 248, 0.8);
+  --graph-node-output-start: rgba(167, 139, 250, 0.32);
+  --graph-node-output-end: rgba(76, 29, 149, 0.36);
+  --graph-node-output-stroke: rgba(167, 139, 250, 0.78);
+  --graph-node-role-start: rgba(251, 191, 36, 0.32);
+  --graph-node-role-end: rgba(120, 53, 15, 0.38);
+  --graph-node-role-stroke: rgba(251, 191, 36, 0.85);
+  --graph-node-unlinked-start: rgba(148, 163, 184, 0.24);
+  --graph-node-unlinked-end: rgba(30, 41, 59, 0.45);
+  --graph-node-unlinked-stroke: rgba(148, 163, 184, 0.55);
+  --graph-node-group-start: rgba(51, 65, 85, 0.55);
+  --graph-node-group-end: rgba(15, 23, 42, 0.65);
+  --graph-node-group-stroke: rgba(148, 163, 184, 0.65);
+  --graph-node-warn-stroke: #f87171;
+  --graph-node-group-selected: #38bdf8;
+  --graph-node-selected-stroke: #38bdf8;
+  --graph-badge-input-bg: #10b981;
+  --graph-badge-stock-bg: #0ea5e9;
+  --graph-badge-output-bg: #8b5cf6;
+  --graph-badge-role-bg: #f59e0b;
+  --graph-badge-group-bg: #64748b;
+  --graph-badge-unlinked-bg: #475569;
+  --graph-pill-bg: rgba(15, 23, 42, 0.82);
+  --graph-pill-border: rgba(148, 163, 184, 0.28);
+  --graph-label-text: #f1f5f9;
+  --graph-legend-text: #cbd5e1;
+  --graph-menu-bg: rgba(15, 23, 42, 0.95);
+  --graph-menu-hover: rgba(56, 189, 248, 0.16);
+  --graph-menu-border: rgba(148, 163, 184, 0.28);
+  --graph-menu-text: #f1f5f9;
+}
+
+@media (prefers-color-scheme: dark) {
+  body:not(.body--light) .dependency-graph-container {
+    --graph-canvas-bg: #0b1120;
+    --graph-dot-color: rgba(148, 163, 184, 0.22);
+    --graph-link-stroke: rgba(148, 163, 184, 0.56);
+    --graph-link-highlight: #38bdf8;
+    --graph-link-unused: rgba(248, 113, 113, 0.72);
+    --graph-link-relaxed: rgba(100, 116, 139, 0.42);
+    --graph-link-unused-relaxed: rgba(248, 113, 113, 0.36);
+    --graph-circular-stroke: #fbbf24;
+    --graph-pill-bg: rgba(15, 23, 42, 0.82);
+    --graph-pill-border: rgba(148, 163, 184, 0.28);
+    --graph-label-text: #f1f5f9;
+    --graph-legend-text: #cbd5e1;
+  }
+}
+
+.dependency-graph-container.is-dark .glass-panel,
+body.body--dark .dependency-graph-container .glass-panel {
+  background: rgba(15, 23, 42, 0.82) !important;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.dependency-graph-container .canvas-dot {
+  fill: var(--graph-dot-color);
+}
+
+.dependency-graph-container .node-grad-input-start { stop-color: var(--graph-node-input-start); }
+.dependency-graph-container .node-grad-input-end { stop-color: var(--graph-node-input-end); }
+.dependency-graph-container .node-grad-stock-start { stop-color: var(--graph-node-stock-start); }
+.dependency-graph-container .node-grad-stock-end { stop-color: var(--graph-node-stock-end); }
+.dependency-graph-container .node-grad-output-start { stop-color: var(--graph-node-output-start); }
+.dependency-graph-container .node-grad-output-end { stop-color: var(--graph-node-output-end); }
+.dependency-graph-container .node-grad-role-start { stop-color: var(--graph-node-role-start); }
+.dependency-graph-container .node-grad-role-end { stop-color: var(--graph-node-role-end); }
+.dependency-graph-container .node-grad-unlinked-start { stop-color: var(--graph-node-unlinked-start); }
+.dependency-graph-container .node-grad-unlinked-end { stop-color: var(--graph-node-unlinked-end); }
+.dependency-graph-container .node-grad-group-start { stop-color: var(--graph-node-group-start); }
+.dependency-graph-container .node-grad-group-end { stop-color: var(--graph-node-group-end); }
+
+.dependency-graph-container .graph-marker-path.marker-default { fill: var(--graph-link-stroke); }
+.dependency-graph-container .graph-marker-path.marker-highlight { fill: var(--graph-link-highlight); }
+.dependency-graph-container .graph-marker-path.marker-unused { fill: var(--graph-link-unused); }
+.dependency-graph-container .graph-marker-path.marker-relaxed { fill: var(--graph-link-relaxed); }
+.dependency-graph-container .graph-marker-path.marker-unused-relaxed { fill: var(--graph-link-unused-relaxed); }
+.dependency-graph-container .graph-marker-path.marker-circular { fill: var(--graph-circular-stroke); }
+
+.dependency-graph-container .faded {
   opacity: 0.1;
-  transition: 0.5s opacity;
+  transition: opacity 0.25s ease;
 }
-.highlight {
+.dependency-graph-container .highlight {
   opacity: 1;
 }
 
-path.link {
+.dependency-graph-container path.link {
   fill: none;
-  stroke: #666;
-  stroke-width: 5px;
+  stroke: var(--graph-link-stroke);
+  stroke-width: 1.75px;
+  stroke-linecap: round;
+  shape-rendering: geometricPrecision;
+  transition: stroke 0.2s ease, stroke-width 0.2s ease, opacity 0.25s ease;
 }
-path.link.faded {
-  opacity: 0.07;
+.dependency-graph-container path.link.faded {
+  opacity: 0.08;
 }
-path.link.highlight {
+.dependency-graph-container path.link.highlight {
+  stroke: var(--graph-link-highlight);
+  stroke-width: 2px;
   opacity: 1;
 }
-path.link.nonBlocking {
-  stroke-dasharray: 5, 2;
-}
-path.link.unused {
-  stroke: #e77;
-}
-path.link.relaxed {
-  stroke: #eee;
-}
-path.link.unused.relaxed {
-  stroke: #fdd;
-}
-path.link.inCircularDependency {
-  stroke: #e73;
-}
-
-circle {
-  stroke-width: 0px;
-}
-circle.unlinked {
-  fill: #ebc890;
-  stroke: rgb(224, 163, 89);
-}
-circle.state {
-  fill: #aac5d6;
-  stroke: #4a84a5;
-}
-circle.output {
-  fill: #d1c4e9;
-  stroke: #9575cd;
-}
-circle.input {
-  fill: #b9df99;
-  stroke: #91b177;
-}
-circle.group {
-  fill: #e0e0e0;
-  stroke: #666;
-}
-circle.new,
-circle.noFormula,
-circle.selfBlocking {
-  stroke-width: 2px;
-  stroke: #e77;
-}
-
-circle.inCircularDependency {
-  stroke-width: 2px;
-  stroke: #e73;
-}
-
-circle.selected {
-  animation: selected 1s infinite alternate ease-in-out;
-}
-
-circle.nodeGroupSelected {
-  stroke: #666;
+.dependency-graph-container path.link.nonBlocking {
+  stroke-dasharray: 5, 4;
   stroke-width: 1.5px;
 }
-
-@keyframes selected {
-  from {
-    stroke-width: 5px;
-  }
-  to {
-    stroke-width: 2px;
-  }
+.dependency-graph-container path.link.unused {
+  stroke: var(--graph-link-unused);
+  stroke-width: 1.5px;
+}
+.dependency-graph-container path.link.relaxed {
+  stroke: var(--graph-link-relaxed);
+  stroke-width: 1.5px;
+}
+.dependency-graph-container path.link.unused.relaxed {
+  stroke: var(--graph-link-unused-relaxed);
+  stroke-width: 1.5px;
+}
+.dependency-graph-container path.link.inCircularDependency {
+  stroke: var(--graph-circular-stroke);
+  stroke-width: 2px;
+  filter: url(#graph-amber-glow);
+  animation: graphCircularPulse 2.2s ease-in-out infinite;
 }
 
-text {
-  font: 10px sans-serif;
+.dependency-graph-container circle.factor-node {
+  stroke-width: 1.5px;
+  filter: url(#graph-node-shadow);
+  cursor: pointer;
+  transition: stroke-width 0.2s ease, opacity 0.25s ease, filter 0.2s ease;
+}
+.dependency-graph-container circle.factor-node.unlinked {
+  fill: url(#nodeGradUnlinked);
+  stroke: var(--graph-node-unlinked-stroke);
+}
+.dependency-graph-container circle.factor-node.state {
+  fill: url(#nodeGradStock);
+  stroke: var(--graph-node-stock-stroke);
+}
+.dependency-graph-container circle.factor-node.output {
+  fill: url(#nodeGradOutput);
+  stroke: var(--graph-node-output-stroke);
+}
+.dependency-graph-container circle.factor-node.input {
+  fill: url(#nodeGradInput);
+  stroke: var(--graph-node-input-stroke);
+}
+.dependency-graph-container circle.factor-node.group {
+  fill: url(#nodeGradGroup);
+  stroke: var(--graph-node-group-stroke);
+  stroke-dasharray: 4, 3;
+}
+.dependency-graph-container circle.factor-node.role-key {
+  fill: url(#nodeGradRole);
+  stroke: var(--graph-node-role-stroke);
+  stroke-width: 2px;
+}
+.dependency-graph-container circle.factor-node.new,
+.dependency-graph-container circle.factor-node.noFormula,
+.dependency-graph-container circle.factor-node.selfBlocking {
+  stroke-width: 2px;
+  stroke: var(--graph-node-warn-stroke);
+}
+.dependency-graph-container circle.factor-node.inCircularDependency {
+  stroke-width: 2px;
+  stroke: var(--graph-circular-stroke);
+  filter: url(#graph-amber-glow);
+  animation: graphCircularNodePulse 2.2s ease-in-out infinite;
+}
+.dependency-graph-container circle.factor-node.nodeGroupSelected {
+  stroke: var(--graph-node-group-selected);
+  stroke-width: 2px;
+}
+.dependency-graph-container circle.factor-node.selected {
+  stroke: var(--graph-node-selected-stroke);
+  animation: graphNodeSelected 1.2s infinite alternate ease-in-out;
+}
+
+.dependency-graph-container .node-role-badge {
   pointer-events: none;
-  fill: #333;
+  transition: opacity 0.25s ease;
+}
+.dependency-graph-container .role-badge-pill {
+  fill: var(--graph-badge-unlinked-bg);
+  stroke: var(--graph-canvas-bg);
+  stroke-width: 1.5px;
+}
+.dependency-graph-container .node-role-badge.role-input .role-badge-pill { fill: var(--graph-badge-input-bg); }
+.dependency-graph-container .node-role-badge.role-stock .role-badge-pill { fill: var(--graph-badge-stock-bg); }
+.dependency-graph-container .node-role-badge.role-output .role-badge-pill { fill: var(--graph-badge-output-bg); }
+.dependency-graph-container .node-role-badge.role-key .role-badge-pill { fill: var(--graph-badge-role-bg); }
+.dependency-graph-container .node-role-badge.role-group .role-badge-pill { fill: var(--graph-badge-group-bg); }
+.dependency-graph-container .node-role-badge.role-unlinked .role-badge-pill { fill: var(--graph-badge-unlinked-bg); }
+
+.dependency-graph-container .role-badge-icon {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 1.4px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.dependency-graph-container .node-role-badge.role-key .role-badge-icon,
+.dependency-graph-container .node-role-badge.role-group .role-badge-icon {
+  fill: #ffffff;
+  stroke: none;
 }
 
-rect.caption {
-  fill: #ccccccac;
-  stroke: #666;
+.dependency-graph-container rect.node-label-pill {
+  fill: var(--graph-pill-bg);
+  stroke: var(--graph-pill-border);
+  stroke-width: 0.75px;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.dependency-graph-container rect.node-label-pill.inCircularDependency {
+  stroke: var(--graph-circular-stroke);
+}
+
+.dependency-graph-container text.node-label {
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  fill: var(--graph-label-text);
+  pointer-events: none;
+  user-select: none;
+}
+
+.dependency-graph-container .context-menu-rect {
+  fill: var(--graph-menu-bg);
+  stroke: var(--graph-menu-border);
   stroke-width: 1px;
 }
-text.caption {
-  font-size: 14px;
-  font-weight: bold;
+.dependency-graph-container .menu-entry:hover .context-menu-rect {
+  fill: var(--graph-menu-hover);
+}
+.dependency-graph-container .context-menu-text {
+  fill: var(--graph-menu-text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  font-size: 13px;
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.graph-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  z-index: 9;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100% - 24px);
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--graph-legend-text);
+}
+.graph-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.graph-legend-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  display: inline-block;
+}
+.graph-legend-dot.legend-input { background: var(--graph-badge-input-bg); }
+.graph-legend-dot.legend-stock { background: var(--graph-badge-stock-bg); }
+.graph-legend-dot.legend-output { background: var(--graph-badge-output-bg); }
+.graph-legend-dot.legend-role { background: var(--graph-badge-role-bg); }
+.graph-legend-dot.legend-circular {
+  background: var(--graph-circular-stroke);
+  box-shadow: 0 0 6px var(--graph-circular-stroke);
+}
+
+@keyframes graphNodeSelected {
+  from {
+    stroke-width: 3.5px;
+  }
+  to {
+    stroke-width: 1.75px;
+  }
+}
+
+@keyframes graphCircularPulse {
+  0%, 100% {
+    stroke-opacity: 0.78;
+    stroke-width: 1.8px;
+  }
+  50% {
+    stroke-opacity: 1;
+    stroke-width: 2.4px;
+  }
+}
+
+@keyframes graphCircularNodePulse {
+  0%, 100% {
+    stroke-opacity: 0.78;
+  }
+  50% {
+    stroke-opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dependency-graph-container path.link.inCircularDependency,
+  .dependency-graph-container circle.factor-node.inCircularDependency,
+  .dependency-graph-container circle.factor-node.selected {
+    animation: none;
+  }
 }
 </style>

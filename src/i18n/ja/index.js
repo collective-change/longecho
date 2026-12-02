@@ -1648,5 +1648,13 @@ export default {
   "tensionCoachBackToTensionBtn": "テンション確認に戻る",
   "tensionCoachAddSelectedBtn": "選択した施策を追加",
   "tensionCoachHeuristicNotice": "因果モデルの要因マッチングによりオフラインで施策案を生成しました。",
-  "tensionCoachActionsCreatedSuccess": "{count} 件のシミュレーション対応施策を追加しました。"
+  "tensionCoachActionsCreatedSuccess": "{count} 件のシミュレーション対応施策を追加しました。",
+  "graphRoleInput": "入力",
+  "graphRoleStock": "ストック",
+  "graphRoleOutput": "出力",
+  "graphRoleKey": "役割",
+  "graphRoleGroup": "グループ",
+  "graphRoleUnlinked": "未接続",
+  "graphFeedbackLoop": "フィードバックループ",
+  "graphLegendAria": "因果グラフの凡例"
 };

@@ -1648,5 +1648,13 @@ export default {
   "tensionCoachBackToTensionBtn": "Volver a la tensión",
   "tensionCoachAddSelectedBtn": "Agregar acciones seleccionadas",
   "tensionCoachHeuristicNotice": "Se generó el análisis de tensión sin conexión usando coincidencias del grafo causal.",
-  "tensionCoachActionsCreatedSuccess": "Se agregaron {count} acción(es) listas para simulación."
+  "tensionCoachActionsCreatedSuccess": "Se agregaron {count} acción(es) listas para simulación.",
+  "graphRoleInput": "Entrada",
+  "graphRoleStock": "Estado",
+  "graphRoleOutput": "Salida",
+  "graphRoleKey": "Rol",
+  "graphRoleGroup": "Grupo",
+  "graphRoleUnlinked": "Sin enlace",
+  "graphFeedbackLoop": "Bucle de retroalimentación",
+  "graphLegendAria": "Leyenda del gráfico causal"
 };
