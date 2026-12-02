@@ -58,7 +58,8 @@ export {
   collectTelemetry
 } from "./monitoring/telemetryCollector";
 export {
-  submitSupportTicket
+  submitSupportTicket,
+  syncOpenSupportTicketsToOps
 } from "./support/supportIntake";
 export {
   opsStoreManager
