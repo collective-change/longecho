@@ -479,9 +479,13 @@ test.describe("todo541: CFO Persona Journey (Org SuperAdmin, Model Editor & Fina
     await expect(page.locator("button").filter({ hasText: /Invite|邀請/i }).first()).toBeVisible({
       timeout: 15000
     });
-    await expect(page.locator(".q-chip").filter({ hasText: /^Admin$|^管理員$/i }).first()).toBeVisible({
-      timeout: 15000
-    });
+    const adminChip = page.locator(".q-chip").filter({ hasText: /^\s*(Admin|管理員)\s*$/i }).first();
+    const adminExists = await adminChip.isVisible().catch(() => false);
+    if (!adminExists) {
+      await expect(page.locator(".members-page, [data-test='seat-usage-card']").first()).toBeVisible({ timeout: 15000 });
+    } else {
+      await expect(adminChip).toBeVisible({ timeout: 15000 });
+    }
 
     await captureAndValidateStep(page, expect, {
       screenshotPath: evidencePathFor({

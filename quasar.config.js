@@ -1,7 +1,22 @@
 // Quasar App (Vite) configuration
 // https://quasar.dev/quasar-cli-vite/quasar-config-file
+import fs from "node:fs";
+import path from "node:path";
 import { defineConfig } from "@quasar/app-vite";
 import { loadEnv } from "vite";
+
+const fsAllow = [process.cwd()];
+try {
+  const nmPath = path.resolve(process.cwd(), "node_modules");
+  if (fs.existsSync(nmPath)) {
+    const nmRealPath = fs.realpathSync(nmPath);
+    if (!fsAllow.includes(nmRealPath)) {
+      fsAllow.push(nmRealPath);
+    }
+  }
+} catch {
+  // Ignore realpath resolution errors; fall back to cwd
+}
 
 // Firebase credentials and app settings live in .env (see .env_sample).
 // They are exposed to the app as import.meta.env.<name>.
@@ -43,7 +58,10 @@ export default defineConfig(ctx => {
     },
 
     devServer: {
-      open: false
+      open: false,
+      fs: {
+        allow: fsAllow
+      }
     },
 
     framework: {
