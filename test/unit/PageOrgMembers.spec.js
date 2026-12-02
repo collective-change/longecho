@@ -20,15 +20,21 @@ function mountPageOrgMembers(options = {}) {
     id: "org-1",
     name: "Clean Ocean Alliance",
     nameSlug: "clean-ocean",
-    superAdmins: ["user-admin-1"]
+    users: ["user-admin-1", "user-member-2"],
+    superAdmins: ["user-admin-1"],
+    roles: {
+      "user-admin-1": "admin",
+      "user-member-2": "editor"
+    },
+    ...(options.currentOrg || {})
   };
 
-  const users = [
+  const users = options.users || [
     { id: "user-admin-1", displayName: "Alice Admin", email: "alice@example.com" },
     { id: "user-member-2", displayName: "Bob Member", email: "bob@example.com" }
   ];
 
-  const invitations = [
+  const invitations = options.invitations || [
     { id: "inv-1", email: "charlie@example.com", role: "member" },
     { id: "inv-2", email: "dana@example.com", role: "admin" }
   ];
@@ -92,13 +98,42 @@ describe("PageOrgMembers.vue - Role Explanations & Invitation Resend", () => {
     );
   });
 
-  it("displays role badges for both Admin and Member with informative tooltips", () => {
-    const { wrapper } = mountPageOrgMembers();
+  it("displays role badges for Admin, Editor (including legacy member), Proposer, Executor, and Viewer with tooltips", () => {
+    const { wrapper } = mountPageOrgMembers({
+      currentOrg: {
+        users: ["user-admin-1", "user-editor-2", "user-prop-3", "user-exec-4", "user-view-5"],
+        superAdmins: ["user-admin-1"],
+        roles: {
+          "user-admin-1": "admin",
+          "user-editor-2": "editor",
+          "user-prop-3": "proposer",
+          "user-exec-4": "executor",
+          "user-view-5": "viewer"
+        }
+      },
+      users: [
+        { id: "user-admin-1", displayName: "Alice Admin", email: "alice@example.com" },
+        { id: "user-editor-2", displayName: "Bob Editor", email: "bob@example.com" },
+        { id: "user-prop-3", displayName: "Carol Proposer", email: "carol@example.com" },
+        { id: "user-exec-4", displayName: "Dan Executor", email: "dan@example.com" },
+        { id: "user-view-5", displayName: "Eve Viewer", email: "eve@example.com" }
+      ]
+    });
     const text = wrapper.text();
     expect(text).toContain("Admin");
-    expect(text).toContain("Member");
+    expect(text).toContain("Editor");
+    expect(text).toContain("Action Proposer");
+    expect(text).toContain("Action Executor");
+    expect(text).toContain("Viewer");
+    expect(wrapper.vm.roleOptions.map((o) => o.value)).toEqual([
+      "admin",
+      "editor",
+      "proposer",
+      "executor",
+      "viewer"
+    ]);
     const tooltips = wrapper.findAllComponents(All.QTooltip);
-    expect(tooltips.length).toBeGreaterThanOrEqual(2);
+    expect(tooltips.length).toBeGreaterThanOrEqual(5);
   });
 
   it("renders with zero Chinese characters in English locale", () => {

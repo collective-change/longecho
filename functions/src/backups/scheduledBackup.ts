@@ -4,6 +4,7 @@ import * as logger from "firebase-functions/logger";
 import { getFirestore, FieldValue } from "firebase-admin/firestore";
 import { v1 } from "@google-cloud/firestore";
 import { withCorrelation } from "../utils/logger";
+import { hasOrgCapability } from "../rbac";
 
 export interface MinimalFirestoreAdminClient {
   databasePath(project: string, database: string): string;
@@ -243,8 +244,7 @@ export const triggerManualBackup = onCall(withCorrelation("triggerManualBackup",
     throw new HttpsError("not-found", "Organization not found.");
   }
 
-  const superAdmins: string[] = orgDoc.get("superAdmins") || [];
-  if (!superAdmins.includes(request.auth.uid)) {
+  if (!hasOrgCapability(orgDoc.data(), request.auth.uid, "manageOrgSettings")) {
     throw new HttpsError("permission-denied", "Only organization superAdmins can trigger manual backups.");
   }
 

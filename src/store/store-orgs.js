@@ -12,6 +12,7 @@ import { logger } from "@/utils/logger";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { slugify } from "@/utils/util-slugify";
 import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
+import { resolveOrgRole } from "@/utils/rbac";
 import { i18n } from "@/boot/i18n";
 import { buildSampleOrg, sampleCurrencyFor } from "@/utils/sample-org";
 import { compileDraftNodes, roleNodesOf, isCurrencyRoleNode } from "@/utils/util-model-draft";
@@ -112,10 +113,12 @@ export const useOrgsStore = defineStore("orgs", {
     },
 
     addOrg(org) {
-      org.users = [firebaseAuth.currentUser.uid];
-      org.superAdmins = [firebaseAuth.currentUser.uid];
+      const uid = firebaseAuth.currentUser.uid;
+      org.users = [uid];
+      org.superAdmins = [uid];
+      org.roles = { [uid]: "admin" };
       org.schemaVersion = CURRENT_SCHEMA_VERSION.orgs;
-      org.createdBy = firebaseAuth.currentUser.uid;
+      org.createdBy = uid;
       org.nameSlug = slugify(org.name);
       const pinia = this.$pinia;
       return orgsRepository
@@ -124,7 +127,8 @@ export const useOrgsStore = defineStore("orgs", {
           const user = firebaseAuth.currentUser;
           orgsRepository.saveMember(createdOrg.id, user.uid, {
             email: user.email,
-            displayName: user.displayName || user.email.split("@")[0]
+            displayName: user.displayName || user.email.split("@")[0],
+            role: "admin"
           });
           const modelMod = await import("./store-model");
           if (modelMod.useModelStore) {
@@ -149,7 +153,11 @@ export const useOrgsStore = defineStore("orgs", {
       const user = firebaseAuth.currentUser;
       const existing = await orgsRepository.listByUser(user.uid, { maxResults: 200 });
       const mine = existing.find(
-        (d) => d.isPersonal === true && (d.superAdmins || []).includes(user.uid)
+        (d) =>
+          d.isPersonal === true &&
+          (Array.isArray(d.users)
+            ? resolveOrgRole(d, user.uid) === "admin"
+            : (d.superAdmins || []).includes(user.uid))
       );
       if (mine) return { orgId: mine.id, nameSlug: mine.nameSlug };
 
@@ -177,6 +185,7 @@ export const useOrgsStore = defineStore("orgs", {
         ...sample.org,
         users: [user.uid],
         superAdmins: [user.uid],
+        roles: { [user.uid]: "admin" },
         createdBy: user.uid,
         schemaVersion: CURRENT_SCHEMA_VERSION.orgs,
         nameSlug: slugify(sample.org.name)
@@ -185,7 +194,8 @@ export const useOrgsStore = defineStore("orgs", {
       const orgId = createdOrg.id;
       await orgsRepository.saveMember(orgId, user.uid, {
         email: user.email,
-        displayName: user.displayName || user.email.split("@")[0]
+        displayName: user.displayName || user.email.split("@")[0],
+        role: "admin"
       });
       const modelMod = await import("./store-model");
       if (modelMod.useModelStore) {

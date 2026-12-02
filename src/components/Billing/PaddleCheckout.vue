@@ -393,6 +393,7 @@ import {
   requestCheckoutUrl
 } from "@/utils/billing";
 import { isFeatureEnabled } from "@/utils/featureFlags";
+import { hasOrgCapability } from "@/utils/rbac";
 import { newIdempotencyKey } from "@/utils/idempotencyKey";
 import { getTraceId, logger, startTrace } from "@/utils/logger";
 import {
@@ -492,8 +493,12 @@ export default {
       return (this.effectiveOrg && this.effectiveOrg.id) || this.$route?.params?.orgId || "";
     },
     isAdmin() {
-      const admins = (this.effectiveOrg && this.effectiveOrg.superAdmins) || [];
-      return Boolean(this.userId && admins.includes(this.userId));
+      if (!this.effectiveOrg || !this.userId) return false;
+      if (Array.isArray(this.effectiveOrg.users)) {
+        return hasOrgCapability(this.effectiveOrg, this.userId, "manageBilling");
+      }
+      const admins = this.effectiveOrg.superAdmins || [];
+      return admins.includes(this.userId);
     },
     currentTierKey() {
       return (this.effectiveOrg && this.effectiveOrg.subscriptionTier) || "community";

@@ -630,3 +630,50 @@ test("a signed-in viewer can ask for editor access; a stranger cannot", async ()
   );
   await assert.rejects(executeRequestMoreAccess(asDb(db), { modelId: MODEL }), /sign in/);
 });
+
+test("todo551: downgraded org roles (viewer/proposer/executor) cannot manage decision shares or viewer invites even with stale editors.users", async () => {
+  const db = new FakeDb();
+  seedModel(db, {
+    editors: { users: ["admin-1", "editor-1", "prop-1", "exec-1", "view-1"] },
+    owners: { users: ["admin-1"] }
+  });
+  db.seed(`orgs/${ORG}`, {
+    name: "Org",
+    users: ["admin-1", "editor-1", "prop-1", "exec-1", "view-1"],
+    superAdmins: ["admin-1"],
+    roles: {
+      "admin-1": "admin",
+      "editor-1": "editor",
+      "prop-1": "proposer",
+      "exec-1": "executor",
+      "view-1": "viewer"
+    }
+  });
+
+  const created = await executeCreateDecisionShare(asDb(db), { uid: "editor-1", modelId: MODEL });
+  const listed = await executeListDecisionShares(asDb(db), { uid: "admin-1", modelId: MODEL });
+  assert.equal(listed.shares.length, 1);
+
+  for (const deniedUid of ["prop-1", "exec-1", "view-1"]) {
+    await assert.rejects(
+      executeCreateDecisionShare(asDb(db), { uid: deniedUid, modelId: MODEL }),
+      /Only model editors/
+    );
+    await assert.rejects(
+      executeListDecisionShares(asDb(db), { uid: deniedUid, modelId: MODEL }),
+      /Only model editors/
+    );
+    await assert.rejects(
+      executeRevokeDecisionShare(asDb(db), { uid: deniedUid, shareId: created.shareId }),
+      /Only model editors/
+    );
+    await assert.rejects(
+      executeSendModelViewerInvite(
+        asDb(db),
+        { uid: deniedUid, modelId: MODEL, email: READER },
+        { signingSecret: SECRET, emailOptions: EMAIL_OPTS }
+      ),
+      /Only model editors/
+    );
+  }
+});

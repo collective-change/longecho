@@ -19,8 +19,18 @@ import { sendInvitationEmail, SendEmailOptions } from "./notifications/transacti
 import { getEligibilityConfig } from "./eligibility/config";
 import { FreeOrgKind, planJoinFreeOrg } from "./eligibility/groups";
 import { logger, withCorrelation } from "./utils/logger";
+import {
+  OrgRole,
+  InputOrgRole,
+  hasOrgCapability,
+  normalizeOrgRole,
+  requireOrgRole,
+  planMemberJoin,
+  planRoleChange,
+  planMemberRemoval
+} from "./rbac";
 
-type Role = "member" | "admin";
+export type { OrgRole, InputOrgRole };
 
 function requireAuth(request: CallableRequest) {
   if (!request.auth) {
@@ -36,15 +46,11 @@ function requireString(value: unknown, name: string): string {
   return value;
 }
 
-function requireRole(value: unknown): Role {
-  if (value !== "member" && value !== "admin") {
-    throw new HttpsError("invalid-argument", "role must be member or admin.");
-  }
-  return value;
+function requireRole(value: unknown): OrgRole {
+  return requireOrgRole(value);
 }
 
-async function orgModelRefs(tx: Transaction, orgId: string) {
-  const db = getFirestore();
+async function orgModelRefs(tx: Transaction, orgId: string, db: Firestore = getFirestore()) {
   const [byOrgId, byLegacy] = await Promise.all([
     tx.get(db.collection("models").where("orgId", "==", orgId)),
     tx.get(db.collection("models").where("viewers.org", "array-contains", orgId))
@@ -64,23 +70,31 @@ export function checkSeatCapacity(usersCount: number, pendingInvitesCount: numbe
   };
 }
 
-/** The signed-in user accepts an invitation addressed to their email. */
-export const acceptInvitation = onCall(withCorrelation("acceptInvitation", guardCallable("acceptInvitation", async (request) => {
-  const auth = requireAuth(request);
-  const orgId = requireString(request.data?.orgId, "orgId");
-  const invitationId = requireString(request.data?.invitationId, "invitationId");
-  const email = (auth.token.email || "").toLowerCase();
-  if (!auth.token.email_verified) {
+export interface AcceptInvitationInput {
+  uid: string;
+  email: string;
+  emailVerified: boolean;
+  displayName?: string;
+  orgId: string;
+  invitationId: string;
+}
+
+export async function executeAcceptInvitation(
+  db: Firestore,
+  input: AcceptInvitationInput
+): Promise<{ orgId: string; role: OrgRole }> {
+  const email = input.email.toLowerCase();
+  if (!input.emailVerified) {
     throw new HttpsError(
       "failed-precondition",
       "Please verify your email address before accepting invitations."
     );
   }
 
-  const db = getFirestore();
-  const orgRef = db.doc(`orgs/${orgId}`);
-  const invitationRef = orgRef.collection("invitations").doc(invitationId);
+  const orgRef = db.doc(`orgs/${input.orgId}`);
+  const invitationRef = orgRef.collection("invitations").doc(input.invitationId);
 
+  let assignedRole: OrgRole = "editor";
   await db.runTransaction(async (tx) => {
     const [org, invitation] = await Promise.all([
       tx.get(orgRef),
@@ -98,28 +112,28 @@ export const acceptInvitation = onCall(withCorrelation("acceptInvitation", guard
 
     const currentUsers = (org.get("users") as string[]) || [];
     const seatLimit = Number(org.get("seatLimit")) || 1;
-    if (!currentUsers.includes(auth.uid) && currentUsers.length >= seatLimit) {
+    if (!currentUsers.includes(input.uid) && currentUsers.length >= seatLimit) {
       throw new HttpsError(
         "failed-precondition",
         `The organization has reached its seat limit (${seatLimit}). Please ask an administrator to upgrade the workspace tier.`
       );
     }
 
-    const modelRefs = await orgModelRefs(tx, orgId);
+    const modelRefs = await orgModelRefs(tx, input.orgId, db);
 
     // Free groups (todo337): same group domain for every member, at most the seat cap, and a person
     // holds one free org at a time (joining another releases the previous one). There is no cap
     // on how many free orgs share a domain.
     const freeTier = org.get("freeTier") as { kind?: FreeOrgKind; domain?: string } | undefined;
     let release: { orgRef: FirebaseFirestore.DocumentReference; modelRefs: FirebaseFirestore.DocumentReference[] } | null = null;
-    const membershipRef = db.doc(`freeOrgMemberships/${auth.uid}`);
+    const membershipRef = db.doc(`freeOrgMemberships/${input.uid}`);
     if (freeTier?.kind && freeTier.domain) {
       const membership = await tx.get(membershipRef);
       const plan = planJoinFreeOrg({
-        uid: auth.uid,
+        uid: input.uid,
         email,
         emailVerified: true,
-        org: { orgId, kind: freeTier.kind, domain: freeTier.domain, memberUids: currentUsers },
+        org: { orgId: input.orgId, kind: freeTier.kind, domain: freeTier.domain, memberUids: currentUsers },
         currentFreeOrgId: membership.exists ? (membership.get("orgId") as string) : null,
         config: getEligibilityConfig()
       });
@@ -133,41 +147,82 @@ export const acceptInvitation = onCall(withCorrelation("acceptInvitation", guard
       if (plan.allowed && plan.releaseOrgId) {
         release = {
           orgRef: db.doc(`orgs/${plan.releaseOrgId}`),
-          modelRefs: await orgModelRefs(tx, plan.releaseOrgId)
+          modelRefs: await orgModelRefs(tx, plan.releaseOrgId, db)
         };
       }
     }
 
-    const role: Role = invitation.get("role") === "admin" ? "admin" : "member";
+    const requestedRole = normalizeOrgRole(invitation.get("role")) ?? "editor";
+    const joinPlan = planMemberJoin(org.data(), input.uid, requestedRole);
+    assignedRole = joinPlan.role;
+
     if (release) {
       tx.update(release.orgRef, {
-        users: FieldValue.arrayRemove(auth.uid),
-        superAdmins: FieldValue.arrayRemove(auth.uid),
+        users: FieldValue.arrayRemove(input.uid),
+        superAdmins: FieldValue.arrayRemove(input.uid),
+        [`roles.${input.uid}`]: FieldValue.delete(),
       });
-      tx.delete(release.orgRef.collection("members").doc(auth.uid));
+      tx.delete(release.orgRef.collection("members").doc(input.uid));
       for (const ref of release.modelRefs) {
-        tx.update(ref, { "editors.users": FieldValue.arrayRemove(auth.uid) });
+        tx.update(ref, {
+          "editors.users": FieldValue.arrayRemove(input.uid),
+          "owners.users": FieldValue.arrayRemove(input.uid),
+          "viewers.users": FieldValue.arrayRemove(input.uid),
+        });
       }
     }
     if (freeTier?.kind) {
-      tx.set(membershipRef, { orgId, since: new Date().toISOString() });
+      tx.set(membershipRef, { orgId: input.orgId, since: new Date().toISOString() });
     }
     tx.update(orgRef, {
-      users: FieldValue.arrayUnion(auth.uid),
-      ...(role === "admin"
-        ? { superAdmins: FieldValue.arrayUnion(auth.uid) }
-        : {}),
+      users: joinPlan.users,
+      roles: joinPlan.roles,
+      superAdmins: joinPlan.superAdmins,
     });
-    tx.set(orgRef.collection("members").doc(auth.uid), {
+    tx.set(orgRef.collection("members").doc(input.uid), {
       email,
-      displayName: auth.token.name || email.split("@")[0],
+      displayName: input.displayName || email.split("@")[0],
+      role: joinPlan.role,
     });
     for (const ref of modelRefs) {
-      tx.update(ref, { "editors.users": FieldValue.arrayUnion(auth.uid) });
+      if (joinPlan.modelAccessAction === "grant_editor") {
+        tx.update(ref, { "editors.users": FieldValue.arrayUnion(input.uid) });
+      } else {
+        tx.update(ref, {
+          "editors.users": FieldValue.arrayRemove(input.uid),
+          "owners.users": FieldValue.arrayRemove(input.uid),
+          "viewers.users": FieldValue.arrayUnion(input.uid),
+        });
+      }
     }
     tx.delete(invitationRef);
   });
-  return { orgId };
+
+  logger.info("Accepted organization invitation", {
+    action: "orgMembers.acceptInvitation",
+    orgId: input.orgId,
+    userId: input.uid,
+    role: assignedRole
+  });
+  return { orgId: input.orgId, role: assignedRole };
+}
+
+/** The signed-in user accepts an invitation addressed to their email. */
+export const acceptInvitation = onCall(withCorrelation("acceptInvitation", guardCallable("acceptInvitation", async (request) => {
+  const auth = requireAuth(request);
+  const orgId = requireString(request.data?.orgId, "orgId");
+  const invitationId = requireString(request.data?.invitationId, "invitationId");
+  const email = (auth.token.email || "").toLowerCase();
+  const db = getFirestore();
+  const result = await executeAcceptInvitation(db, {
+    uid: auth.uid,
+    email,
+    emailVerified: Boolean(auth.token.email_verified),
+    displayName: typeof auth.token.name === "string" ? auth.token.name : undefined,
+    orgId,
+    invitationId
+  });
+  return { orgId: result.orgId };
 })));
 
 export interface CreateInvitationInput {
@@ -176,7 +231,7 @@ export interface CreateInvitationInput {
   callerEmail?: string;
   orgId: string;
   email: string;
-  role: Role;
+  role: InputOrgRole;
   locale?: string;
 }
 
@@ -188,6 +243,7 @@ export async function executeCreateInvitation(
   const orgRef = db.doc(`orgs/${input.orgId}`);
   const invitationsCol = orgRef.collection("invitations");
   const cleanEmail = input.email.trim().toLowerCase();
+  const normalizedRole = requireOrgRole(input.role);
   const inviterName = input.callerName || input.callerEmail || "";
 
   const { invitationId, orgName, inviteToken } = await db.runTransaction(async (tx) => {
@@ -195,8 +251,7 @@ export async function executeCreateInvitation(
     if (!org.exists) {
       throw new HttpsError("not-found", "Organization does not exist.");
     }
-    const superAdmins = (org.get("superAdmins") as string[]) || [];
-    if (!superAdmins.includes(input.uid)) {
+    if (!hasOrgCapability(org.data(), input.uid, "manageMembers")) {
       throw new HttpsError("permission-denied", "Only administrators can invite new members.");
     }
 
@@ -220,7 +275,7 @@ export async function executeCreateInvitation(
     const inviteTokenHash = hashInviteToken(inviteToken);
     tx.set(newDocRef, {
       email: cleanEmail,
-      role: input.role,
+      role: normalizedRole,
       orgId: input.orgId,
       orgName: resolvedOrgName,
       invitedBy: input.uid,
@@ -239,7 +294,7 @@ export async function executeCreateInvitation(
       recipientEmail: cleanEmail,
       orgId: input.orgId,
       orgName,
-      role: input.role,
+      role: normalizedRole,
       invitedBy: input.uid,
       invitedByName: inviterName,
       invitationId,
@@ -310,8 +365,7 @@ export async function executeResendInvitation(
   if (!org.exists) {
     throw new HttpsError("not-found", "Organization does not exist.");
   }
-  const superAdmins = (org.get("superAdmins") as string[]) || [];
-  if (!superAdmins.includes(input.uid)) {
+  if (!hasOrgCapability(org.data(), input.uid, "manageMembers")) {
     throw new HttpsError("permission-denied", "Only administrators can resend invitations.");
   }
   if (!invitation.exists) {
@@ -319,7 +373,7 @@ export async function executeResendInvitation(
   }
 
   const email = String(invitation.get("email") || "").trim().toLowerCase();
-  const role: Role = invitation.get("role") === "admin" ? "admin" : "member";
+  const role: OrgRole = normalizeOrgRole(invitation.get("role")) ?? "editor";
   const orgName = String(invitation.get("orgName") || org.get("name") || "");
   const invitedByName = String(
     invitation.get("invitedByName") || input.callerName || input.callerEmail || ""
@@ -383,6 +437,43 @@ export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCo
   });
 })));
 
+export async function executeRemoveMember(
+  db: Firestore,
+  input: { uid: string; orgId: string; memberId: string }
+): Promise<{ orgId: string }> {
+  const orgRef = db.doc(`orgs/${input.orgId}`);
+  let removedRole: OrgRole = "editor";
+  await db.runTransaction(async (tx) => {
+    const org = await tx.get(orgRef);
+    if (!org.exists) throw new HttpsError("not-found", "Organization not found.");
+    const plan = planMemberRemoval(org.data(), input.uid, input.memberId);
+    removedRole = plan.removedRole;
+    const modelRefs = await orgModelRefs(tx, input.orgId, db);
+
+    tx.update(orgRef, {
+      users: plan.users,
+      roles: plan.roles,
+      superAdmins: plan.superAdmins,
+    });
+    tx.delete(orgRef.collection("members").doc(input.memberId));
+    for (const ref of modelRefs) {
+      tx.update(ref, {
+        "editors.users": FieldValue.arrayRemove(input.memberId),
+        "owners.users": FieldValue.arrayRemove(input.memberId),
+        "viewers.users": FieldValue.arrayRemove(input.memberId),
+      });
+    }
+  });
+  logger.info("Removed organization member", {
+    action: "orgMembers.removeMember",
+    orgId: input.orgId,
+    actorUid: input.uid,
+    memberId: input.memberId,
+    removedRole
+  });
+  return { orgId: input.orgId };
+}
+
 /**
  * An admin removes a member, or a member leaves (memberId = own uid).
  * The last admin can't leave or be removed.
@@ -392,77 +483,77 @@ export const removeMember = onCall(withCorrelation("removeMember", guardCallable
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
 
-  const db = getFirestore();
-  const orgRef = db.doc(`orgs/${orgId}`);
+  return executeRemoveMember(getFirestore(), {
+    uid: auth.uid,
+    orgId,
+    memberId
+  });
+})));
+
+export async function executeSetMemberRole(
+  db: Firestore,
+  input: { uid: string; orgId: string; memberId: string; role: unknown }
+): Promise<{ orgId: string; previousRole: OrgRole; nextRole: OrgRole }> {
+  const orgRef = db.doc(`orgs/${input.orgId}`);
+  let previousRole: OrgRole = "editor";
+  let nextRole: OrgRole = requireRole(input.role);
+
   await db.runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
     if (!org.exists) throw new HttpsError("not-found", "Organization not found.");
-    const users: string[] = org.get("users") || [];
-    const admins: string[] = org.get("superAdmins") || [];
-    const callerIsAdmin = admins.includes(auth.uid);
-    if (memberId !== auth.uid && !callerIsAdmin) {
-      throw new HttpsError("permission-denied", "Only admins can remove members.");
-    }
-    if (!users.includes(memberId)) {
-      throw new HttpsError("not-found", "Not a member of this organization.");
-    }
-    if (admins.includes(memberId) && admins.length === 1) {
-      throw new HttpsError(
-        "failed-precondition",
-        "Make someone else an admin first: an organization needs at least one admin."
-      );
-    }
-    const modelRefs = await orgModelRefs(tx, orgId);
+    const plan = planRoleChange(org.data(), input.uid, input.memberId, nextRole);
+    previousRole = plan.previousRole;
+    nextRole = plan.nextRole;
+    const modelRefs = await orgModelRefs(tx, input.orgId, db);
 
     tx.update(orgRef, {
-      users: FieldValue.arrayRemove(memberId),
-      superAdmins: FieldValue.arrayRemove(memberId),
+      users: plan.users,
+      roles: plan.roles,
+      superAdmins: plan.superAdmins,
     });
-    tx.delete(orgRef.collection("members").doc(memberId));
+    tx.set(
+      orgRef.collection("members").doc(input.memberId),
+      { role: plan.nextRole },
+      { merge: true }
+    );
     for (const ref of modelRefs) {
-      tx.update(ref, {
-        "editors.users": FieldValue.arrayRemove(memberId),
-        "owners.users": FieldValue.arrayRemove(memberId),
-      });
+      if (plan.modelAccessAction === "grant_editor") {
+        tx.update(ref, { "editors.users": FieldValue.arrayUnion(input.memberId) });
+      } else {
+        tx.update(ref, {
+          "editors.users": FieldValue.arrayRemove(input.memberId),
+          "owners.users": FieldValue.arrayRemove(input.memberId),
+          "viewers.users": FieldValue.arrayUnion(input.memberId),
+        });
+      }
     }
   });
-  return { orgId };
-})));
 
-/** An admin makes a member an admin, or an admin a member. */
+  logger.info("Updated member role", {
+    action: "orgMembers.setMemberRole",
+    orgId: input.orgId,
+    actorUid: input.uid,
+    memberId: input.memberId,
+    previousRole,
+    nextRole
+  });
+  return { orgId: input.orgId, previousRole, nextRole };
+}
+
+/** An admin changes a member's organization role and reconciles model access. */
 export const setMemberRole = onCall(withCorrelation("setMemberRole", guardCallable("setMemberRole", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const memberId = requireString(request.data?.memberId, "memberId");
   const role = requireRole(request.data?.role);
 
-  const db = getFirestore();
-  const orgRef = db.doc(`orgs/${orgId}`);
-  await db.runTransaction(async (tx) => {
-    const org = await tx.get(orgRef);
-    if (!org.exists) throw new HttpsError("not-found", "Organization not found.");
-    const users: string[] = org.get("users") || [];
-    const admins: string[] = org.get("superAdmins") || [];
-    if (!admins.includes(auth.uid)) {
-      throw new HttpsError("permission-denied", "Only admins can change roles.");
-    }
-    if (!users.includes(memberId)) {
-      throw new HttpsError("not-found", "Not a member of this organization.");
-    }
-    if (role === "member" && admins.includes(memberId) && admins.length === 1) {
-      throw new HttpsError(
-        "failed-precondition",
-        "An organization needs at least one admin."
-      );
-    }
-    tx.update(orgRef, {
-      superAdmins:
-        role === "admin"
-          ? FieldValue.arrayUnion(memberId)
-          : FieldValue.arrayRemove(memberId),
-    });
+  const result = await executeSetMemberRole(getFirestore(), {
+    uid: auth.uid,
+    orgId,
+    memberId,
+    role
   });
-  return { orgId };
+  return { orgId: result.orgId, role: result.nextRole };
 })));
 
 export const INVITE_VALIDATION_RATE_LIMITS_COLLECTION = "inviteValidationRateLimits";

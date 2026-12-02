@@ -27,6 +27,7 @@ import { DecisionRecord, RegisterPort, decideEducation, decideNonprofit } from "
 import { emailDomain, isAcademicDomain } from "./domains";
 import { IdentifierKind } from "./identifiers";
 import { planCreateFreeOrg, FreeOrgKind, memberGroupDomain } from "./groups";
+import { hasOrgCapability } from "../rbac";
 import { isReverifyDue, reverifyAction } from "./identityPool";
 import {
   FetchLike,
@@ -259,9 +260,8 @@ export async function claimFreeOrg(
   const orgRef = db.doc(`orgs/${p.orgId}`);
   const orgSnap = await orgRef.get();
   if (!orgSnap.exists) return { granted: false, reason: "org_not_found", fallback: "individual_free" };
-  const admins = (orgSnap.get("superAdmins") as string[]) || [];
   const users = (orgSnap.get("users") as string[]) || [];
-  if (!admins.includes(p.uid)) return { granted: false, reason: "not_org_admin", fallback: "individual_free" };
+  if (!hasOrgCapability(orgSnap.data(), p.uid, "manageBilling")) return { granted: false, reason: "not_org_admin", fallback: "individual_free" };
   if (users.length > config.seatCap) return { granted: false, reason: "org_full", fallback: "individual_free" };
 
   // Every existing member must share the group domain (members/{uid}.email, written at join time).

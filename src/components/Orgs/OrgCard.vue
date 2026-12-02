@@ -71,6 +71,7 @@
 
     <q-card-actions align="right">
       <q-btn
+        v-if="isOrgAdmin"
         @click.stop="showEditOrgModal"
         flat
         round
@@ -81,7 +82,7 @@
         <q-tooltip>{{ $t("Edit organization") }}</q-tooltip>
       </q-btn>
       <q-btn
-        v-if="org.superAdmins.includes(userId)"
+        v-if="isOrgAdmin"
         @click.stop="promptToDelete(id)"
         flat
         round
@@ -106,6 +107,7 @@ import { useAuthStore } from "@/store/store-auth";
 import { useOrgsStore } from "@/store/store-orgs";
 import EditOrg from "@/components/Orgs/Modals/EditOrg.vue";
 import AiUsageMeter from "@/components/Ai/AiUsageMeter.vue";
+import { resolveOrgRole } from "@/utils/rbac";
 
 export default {
   props: ["org", "id"],
@@ -117,6 +119,13 @@ export default {
   computed: {
     ...pickState(useSettingsStore, ["settings"]),
     ...pickState(useAuthStore, ["userId"]),
+    isOrgAdmin() {
+      if (!this.org || !this.userId) return false;
+      if (Array.isArray(this.org.users)) {
+        return resolveOrgRole(this.org, this.userId) === "admin";
+      }
+      return (this.org.superAdmins || []).includes(this.userId);
+    },
   },
   methods: {
     ...pickActions(useOrgsStore, ["updateOrg", "deleteOrg"]),

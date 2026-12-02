@@ -16,6 +16,7 @@ import { getAuth } from "firebase-admin/auth";
 import { Firestore, getFirestore, FieldValue } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, open } from "../ai/keyBox";
 import { dispatchProductionAlert } from "../monitoring/alerting";
+import { InputOrgRole, normalizeOrgRole } from "../rbac";
 
 export type EmailProvider = "resend" | "sendgrid" | "webhook" | "emulator" | "unconfigured";
 export type EmailCategory = "invitation" | "password_reset" | "weekly_digest" | "transactional";
@@ -802,7 +803,7 @@ export interface InvitationEmailInput {
   recipientEmail: string;
   orgName: string;
   orgId: string;
-  role: "member" | "admin";
+  role: InputOrgRole;
   invitedByName: string;
   invitedBy?: string;
   invitationId: string;
@@ -810,6 +811,22 @@ export interface InvitationEmailInput {
   locale?: string;
   baseUrl?: string;
 }
+
+const INVITATION_ROLE_LABELS_ZH: Record<string, string> = {
+  admin: "管理員",
+  editor: "編輯者（模型維護）",
+  proposer: "行動提案者",
+  executor: "行動執行者",
+  viewer: "檢視者"
+};
+
+const INVITATION_ROLE_LABELS_EN: Record<string, string> = {
+  admin: "Admin",
+  editor: "Editor (Modeler)",
+  proposer: "Action Proposer",
+  executor: "Action Executor",
+  viewer: "Viewer"
+};
 
 /**
  * Formats an organization invitation email in English or Traditional Chinese.
@@ -829,8 +846,9 @@ export function formatInvitationEmail(
   const inviter = input.invitedByName || (isZh ? "組織管理員" : "An administrator");
   const orgDisplay = input.orgName || (isZh ? "Longecho 組織" : "a Longecho organization");
 
+  const normalizedRole = normalizeOrgRole(input.role) ?? "editor";
   if (isZh) {
-    const roleLabel = input.role === "admin" ? "管理員" : "成員";
+    const roleLabel = INVITATION_ROLE_LABELS_ZH[normalizedRole] || "成員";
     const subject = `邀請您加入 ${orgDisplay} — Longecho 策略協調平台`;
     const html = `<!DOCTYPE html>
 <html lang="zh-TW">
@@ -865,7 +883,7 @@ export function formatInvitationEmail(
     return { subject, html, text, actionUrl };
   }
 
-  const roleLabel = input.role === "admin" ? "Admin" : "Member";
+  const roleLabel = INVITATION_ROLE_LABELS_EN[normalizedRole] || "Member";
   const subject = `You are invited to join ${orgDisplay} on Longecho`;
   const html = `<!DOCTYPE html>
 <html lang="en">

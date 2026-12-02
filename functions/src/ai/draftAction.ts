@@ -28,6 +28,7 @@ import { recordAiUsageRow, computeChargeWeight } from "./usageMetering";
 import { guardCallable } from "../idempotency";
 import { isFeatureEnabled } from "../utils/featureFlags";
 import { logger, withCorrelation } from "../utils/logger";
+import { hasOrgCapability, OrgCapability, resolveOrgRole } from "../rbac";
 
 const MAX_IDEA_LENGTH = 4000;
 const MAX_TENSION_FIELD_LENGTH = 4000;
@@ -74,9 +75,11 @@ export async function resolveAuthorizedModelAndProvider(params: {
   orgId: string;
   modelId: string;
   permissionDeniedMessage: string;
+  requiredCapability?: OrgCapability;
 }): Promise<{ provider: { settings: ProviderSettings; apiKey: string }; useSystemFallback: boolean }> {
-  const [modelDoc, memberDoc] = await Promise.all([
+  const [modelDoc, orgDoc, memberDoc] = await Promise.all([
     params.db.doc(`models/${params.modelId}`).get(),
+    params.db.doc(`orgs/${params.orgId}`).get(),
     params.db.doc(`orgs/${params.orgId}/members/${params.uid}`).get()
   ]);
 
@@ -85,16 +88,31 @@ export async function resolveAuthorizedModelAndProvider(params: {
   }
 
   const editors: string[] = modelDoc.get("editors.users") || [];
-  const isMember = memberDoc.exists;
-  const isEditor = editors.includes(params.uid);
+  const viewerOrgsRaw = modelDoc.get("viewers.org");
+  const viewerOrgs: string[] = Array.isArray(viewerOrgsRaw)
+    ? viewerOrgsRaw.filter((v): v is string => typeof v === "string")
+    : typeof viewerOrgsRaw === "string"
+      ? [viewerOrgsRaw]
+      : [];
+  const modelOrgId = modelDoc.get("orgId");
+  const isOrgMatch =
+    modelOrgId === params.orgId ||
+    params.modelId === params.orgId ||
+    viewerOrgs.includes(params.orgId);
 
-  if (!isMember && !isEditor) {
+  const orgData = orgDoc.exists ? orgDoc.data() : null;
+  const orgRole = resolveOrgRole(orgData, params.uid);
+  const capability: OrgCapability = params.requiredCapability ?? "proposeActions";
+  const allowedByOrg = hasOrgCapability(orgData, params.uid, capability);
+  const isExternalEditor = orgRole === null && !memberDoc.exists && editors.includes(params.uid);
+
+  if (!isOrgMatch || (!allowedByOrg && !isExternalEditor)) {
     throw new HttpsError("permission-denied", params.permissionDeniedMessage);
   }
 
-  let provider = await loadProvider(params.orgId);
+  let provider = await loadProvider(params.orgId, params.db);
   const useSystemFallback = !provider;
-  if (provider) await consumeByoCall(params.orgId, getCurrentYearMonth());
+  if (provider) await consumeByoCall(params.orgId, getCurrentYearMonth(), params.db);
   if (!provider) {
     provider = getSystemAiProvider();
     if (!provider) {
@@ -345,7 +363,8 @@ export const draftAction = onCall(
         uid,
         orgId,
         modelId,
-        permissionDeniedMessage: "You must be a member of this organization to draft actions."
+        permissionDeniedMessage: "Your role cannot draft action proposals in this organization.",
+        requiredCapability: "proposeActions"
       });
 
       const context = await getModelContext(orgId, modelId);
@@ -416,7 +435,8 @@ export const proposeTensionActions = onCall(
         uid,
         orgId,
         modelId,
-        permissionDeniedMessage: "You must be a member of this organization to propose tension actions."
+        permissionDeniedMessage: "Your role cannot propose tension actions in this organization.",
+        requiredCapability: "proposeActions"
       });
 
       const context = await getModelContext(orgId, modelId);

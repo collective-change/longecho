@@ -348,6 +348,7 @@ import { httpsCallable } from "firebase/functions";
 import { firebaseDb, firebaseFunctions, useEmulators } from "@/boot/firebase";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { mayUseOwnKey } from "@/utils/aiKeyPolicy";
+import { hasOrgCapability } from "@/utils/rbac";
 
 export const PRESETS = [
   {
@@ -446,13 +447,22 @@ export default {
       return !!this.settings.provider;
     },
     isAdmin() {
-      return !!this.currentOrg && (this.currentOrg.superAdmins || []).includes(this.userId);
+      if (!this.currentOrg || !this.userId) return false;
+      if (Array.isArray(this.currentOrg.users)) {
+        return hasOrgCapability(this.currentOrg, this.userId, "manageAiSettings");
+      }
+      return (this.currentOrg.superAdmins || []).includes(this.userId);
     },
     canUseOwnKey() {
       return mayUseOwnKey(this.currentOrg);
     },
     canManage() {
-      return this.isAdmin || (this.settings.managers || []).includes(this.userId);
+      if (this.isAdmin) return true;
+      if (!(this.settings.managers || []).includes(this.userId)) return false;
+      if (this.currentOrg && Array.isArray(this.currentOrg.users)) {
+        return hasOrgCapability(this.currentOrg, this.userId, "editModels");
+      }
+      return true;
     },
     activePreset() {
       return this.presets.find((p) => p.id === this.selectedPresetId) || this.presets[0];
@@ -475,15 +485,29 @@ export default {
       return this.currentOrgUsers || [];
     },
     memberOptions() {
+      const hasUsersList = this.currentOrg && Array.isArray(this.currentOrg.users);
       const admins = (this.currentOrg && this.currentOrg.superAdmins) || [];
       return this.members
-        .filter((m) => !admins.includes(m.id))
+        .filter((m) => {
+          if (hasUsersList) {
+            return (
+              !hasOrgCapability(this.currentOrg, m.id, "manageAiSettings") &&
+              hasOrgCapability(this.currentOrg, m.id, "editModels")
+            );
+          }
+          return !admins.includes(m.id);
+        })
         .map((m) => ({ value: m.id, label: m.displayName || m.email }));
     },
     adminNames() {
+      const hasUsersList = this.currentOrg && Array.isArray(this.currentOrg.users);
       const admins = (this.currentOrg && this.currentOrg.superAdmins) || [];
       return this.members
-        .filter((m) => admins.includes(m.id))
+        .filter((m) =>
+          hasUsersList
+            ? hasOrgCapability(this.currentOrg, m.id, "manageAiSettings")
+            : admins.includes(m.id)
+        )
         .map((m) => m.displayName || m.email)
         .join(", ");
     }

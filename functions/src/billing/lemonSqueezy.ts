@@ -18,6 +18,7 @@ import {
 } from "./adapters/lemonSqueezyAdapter";
 import { FALLBACK_TIER_PRICES, resolveTierInfo } from "./tiers";
 import { BillingCycle, BillingProviderError, SubscriptionTier, TierInfo } from "./types";
+import { hasOrgCapability } from "../rbac";
 
 export {
   type LemonSqueezyWebhookMeta,
@@ -86,8 +87,7 @@ export const getCheckoutUrl = onCall(
         throw new HttpsError("not-found", "Organization not found.");
       }
 
-      const superAdmins = (orgDoc.get("superAdmins") as string[]) || [];
-      if (!superAdmins.includes(request.auth.uid)) {
+      if (!hasOrgCapability(orgDoc.data(), request.auth.uid, "manageBilling")) {
         throw new HttpsError(
           "permission-denied",
           "Only organization administrators can initiate billing checkouts."
@@ -158,8 +158,7 @@ export const getCustomerPortalUrl = onCall(
       throw new HttpsError("not-found", "Organization not found.");
     }
 
-    const superAdmins = (orgDoc.get("superAdmins") as string[]) || [];
-    if (!superAdmins.includes(request.auth.uid)) {
+    if (!hasOrgCapability(orgDoc.data(), request.auth.uid, "manageBilling")) {
       throw new HttpsError(
         "permission-denied",
         "Only organization administrators can access the customer portal."

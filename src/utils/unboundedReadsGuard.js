@@ -112,7 +112,7 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   {
     id: "ORG-MODELS-TX-SYNC-BY-ORGID",
     file: "functions/src/orgMembers.ts",
-    line: 42,
+    line: 56,
     anchor: 'where("orgId", "==", orgId)',
     date: "2026-11-20",
     reason: "Admin transaction syncing member editors.users across an organization's models during membership changes."
@@ -120,7 +120,7 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   {
     id: "ORG-MODELS-TX-SYNC-LEGACY",
     file: "functions/src/orgMembers.ts",
-    line: 43,
+    line: 57,
     anchor: 'where("viewers.org", "array-contains", orgId)',
     date: "2026-11-20",
     reason: "Admin transaction syncing member editors.users across legacy viewers.org models during membership changes."
@@ -128,7 +128,7 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
   {
     id: "ORG-INVITATIONS-CAPACITY-CHECK",
     file: "functions/src/orgMembers.ts",
-    line: 147,
+    line: 263,
     anchor: "tx.get(invitationsCol)",
     date: "2026-11-20",
     reason: "Admin transaction counting pending org invitations (bounded <= seatLimit 1..150) during createInvitation."
