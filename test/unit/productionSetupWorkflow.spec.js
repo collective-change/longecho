@@ -82,4 +82,21 @@ describe("Production Setup Workflow & Secrets (MIPA-28)", () => {
     // Any call to versions access must redirect stdout to /dev/null
     expect(checkSecretsStep).toMatch(/versions access latest.*>\/dev\/null/);
   });
+
+  it("gates OPS_PROJECTION_WRITER_KEY secret binding behind ENABLE_OPS_PROJECTION_SECRET (todo573)", () => {
+    const projectionSrcPath = path.resolve(
+      __dirname,
+      "../../functions/src/ops/aiUsageProjection.ts"
+    );
+    const projectionSrc = fs.readFileSync(projectionSrcPath, "utf8");
+    expect(projectionSrc).toContain("isOpsProjectionSecretEnabled()");
+    expect(projectionSrc).toMatch(
+      /isOpsProjectionSecretEnabled\(\)\s*\?\s*defineSecret\(["']OPS_PROJECTION_WRITER_KEY["']\)/
+    );
+
+    const envExamplePath = path.resolve(__dirname, "../../functions/.env.example");
+    const envExample = fs.readFileSync(envExamplePath, "utf8");
+    expect(envExample).toContain("ENABLE_OPS_PROJECTION_SECRET=false");
+    expect(envExample).not.toMatch(/^ENABLE_OPS_PROJECTION_SECRET=true/m);
+  });
 });
