@@ -167,6 +167,7 @@ import { useOrgsStore } from "@/store/store-orgs";
 import { httpsCallable } from "firebase/functions";
 import { firebaseFunctions } from "@/boot/firebase";
 import { FEEDBACK_URL } from "@/utils/util-links";
+import { GLOSSARY_TERMS } from "@/utils/glossaryShortcuts";
 
 export default {
   name: "PageHelp",
@@ -195,20 +196,7 @@ export default {
       },
       sections: ["Org", "Model", "Actions", "Achieve"],
       icons: ["groups", "share", "wb_incandescent", "checklist"],
-      glossary: [
-        "factor",
-        "shortName",
-        "formula",
-        "unit",
-        "link",
-        "delay",
-        "step",
-        "keyFactors",
-        "action",
-        "impact",
-        "netBenefit",
-        "leverage"
-      ]
+      glossary: GLOSSARY_TERMS.map((t) => t.id)
     };
   },
   methods: {

@@ -577,7 +577,71 @@ export default {
     action: { term: "行動", text: "組織可以做的一件事，包含所需工時和金錢的估計。" },
     impact: { term: "影響", text: "行動如何改變一個因素：改變多少、持續多久。" },
     netBenefit: { term: "淨效益", text: "行動對組織和世界的效益減去成本，隨時間加總，越晚的年份權重略低。" },
-    leverage: { term: "效應比", text: "行動的淨效益相對於它的成本有多大。效應比對淨效益具二次敏感度，高度獎勵以精簡之直接投入獲取龐大成果之方案。" }
+    leverage: { term: "效應比", text: "行動的淨效益相對於它的成本有多大。效應比對淨效益具二次敏感度，高度獎勵以精簡之直接投入獲取龐大成果之方案。" },
+    tension: { term: "組織張力", text: "「現況（What is）」與「願景潛能（What could be）」之間的動態落差。透過張力覺察需要改變之處，並彈性連結多項行動來消解。" },
+    lever: { term: "槓桿點", text: "系統中的關鍵介入位置（例如核心因素、反饋規則或系統目標），在此投入精準行動可帶動遠超投入比例的整體改善。" },
+    causalLoop: { term: "因果反饋迴路", text: "由多個因素首尾相連形成的因果循環。增強迴路（R）會不斷放大成長或衰退動能，調節迴路（B）則會將系統拉回目標或受限於瓶頸。" }
+  },
+
+  glossaryDrawer: {
+    title: "因果概念詞彙與快捷鍵",
+    subtitle: "隨時按 ? 鍵開啟或關閉此指南",
+    tooltip: "因果概念詞彙與快捷鍵 (?)",
+    toggleAria: "開啟或關閉因果概念詞彙與快捷鍵抽屜",
+    menuLabel: "名詞解釋與快捷鍵",
+    menuCaption: "因果概念、公式與 ? 指南",
+    searchPlaceholder: "搜尋概念、公式或快捷鍵...",
+    tabConcepts: "核心概念",
+    tabShortcuts: "快捷鍵",
+    categoryAll: "全部",
+    categoryModeling: "建模基礎",
+    categoryDynamics: "系統動態",
+    categoryActions: "行動與效應比",
+    formulaLabel: "公式",
+    delayFormulaNote: "引用前一個時間步（dt）的因素值，起始值為 0，可用於模擬累積效應或打破同時間步循環依賴。",
+    causalLoopFormulaNote: "R 迴路會放大動能；B 迴路會形成限制或穩定機制。當因素互相依賴時，請在其中一條連線上使用 delay()。",
+    leverageFormulaNote: "C 為尚須投入之直接成本，E 為間接或外部成本。當直接成本 C <= 0 時，效應比為未定義。",
+    noResults: "找不到符合的概念或快捷鍵。",
+    clearFilters: "清除篩選條件",
+    fullHelpLink: "前往完整說明與支援頁面",
+    footerHint: "提示：按 ? 切換抽屜、按 / 聚焦搜尋、按 Esc 關閉",
+    shortcuts: {
+      toggleGlossary: {
+        label: "切換詞彙與快捷鍵指南",
+        description: "在任何頁面（非輸入欄位內）快速開啟或關閉此行內指南。",
+        context: "全域"
+      },
+      closeDrawer: {
+        label: "關閉抽屜或對話框",
+        description: "關閉開啟中的因果詞彙抽屜或目前對話框。",
+        context: "全域"
+      },
+      focusSearch: {
+        label: "聚焦詞彙搜尋欄",
+        description: "抽屜開啟時，直接將游標移至搜尋輸入框。",
+        context: "詞彙抽屜"
+      },
+      generateProposal: {
+        label: "生成 AI 行動提案",
+        description: "在新增行動視窗中，依描述草擬行動與因果影響。",
+        context: "新增行動視窗"
+      },
+      zoomGraph: {
+        label: "縮放因果關係圖",
+        description: "在模型畫布上滾動滑鼠滾輪或觸控板以放大或縮小視圖。",
+        context: "模型畫布"
+      },
+      panDragGraph: {
+        label: "平移畫布或移動因素",
+        description: "拖曳畫布空白處以平移，或拖曳因素圓圈重新定位。",
+        context: "模型畫布"
+      },
+      factorContextMenu: {
+        label: "因素快速操作選單",
+        description: "在關係圖上右鍵點擊因素，快速檢視、建立連結或編輯。",
+        context: "模型畫布"
+      }
+    }
   },
 
   // plain wording for actions

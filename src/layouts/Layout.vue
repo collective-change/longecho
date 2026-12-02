@@ -117,6 +117,20 @@
             :label="$t('Login')"
           />
           <q-btn
+            v-if="glossaryDrawerEnabled"
+            round
+            dense
+            flat
+            color="grey-8"
+            icon="help_outline"
+            data-testid="header-glossary-btn"
+            :aria-label="$t('glossaryDrawer.toggleAria')"
+            :aria-expanded="String(glossaryDrawerOpen)"
+            @click="toggleGlossaryDrawer('header_button')"
+          >
+            <q-tooltip>{{ $t("glossaryDrawer.tooltip") }}</q-tooltip>
+          </q-btn>
+          <q-btn
             flat
             round
             dense
@@ -173,6 +187,22 @@
 
             <q-separator class="q-my-md" />
           </template>
+
+          <q-item
+            v-if="glossaryDrawerEnabled"
+            v-ripple
+            clickable
+            data-testid="mobile-glossary-item"
+            @click="openGlossaryFromMenu"
+          >
+            <q-item-section avatar>
+              <q-icon color="grey" name="menu_book" />
+            </q-item-section>
+            <q-item-section>
+              <q-item-label>{{ $t("glossaryDrawer.menuLabel") }}</q-item-label>
+              <q-item-label caption>{{ $t("glossaryDrawer.menuCaption") }}</q-item-label>
+            </q-item-section>
+          </q-item>
 
           <q-item
             v-for="link in visibleDrawerLinks2"
@@ -258,6 +288,11 @@
     <q-page-container>
       <router-view />
     </q-page-container>
+
+    <glossary-drawer
+      v-if="glossaryDrawerEnabled"
+      v-model="glossaryDrawerOpen"
+    />
   </q-layout>
 </template>
 
@@ -273,13 +308,18 @@ import { useTensionsStore } from "@/store/store-tensions";
 import { openURL } from "quasar";
 import { firebaseApp, firebaseDb, firebaseAuth } from "@/boot/firebase";
 import UnreadMessages from "@/components/Chats/UnreadMessages.vue";
+import GlossaryDrawer from "@/components/Help/GlossaryDrawer.vue";
 import { FEEDBACK_URL } from "@/utils/util-links";
+import { isFeatureEnabled } from "@/utils/featureFlags";
+import { isGlossaryToggleEvent, isDrawerEscapeEvent } from "@/utils/glossaryShortcuts";
+import { logger } from "@/utils/logger";
 //import { version } from "../../package.json";
 
 export default {
   name: "MyLayout",
   components: {
     "unread-messages": UnreadMessages,
+    "glossary-drawer": GlossaryDrawer,
   },
   data() {
     return {
@@ -295,6 +335,7 @@ export default {
       ],
 
       rightDrawerOpen: false, //this.$q.platform.is.desktop,
+      glossaryDrawerOpen: false,
 
       links1: [{ icon: "home", text: "Home", to: "/orgs" }],
       links2: [
@@ -324,6 +365,13 @@ export default {
     visibleDrawerLinks2() {
       if (this.loggedIn) return this.links2;
       return this.links2.filter((link) => link.to !== "/settings");
+    },
+
+    glossaryDrawerEnabled() {
+      return isFeatureEnabled("inlineGlossaryDrawer", {
+        orgId: this.currentOrg ? this.currentOrg.id : null,
+        userId: this.userId || null,
+      });
     },
 
     currentRoute() {
@@ -572,6 +620,46 @@ export default {
       useModelStore(this.$pinia).unbindNodes();
       //useCalcResultsStore(this.$pinia).unbindBaseline();
     },
+    toggleGlossaryDrawer(source = "button") {
+      if (!this.glossaryDrawerEnabled) return;
+      this.glossaryDrawerOpen = !this.glossaryDrawerOpen;
+      if (this.glossaryDrawerOpen) {
+        this.rightDrawerOpen = false;
+      }
+      logger.info("Glossary drawer toggled", {
+        action: "glossary_drawer_toggle",
+        open: this.glossaryDrawerOpen,
+        source,
+        route: this.$route?.path || null,
+      });
+    },
+    openGlossaryFromMenu() {
+      if (!this.glossaryDrawerEnabled) return;
+      this.rightDrawerOpen = false;
+      this.glossaryDrawerOpen = true;
+      logger.info("Glossary drawer opened from menu", {
+        action: "glossary_drawer_toggle",
+        open: true,
+        source: "mobile_menu",
+        route: this.$route?.path || null,
+      });
+    },
+    onGlobalKeydown(event) {
+      if (!this.glossaryDrawerEnabled) return;
+      if (isGlossaryToggleEvent(event)) {
+        event.preventDefault();
+        this.toggleGlossaryDrawer("keyboard_shortcut");
+      } else if (this.glossaryDrawerOpen && isDrawerEscapeEvent(event)) {
+        event.preventDefault();
+        this.glossaryDrawerOpen = false;
+        logger.info("Glossary drawer closed", {
+          action: "glossary_drawer_toggle",
+          open: false,
+          source: "escape_key",
+          route: this.$route?.path || null,
+        });
+      }
+    },
   },
   created() {
     this.bindPublicData();
@@ -609,8 +697,10 @@ export default {
     } else {
       this.lang = "en-us";
     }
+    window.addEventListener("keydown", this.onGlobalKeydown);
   },
   beforeUnmount() {
+    window.removeEventListener("keydown", this.onGlobalKeydown);
     this.unbindAllOrgRelatedData();
     this.unbindPublicData();
     useUsersStore(this.$pinia).unbindCurrentUser();
