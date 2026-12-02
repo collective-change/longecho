@@ -10,7 +10,7 @@ describe("todo551: Granular RBAC Firestore Rules Matrix (Emulator Verified)", { 
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-rbac",
       firestore: {
         host: "127.0.0.1",
         port: 5002,
@@ -302,5 +302,5 @@ describe("todo551: Granular RBAC Firestore Rules Matrix (Emulator Verified)", { 
         updatedBy: "editor-1"
       })
     );
-  });
+  }, 60000);
 });

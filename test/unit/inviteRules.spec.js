@@ -14,7 +14,7 @@ describe("MIPA-18: Invitations & Early Access Rules (Emulator Verified)", { time
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-invite",
       firestore: {
         host: "127.0.0.1",
         port: 5002,

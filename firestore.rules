@@ -324,8 +324,8 @@ service cloud.firestore {
 
     function hasValidActorProvenanceOnUpdate(existing, incoming) {
       let changed = incoming.diff(existing).affectedKeys();
-      return (!changed.hasAny(['updatedBy']) || incoming.updatedBy == null || incoming.updatedBy == request.auth.uid)
-        && (!changed.hasAny(['createdBy']) || !('createdBy' in existing) || incoming.createdBy == existing.createdBy);
+      return (!changed.hasAny(['updatedBy']) || !('updatedBy' in incoming) || incoming.updatedBy == null || incoming.updatedBy == request.auth.uid)
+        && (!changed.hasAny(['createdBy']) || !('createdBy' in existing) || ('createdBy' in incoming && incoming.createdBy == existing.createdBy));
     }
 
     function canCreateModel(modelData) {

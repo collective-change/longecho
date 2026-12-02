@@ -21,6 +21,7 @@ const { getFirestore: getAdminFirestore } = reqFromFunctions("firebase-admin/fir
 
 // Ensure Admin SDK targets the local Firestore Emulator on port 5002
 process.env.FIRESTORE_EMULATOR_HOST = process.env.FIRESTORE_EMULATOR_HOST || "127.0.0.1:5002";
+const EMULATOR_PROJECT_ID = "demo-mipa-ops";
 
 describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migration & Offline Semantics (Emulator Verified)", { timeout: 60000 }, () => {
   let testEnv;
@@ -31,7 +32,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: EMULATOR_PROJECT_ID,
       firestore: {
         host: "127.0.0.1",
         port: 5002,
@@ -39,7 +40,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
       }
     });
 
-    adminApp = initAdminApp({ projectId: "demo-mipa" }, `ops-admin-test-${Date.now()}`);
+    adminApp = initAdminApp({ projectId: EMULATOR_PROJECT_ID }, `ops-admin-test-${Date.now()}`);
     adminDb = getAdminFirestore(adminApp);
     opsModule = await import("../../functions/src/ops/opsStoreManager.ts");
   }, 60000);
@@ -131,7 +132,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
       );
       expect(digestForgeErr.code).toContain("permission-denied");
     }
-  });
+  }, 60000);
 
   it("AC2 & AC4: migrates items idempotently on real Firestore Emulator and preserves published board counts", async () => {
     await testEnv.clearFirestore();
@@ -197,7 +198,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
     expect(boardView.meta.card_count).toBe(3);
     expect(boardView.meta.counts).toContain("ENGINEERING:2");
     expect(boardView.meta.counts).toContain("RECENTLY CLOSED:1");
-  });
+  }, 60000);
 
   it("AC3: polls the digest in EXACTLY ONE Firestore document read and detects write-gate updates", async () => {
     await testEnv.clearFirestore();
@@ -247,7 +248,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
     expect(poll3.digest.counts.items).toBe(16);
     expect(metrics.docGets).toBe(3);
     expect(metrics.collectionQueries).toBe(0);
-  });
+  }, 60000);
 
   it("AC5: offline write either fails with NAMED OpsWriteOfflineError or retries across forced disconnect/reconnect and lands EXACTLY ONCE", async () => {
     await testEnv.clearFirestore();
@@ -326,7 +327,7 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
     expect(countsAfter.transitions).toBe(1);
     expect(countsAfter.relations).toBe(1);
     expect(countsAfter.board_cards).toBe(1);
-  });
+  }, 60000);
 
   it("passes the MIPA-45 unbounded Firestore read static guard with zero violations", () => {
     const sourcePath = path.resolve(process.cwd(), "functions/src/ops/opsStoreManager.ts");

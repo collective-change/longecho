@@ -380,7 +380,9 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
 });
 
 describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeout: 60000 }, () => {
+  const EMULATOR_PROJECT_ID = "demo-mipa-seat-gate";
   let testEnv;
+  let adminApp;
   let adminDb;
   let createInvitation;
   let acceptInvitation;
@@ -389,7 +391,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     process.env.FIRESTORE_EMULATOR_HOST = "127.0.0.1:5002";
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: EMULATOR_PROJECT_ID,
       firestore: {
         host: "127.0.0.1",
         port: 5002,
@@ -397,12 +399,13 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
       }
     });
 
-    const { initializeApp, getApps } = requireFromFunctions("firebase-admin/app");
+    const { initializeApp, getApps, deleteApp } = requireFromFunctions("firebase-admin/app");
     const { getFirestore } = requireFromFunctions("firebase-admin/firestore");
-    if (!getApps().length) {
-      initializeApp({ projectId: "demo-mipa" });
+    for (const existingApp of getApps()) {
+      await deleteApp(existingApp);
     }
-    adminDb = getFirestore();
+    adminApp = initializeApp({ projectId: EMULATOR_PROJECT_ID });
+    adminDb = getFirestore(adminApp);
 
     vi.resetModules();
     ({ createInvitation, acceptInvitation } = await import("../../functions/src/orgMembers"));
@@ -411,6 +414,11 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
   afterAll(async () => {
     if (testEnv) {
       await testEnv.cleanup();
+    }
+    if (adminApp) {
+      const { deleteApp } = requireFromFunctions("firebase-admin/app");
+      await deleteApp(adminApp);
+      adminApp = null;
     }
   }, 30000);
 
@@ -476,7 +484,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
       const invitesSnap = await getDocs(collection(db, `orgs/${orgId}/invitations`));
       expect(invitesSnap.docs).toHaveLength(4);
     });
-  });
+  }, 60000);
 
   it("counts existing org members toward seatLimit: 5 and refuses the 6th seat on both createInvitation and acceptInvitation", async () => {
     const orgId = `org-mipa67-members-${Date.now()}`;
@@ -547,5 +555,5 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
       code: "failed-precondition",
       message: expect.stringMatching(/reached its seat limit \(5\)/)
     });
-  });
+  }, 60000);
 });
