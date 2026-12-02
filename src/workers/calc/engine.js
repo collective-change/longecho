@@ -16,6 +16,10 @@ import {
 } from "@/utils/counterfactual";
 import { createUnitRegistry, isDimensionalMismatchError } from "./units";
 import { logger } from "@/utils/logger";
+import {
+  computeCumulativeCashSeries,
+  evaluateRunwayFromCashFlows
+} from "@/utils/runwayInvariant";
 
 /**
  * @param {object} ports
@@ -228,6 +232,11 @@ export function createCalcEngine(ports) {
           effectiveChainedCostsAndImpactsExcludingSelf:
             branchAndBlockeesResults.effectiveChainedCostsAndImpactsExcludingSelf,
           guardrailViolations,
+          runwayBreach: actionEffectiveResults.actionResultsNumbers.runwayBreach,
+          disqualificationTag:
+            actionEffectiveResults.actionResultsNumbers.disqualificationTag,
+          runwayEvaluation:
+            actionEffectiveResults.actionResultsNumbers.runwayEvaluation,
           calcDate: sim.scope.calcDate,
           startTimeS: sim.scope.initialTimeS
           //calcTimeMs: calcTimeMs,
@@ -444,7 +453,11 @@ export function createCalcEngine(ports) {
         action.saveResultsOnDevice,
         action.nodeIdsToChart
       );
+      const triggersNewRunwayBreach =
+        !actionResults.actionResultsNumbers.runwayBreach &&
+        testActionResults.actionResultsNumbers.runwayBreach;
       if (
+        !triggersNewRunwayBreach &&
         testActionResults.actionResultsNumbers.actionLeverage != null &&
         (highestLeverageFound == null ||
           testActionResults.actionResultsNumbers.actionLeverage >
@@ -1099,6 +1112,65 @@ export function createCalcEngine(ports) {
         ? (treatmentStatus === VALUE_FLAGS.MEASURED ? "both" : "counterfactual")
         : (treatmentStatus === VALUE_FLAGS.MEASURED ? "treatment" : "none (declared)");
 
+    // Evaluate cash runway invariant across simulation time steps
+    const stepCount = Array.isArray(timeSPoints) ? timeSPoints.length : 0;
+    const ifDoneStepCashFlows = [];
+    const ifNotDoneStepCashFlows = [];
+    for (let i = 0; i < stepCount; i++) {
+      ifDoneStepCashFlows.push(
+        (Number(ifDoneOrgBenefitSeries?.[i]) || 0) -
+          (Number(ifDoneOrgCostSeries?.[i]) || 0)
+      );
+      ifNotDoneStepCashFlows.push(
+        (Number(ifNotDoneOrgBenefitSeries?.[i]) || 0) -
+          (Number(ifNotDoneOrgCostSeries?.[i]) || 0)
+      );
+    }
+
+    const runwayEvaluation = sim.runwayGuardEnabled
+      ? evaluateRunwayFromCashFlows({
+          stepCashFlows: ifDoneStepCashFlows,
+          baselineStepCashFlows: ifNotDoneStepCashFlows,
+          timeSPoints,
+          simulationParams: sim.params || {},
+          modelCurrency: sim.orgCurrency || "USD",
+          exchangeRates: sim.data?.exchangeRates || null,
+          mathInstance: math
+        })
+      : {
+          configured: false,
+          breached: false,
+          status: "unconfigured",
+          disqualificationTag: null,
+          disqualificationTags: [],
+          isDisqualified: false,
+          rankingStatus: "ELIGIBLE",
+          minCumulativeCash: null,
+          minCashStepIndex: 0,
+          minCashTimeS: null,
+          floorAmount: null,
+          floorCurrency: null,
+          floorInModelCurrency: null,
+          modelCurrency: sim.orgCurrency || "USD",
+          safetyMargin: null,
+          safetyMarginInFloorCurrency: null,
+          warningBuffer: null,
+          belowBuffer: false,
+          isActionCaused: false,
+          cumulativeCashSeries: [],
+          marginalCashFlowSeries: []
+        };
+
+    if (runwayEvaluation.breached) {
+      logger.info("Action flagged with RUNWAY_BREACH", {
+        orgId,
+        modelId: sim.data?.modelId,
+        minCumulativeCash: runwayEvaluation.minCumulativeCash,
+        floorInModelCurrency: runwayEvaluation.floorInModelCurrency,
+        modelCurrency: runwayEvaluation.modelCurrency
+      });
+    }
+
     const roiResults = {
       outstandingDirectCosts,
       rawMarginalOrgBenefitNpv,
@@ -1119,6 +1191,15 @@ export function createCalcEngine(ports) {
       netSocialBenefitNpv,
       sroiRatio,
       sroiAdjustmentFactor,
+      runwayBreach: runwayEvaluation.breached,
+      disqualificationTag: runwayEvaluation.disqualificationTag,
+      disqualificationTags: runwayEvaluation.disqualificationTags,
+      isDisqualified: runwayEvaluation.isDisqualified,
+      rankingStatus: runwayEvaluation.rankingStatus,
+      runwayMinCash: runwayEvaluation.minCumulativeCash,
+      runwaySafetyMargin: runwayEvaluation.safetyMargin,
+      runwayFloorInModelCurrency: runwayEvaluation.floorInModelCurrency,
+      runwayEvaluation,
       counterfactualStatus,
       counterfactualMethod: counterfactual?.method || null,
       counterfactualMethodLabel: methodLabel,
@@ -1477,6 +1558,24 @@ export function createCalcEngine(ports) {
       nodesUnit[node.id] = node.unit;
     });
 
+    const orgBenefitSeries = sim.roleNodes?.orgBenefit
+      ? resultTimeSeriesNodesValues[sim.roleNodes.orgBenefit]
+      : null;
+    const orgCostSeries = sim.roleNodes?.orgCost
+      ? resultTimeSeriesNodesValues[sim.roleNodes.orgCost]
+      : null;
+    const baselineTimeSPoints = sim.scope.timeSeries.timeSPoints || [];
+    const baselineCashFlowSeries = baselineTimeSPoints.map(
+      (_, i) =>
+        (Number(orgBenefitSeries?.[i]) || 0) -
+        (Number(orgCostSeries?.[i]) || 0)
+    );
+    const { cumulativeCashSeries: baselineCumulativeCashSeries } =
+      computeCumulativeCashSeries(
+        baselineCashFlowSeries,
+        sim.params?.initialCashBalance || 0
+      );
+
     const results = {
       resultsType: "baseline",
       modelId: sim.data.modelId,
@@ -1487,6 +1586,8 @@ export function createCalcEngine(ports) {
       timeSPoints: sim.scope.timeSeries.timeSPoints,
       nodesValues: resultTimeSeriesNodesValues,
       nodesUnit,
+      baselineCashFlowSeries,
+      baselineCumulativeCashSeries,
       calcTimeLog: sim.calcTimeLog,
       calcTimeStages: calcTimeStages,
       calcTimeMs: calcTimeMs
@@ -1599,6 +1700,12 @@ export function createCalcEngine(ports) {
       data.simulationParams?.currency ||
       (data.exchangeRates && data.exchangeRates.base) ||
       "USD";
+    sim.orgCurrency = orgCurrency;
+    sim.runwayGuardEnabled = isFeatureEnabled(
+      "runwayInvariantGuard",
+      { orgId: data.orgId, userId: data.currentUserId },
+      true
+    );
     if (Array.isArray(data.modelNodes)) {
       data.modelNodes.forEach(node => {
         if (node && isCurrencyRoleNode(node, data.roleNodes)) {
@@ -3067,6 +3174,14 @@ export function createCalcEngine(ports) {
     if (changedSignificantly(newObj, oldObj, "marginalNetTotalBenefitNpv"))
       return true;
     if (changedSignificantly(newObj, oldObj, "marginalTotalCostNpv")) return true;
+    if (Boolean(newObj.runwayBreach) !== Boolean(oldObj.runwayBreach))
+      return true;
+    if (
+      (newObj.disqualificationTag || null) !==
+      (oldObj.disqualificationTag || null)
+    )
+      return true;
+    if (changedSignificantly(newObj, oldObj, "runwaySafetyMargin")) return true;
     return false;
   }
 

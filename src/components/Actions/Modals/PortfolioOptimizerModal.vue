@@ -96,6 +96,50 @@
 
               <q-separator class="q-my-sm" />
 
+              <!-- Dynamic Cash Runway Floor -->
+              <div class="q-mb-md" data-testid="portfolio-runway-controls">
+                <div class="text-caption text-weight-bold text-primary row items-center q-mb-xs">
+                  <q-icon name="shield" class="q-mr-xs" size="16px" />
+                  {{ $t("portfolioRunwayConstraintTitle") }}
+                </div>
+                <div class="row q-col-gutter-xs">
+                  <div class="col-7">
+                    <q-input
+                      v-model.number="localRunwayFloorAmount"
+                      dense
+                      outlined
+                      clearable
+                      type="number"
+                      step="any"
+                      :label="$t('runwayFloorAmountLabel')"
+                      data-testid="portfolio-runway-floor-input"
+                    />
+                  </div>
+                  <div class="col-5">
+                    <q-select
+                      v-model="localRunwayFloorCurrency"
+                      dense
+                      outlined
+                      :options="currencyOptions"
+                      :label="$t('runwayFloorCurrencyLabel')"
+                      data-testid="portfolio-runway-currency-select"
+                    />
+                  </div>
+                </div>
+                <div
+                  v-if="convertedRunwayFloor.configured && convertedRunwayFloor.floorCurrency !== currency"
+                  class="text-caption text-grey-7 q-mt-xs"
+                  data-testid="portfolio-runway-converted-floor"
+                >
+                  {{ $t("runwayConvertedFloorLabel") }}:
+                  <span class="text-weight-bold text-grey-9">
+                    {{ formatNumber(convertedRunwayFloor.floorInTargetCurrency, 2) }} {{ currency }}
+                  </span>
+                </div>
+              </div>
+
+              <q-separator class="q-my-sm" />
+
               <!-- Department hours caps -->
               <q-expansion-item
                 dense
@@ -198,6 +242,100 @@
               </div>
             </q-card>
 
+            <!-- Cash Runway Safety Margin Indicator -->
+            <q-card
+              v-if="result.runwayStatus && result.runwayStatus.configured"
+              flat
+              bordered
+              class="bg-white q-pa-md q-mb-md rounded-borders"
+              data-testid="portfolio-runway-indicator"
+            >
+              <div class="row items-center justify-between q-mb-sm">
+                <div class="text-subtitle2 text-weight-bold text-grey-8 row items-center">
+                  <q-icon
+                    :name="result.runwayStatus.breached ? 'gpp_bad' : result.runwayStatus.belowBuffer ? 'warning' : 'verified_user'"
+                    class="q-mr-xs"
+                    :color="result.runwayStatus.breached ? 'negative' : result.runwayStatus.belowBuffer ? 'warning' : 'positive'"
+                  />
+                  {{ $t("runwaySafetyIndicatorTitle") }}
+                </div>
+                <q-badge
+                  :color="result.runwayStatus.breached ? 'negative' : result.runwayStatus.belowBuffer ? 'warning' : 'positive'"
+                  :text-color="result.runwayStatus.belowBuffer ? 'dark' : 'white'"
+                  class="text-weight-bold"
+                  data-testid="portfolio-runway-status-badge"
+                >
+                  {{
+                    result.runwayStatus.breached
+                      ? $t("runwayBreachTag")
+                      : result.runwayStatus.belowBuffer
+                        ? $t("runwayWarningBadge")
+                        : $t("runwaySafeBadge")
+                  }}
+                </q-badge>
+              </div>
+              <q-banner
+                v-if="result.runwayStatus.breached || result.runwayStatus.belowBuffer"
+                dense
+                rounded
+                class="q-mb-sm text-caption"
+                :class="result.runwayStatus.breached ? 'bg-red-1 text-negative' : 'bg-amber-1 text-amber-10'"
+              >
+                {{
+                  result.runwayStatus.breached
+                    ? $t("portfolioRunwayBreachNotice")
+                    : $t("runwayWarningAlertText")
+                }}
+              </q-banner>
+              <div class="row q-col-gutter-sm q-mb-sm">
+                <div class="col-4">
+                  <div class="bg-grey-1 q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">{{ $t("runwayMinProjectedCash") }}</div>
+                    <div
+                      class="text-weight-bold"
+                      :class="result.runwayStatus.breached ? 'text-negative' : 'text-grey-9'"
+                    >
+                      {{ formatNumber(result.runwayStatus.minCumulativeCash, 2) }} {{ currency }}
+                    </div>
+                  </div>
+                </div>
+                <div class="col-4">
+                  <div class="bg-grey-1 q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">{{ $t("runwayConfiguredFloor") }}</div>
+                    <div class="text-weight-bold text-grey-9">
+                      {{ formatNumber(result.runwayStatus.floorInModelCurrency, 2) }} {{ currency }}
+                    </div>
+                  </div>
+                </div>
+                <div class="col-4">
+                  <div class="bg-grey-1 q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">
+                      {{ result.runwayStatus.breached ? $t("runwayDeficitLabel") : $t("runwaySafetyMarginLabel") }}
+                    </div>
+                    <div
+                      class="text-weight-bold"
+                      :class="result.runwayStatus.breached ? 'text-negative' : result.runwayStatus.belowBuffer ? 'text-warning' : 'text-positive'"
+                    >
+                      {{
+                        formatNumber(
+                          result.runwayStatus.breached
+                            ? Math.abs(result.runwayStatus.safetyMargin)
+                            : result.runwayStatus.safetyMargin,
+                          2
+                        )
+                      }} {{ currency }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <q-linear-progress
+                :value="runwayProgressValue"
+                rounded
+                size="8px"
+                :color="result.runwayStatus.breached ? 'negative' : result.runwayStatus.belowBuffer ? 'warning' : 'positive'"
+              />
+            </q-card>
+
             <!-- Recommended Actions Table -->
             <q-card flat bordered class="bg-white rounded-borders q-mb-md">
               <div class="row items-center justify-between q-pa-sm border-bottom">
@@ -270,7 +408,12 @@
 <script>
 import { formatNumber } from "@/utils/util-formatNumber";
 import { useOrgsStore } from "@/store/store-orgs";
+import { useModelStore } from "@/store/store-model";
+import { useAdHocDocsStore } from "@/store/store-adHocDocs";
+import { useCalcResultsStore } from "@/store/store-calcResults";
+import { getOrderedCurrencies } from "@/components/Orgs/Modals/Shared/ModalOrgCurrency.vue";
 import { solvePortfolioOptimization, DEFAULT_DEPARTMENTS } from "@/utils/portfolioOptimizer";
+import { resolveRunwayFloorInCurrency } from "@/utils/runwayInvariant";
 
 export default {
   props: {
@@ -281,6 +424,22 @@ export default {
     actions: {
       type: Array,
       default: () => []
+    },
+    runwayFloorAmount: {
+      type: Number,
+      default: null
+    },
+    runwayFloorCurrency: {
+      type: String,
+      default: null
+    },
+    exchangeRates: {
+      type: Object,
+      default: null
+    },
+    baselineCashFlowSeries: {
+      type: Array,
+      default: null
     }
   },
   emits: ["update:modelValue", "open-brief"],
@@ -289,6 +448,8 @@ export default {
       objective: "benefit",
       maxBudget: 100000,
       maxHours: 500,
+      localRunwayFloorAmount: null,
+      localRunwayFloorCurrency: null,
       deptCaps: {
         executive: null,
         operations: null,
@@ -302,6 +463,36 @@ export default {
     currency() {
       // Like the old optional-chained store lookup, fall back to USD when no store is installed.
       return (this.$pinia && useOrgsStore(this.$pinia).currentOrg?.currency) || "USD";
+    },
+    modelRunwayParams() {
+      return (this.$pinia && useModelStore(this.$pinia).currentModel?.simulationParams) || null;
+    },
+    effectiveExchangeRates() {
+      return (
+        this.exchangeRates ||
+        (this.$pinia && useAdHocDocsStore(this.$pinia).exchangeRates) ||
+        null
+      );
+    },
+    effectiveBaselineCashFlows() {
+      return (
+        this.baselineCashFlowSeries ||
+        (this.$pinia && useCalcResultsStore(this.$pinia).baseline?.baselineCashFlowSeries) ||
+        []
+      );
+    },
+    currencyOptions() {
+      return getOrderedCurrencies(this.effectiveExchangeRates?.rates);
+    },
+    convertedRunwayFloor() {
+      return resolveRunwayFloorInCurrency(
+        {
+          runwayFloorAmount: this.localRunwayFloorAmount,
+          runwayFloorCurrency: this.localRunwayFloorCurrency || this.currency
+        },
+        this.currency,
+        this.effectiveExchangeRates
+      );
     },
     totalCandidateCost() {
       return this.actions.reduce((sum, a) => sum + (Number(a.outstandingDirectCosts ?? a.outstandingDirectCost) || 0), 0);
@@ -327,8 +518,23 @@ export default {
         maxTotalBudget: this.maxBudget,
         maxTotalHours: this.maxHours,
         departmentCaps: this.deptCaps,
-        objective: this.objective
+        objective: this.objective,
+        runwayFloorAmount: this.localRunwayFloorAmount,
+        runwayFloorCurrency: this.localRunwayFloorCurrency || this.currency,
+        modelCurrency: this.currency,
+        exchangeRates: this.effectiveExchangeRates,
+        baselineCashFlowSeries: this.effectiveBaselineCashFlows
       });
+    },
+    runwayProgressValue() {
+      const rs = this.result?.runwayStatus;
+      if (!rs || !rs.configured) return 0;
+      if (rs.breached) return 1;
+      const denom =
+        rs.warningBuffer > 0
+          ? rs.warningBuffer * 2
+          : Math.max(Math.abs(rs.floorInModelCurrency || 0), Math.abs(rs.safetyMargin || 0), 1);
+      return Math.min(1, Math.max(0.08, (Number(rs.safetyMargin) || 0) / denom));
     },
     recommendedColumns() {
       return [
@@ -350,6 +556,49 @@ export default {
     }
   },
   watch: {
+    runwayFloorAmount: {
+      immediate: true,
+      handler(val) {
+        if (val !== undefined && val !== null) {
+          this.localRunwayFloorAmount = Number(val);
+        } else if (
+          this.modelRunwayParams &&
+          this.modelRunwayParams.runwayFloorAmount !== undefined &&
+          this.modelRunwayParams.runwayFloorAmount !== null
+        ) {
+          this.localRunwayFloorAmount = Number(this.modelRunwayParams.runwayFloorAmount);
+        } else {
+          this.localRunwayFloorAmount = null;
+        }
+      }
+    },
+    runwayFloorCurrency: {
+      immediate: true,
+      handler(val) {
+        if (val) {
+          this.localRunwayFloorCurrency = val;
+        } else if (this.modelRunwayParams?.runwayFloorCurrency) {
+          this.localRunwayFloorCurrency = this.modelRunwayParams.runwayFloorCurrency;
+        } else {
+          this.localRunwayFloorCurrency = this.currency;
+        }
+      }
+    },
+    modelRunwayParams: {
+      deep: true,
+      handler(params) {
+        if (
+          (this.runwayFloorAmount === null || this.runwayFloorAmount === undefined) &&
+          params?.runwayFloorAmount !== undefined &&
+          params?.runwayFloorAmount !== null
+        ) {
+          this.localRunwayFloorAmount = Number(params.runwayFloorAmount);
+        }
+        if (!this.runwayFloorCurrency && params?.runwayFloorCurrency) {
+          this.localRunwayFloorCurrency = params.runwayFloorCurrency;
+        }
+      }
+    },
     actions: {
       immediate: true,
       handler(newActions) {
@@ -374,6 +623,9 @@ export default {
       return this.formatDepartment(key);
     },
     formatBottleneckReason(code) {
+      if (code === "runway_breach") {
+        return this.$t("runway_breach");
+      }
       if (code && code.startsWith("dept_bottleneck_")) {
         const deptKey = code.replace("dept_bottleneck_", "");
         return `Exceeds ${this.formatDepartment(deptKey)} limit`;

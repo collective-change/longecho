@@ -428,7 +428,16 @@ export const useActionsStore = defineStore("actions", {
         "parentActionId",
         "blockerActionIds",
         "blockeeActionIds",
-        "targetSituationId"
+        "targetSituationId",
+        "runwayBreach",
+        "disqualificationTag",
+        "disqualificationTags",
+        "isDisqualified",
+        "rankingStatus",
+        "runwayEvaluation",
+        "runwayMinCash",
+        "runwaySafetyMargin",
+        "runwayFloorInModelCurrency"
       ];
       fieldsToStrip.forEach((field) => {
         delete cloned[field];
@@ -787,10 +796,14 @@ export const useActionsStore = defineStore("actions", {
 export default useActionsStore;
 
 function changedSignificantly(newObj, oldObj, propertyName) {
-  if (isNaN(newObj[propertyName]) && !isNaN(oldObj[propertyName])) return true;
-  if (!isNaN(newObj[propertyName]) && isNaN(oldObj[propertyName])) return true;
-  if (Math.abs(newObj[propertyName] / oldObj[propertyName]) > 1.001) return true;
-  if (Math.abs(oldObj[propertyName] / newObj[propertyName]) > 1.001) return true;
+  const vNew = newObj ? newObj[propertyName] : undefined;
+  const vOld = oldObj ? oldObj[propertyName] : undefined;
+  if (vNew === vOld) return false;
+  if ((vNew == null && vOld != null) || (vNew != null && vOld == null)) return true;
+  if (isNaN(vNew) && !isNaN(vOld)) return true;
+  if (!isNaN(vNew) && isNaN(vOld)) return true;
+  if (Math.abs(vNew / vOld) > 1.001) return true;
+  if (Math.abs(vOld / vNew) > 1.001) return true;
   return false;
 }
 
@@ -802,6 +815,11 @@ function resultsNumbersChangedSignificantly(newObj, oldObj) {
     return true;
   }
   if (changedSignificantly(newObj, oldObj, "marginalTotalCostNpv")) return true;
+  if (Boolean(newObj.runwayBreach) !== Boolean(oldObj.runwayBreach)) return true;
+  if ((newObj.disqualificationTag || null) !== (oldObj.disqualificationTag || null)) {
+    return true;
+  }
+  if (changedSignificantly(newObj, oldObj, "runwaySafetyMargin")) return true;
   return false;
 }
 

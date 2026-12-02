@@ -130,6 +130,25 @@
                   </div>
                 </q-tooltip>
               </q-badge>
+              <q-badge
+                v-if="props.row.runwayBreach || props.row.disqualificationTag === 'RUNWAY_BREACH'"
+                color="negative"
+                text-color="white"
+                dense
+                class="q-ml-sm cursor-pointer runway-breach-badge"
+                data-testid="runway-breach-badge"
+              >
+                <q-icon name="gpp_bad" size="xs" class="q-mr-xs" />
+                {{ $t("runwayBreachTag") }}
+                <q-tooltip max-width="320px">
+                  <div class="text-weight-bold q-mb-xs">{{ $t("runwayDisqualifiedBadge") }}</div>
+                  <div>{{ $t("runwayBreachAlertText") }}</div>
+                  <div v-if="props.row.runwayMinCash != null && props.row.runwayFloorInModelCurrency != null" class="q-mt-xs">
+                    {{ $t("runwayMinProjectedCash") }}: {{ formatNumber(props.row.runwayMinCash, 2) }}
+                    vs {{ $t("runwayConfiguredFloor") }}: {{ formatNumber(props.row.runwayFloorInModelCurrency, 2) }}
+                  </div>
+                </q-tooltip>
+              </q-badge>
             </div>
             <div v-if="getActionSubtitle(props.row)" class="text-caption text-grey-6 text-italic">
               {{ getActionSubtitle(props.row) }}
@@ -334,6 +353,21 @@ export default {
             val != null && isFinite(val) ? `${formatNumber(val, 2)}` : "-",
           sortable: true,
           sortBy: "desc",
+          sort: (a, b, rowA, rowB) => {
+            const disqA = Boolean(
+              rowA?.runwayBreach || rowA?.disqualificationTag === "RUNWAY_BREACH"
+            );
+            const disqB = Boolean(
+              rowB?.runwayBreach || rowB?.disqualificationTag === "RUNWAY_BREACH"
+            );
+            if (disqA !== disqB) {
+              // Descending sort puts disqualified actions after eligible actions.
+              return disqA ? -1 : 1;
+            }
+            const numA = a != null && isFinite(a) ? Number(a) : -Infinity;
+            const numB = b != null && isFinite(b) ? Number(b) : -Infinity;
+            return numA - numB;
+          },
         },
         {
           name: "sroiRatio",
@@ -437,6 +471,21 @@ export default {
             val != null && isFinite(val) ? `${formatNumber(val, 2)}` : "-",
           sortable: true,
           sortBy: "desc",
+          sort: (a, b, rowA, rowB) => {
+            const disqA = Boolean(
+              rowA?.runwayBreach || rowA?.disqualificationTag === "RUNWAY_BREACH"
+            );
+            const disqB = Boolean(
+              rowB?.runwayBreach || rowB?.disqualificationTag === "RUNWAY_BREACH"
+            );
+            if (disqA !== disqB) {
+              // Descending sort puts disqualified actions after eligible actions.
+              return disqA ? -1 : 1;
+            }
+            const numA = a != null && isFinite(a) ? Number(a) : -Infinity;
+            const numB = b != null && isFinite(b) ? Number(b) : -Infinity;
+            return numA - numB;
+          },
         },
         {
           name: "effortCompletionRate",

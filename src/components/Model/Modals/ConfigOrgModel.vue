@@ -84,6 +84,42 @@
                 readonly
               />-->
             </div>
+
+            <template v-if="runwayGuardEnabled">
+              <q-separator class="q-my-md" />
+              <div class="text-subtitle2 text-weight-bold text-primary row items-center q-mb-xs">
+                <q-icon name="shield" class="q-mr-xs" size="18px" />
+                {{ $t("runwayInvariantSectionTitle") }}
+              </div>
+              <div class="text-caption text-grey-8 q-mb-sm">
+                {{ $t("runwayInvariantHelp") }}
+              </div>
+              <div class="row q-col-gutter-sm">
+                <div class="col-12 col-sm-7">
+                  <q-input
+                    v-model.number="modelToSubmit.simulationParams.runwayFloorAmount"
+                    :label="$t('runwayFloorAmountLabel')"
+                    :hint="$t('runwayFloorAmountHint')"
+                    type="number"
+                    step="any"
+                    clearable
+                    dense
+                    filled
+                    data-testid="runway-floor-amount-input"
+                  />
+                </div>
+                <div class="col-12 col-sm-5">
+                  <q-select
+                    v-model="modelToSubmit.simulationParams.runwayFloorCurrency"
+                    :options="currencyOptions"
+                    :label="$t('runwayFloorCurrencyLabel')"
+                    dense
+                    filled
+                    data-testid="runway-floor-currency-select"
+                  />
+                </div>
+              </div>
+            </template>
           </q-card-section>
         </div>
         <div class="col" v-if="modelToSubmit.isOrgMainModel">
@@ -555,6 +591,8 @@
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useOrgsStore } from "@/store/store-orgs";
 import { useModelStore } from "@/store/store-model";
+import { useAdHocDocsStore } from "@/store/store-adHocDocs";
+import { getOrderedCurrencies } from "@/components/Orgs/Modals/Shared/ModalOrgCurrency.vue";
 import { httpsCallable } from "firebase/functions";
 import { firebaseFunctions } from "@/boot/firebase";
 import ModalHeader from "@/components/Shared/ModalComponents/ModalHeader.vue";
@@ -618,6 +656,17 @@ export default {
   computed: {
     ...pickState(useOrgsStore, ["currentOrg"]),
     ...pickState(useModelStore, ["currentModel", "nodes"]),
+    ...pickState(useAdHocDocsStore, ["exchangeRates"]),
+    currencyOptions() {
+      return getOrderedCurrencies(this.exchangeRates?.rates);
+    },
+    runwayGuardEnabled() {
+      return isFeatureEnabled(
+        "runwayInvariantGuard",
+        { orgId: this.currentOrg?.id || this.currentModel?.orgId },
+        true
+      );
+    },
     customUnitConversionsEnabled() {
       return isFeatureEnabled(
         "customUnitConversions",
@@ -844,6 +893,23 @@ export default {
     },
     submitModel() {
       const updates = { ...this.modelToSubmit };
+      if (updates.simulationParams) {
+        const rawFloor = updates.simulationParams.runwayFloorAmount;
+        if (
+          rawFloor === "" ||
+          rawFloor === null ||
+          rawFloor === undefined ||
+          !Number.isFinite(Number(rawFloor))
+        ) {
+          updates.simulationParams.runwayFloorAmount = null;
+        } else {
+          updates.simulationParams.runwayFloorAmount = Number(rawFloor);
+        }
+        if (!updates.simulationParams.runwayFloorCurrency) {
+          updates.simulationParams.runwayFloorCurrency =
+            this.currentOrg?.currency || "USD";
+        }
+      }
       if (this.currentModel && "customVariables" in this.currentModel) {
         updates.customVariables = this.currentModel.customVariables;
       }
@@ -870,6 +936,16 @@ export default {
       this.modelToSubmit,
       JSON.parse(JSON.stringify(this.currentModel))
     );
+    if (!this.modelToSubmit.simulationParams || typeof this.modelToSubmit.simulationParams !== "object") {
+      this.modelToSubmit.simulationParams = {};
+    }
+    if (this.modelToSubmit.simulationParams.runwayFloorAmount === undefined) {
+      this.modelToSubmit.simulationParams.runwayFloorAmount = null;
+    }
+    if (!this.modelToSubmit.simulationParams.runwayFloorCurrency) {
+      this.modelToSubmit.simulationParams.runwayFloorCurrency =
+        this.currentOrg?.currency || "USD";
+    }
     if (!this.modelToSubmit.viewers || typeof this.modelToSubmit.viewers !== "object") {
       this.modelToSubmit.viewers = { users: [], emails: [] };
     } else {

@@ -6,6 +6,13 @@
  * without exceeding shared human bandwidth or budget limits.
  */
 
+import {
+  evaluatePortfolioRunway,
+  extractActionCashFlowSeries,
+  resolveRunwayFloorInCurrency,
+  RUNWAY_BREACH_TAG
+} from "@/utils/runwayInvariant";
+
 export const DEFAULT_DEPARTMENTS = [
   { id: "executive", labelEn: "Executive / Leadership", labelZh: "決策與主管辦公室" },
   { id: "operations", labelEn: "Operations & Programs", labelZh: "營運與專案推展" },
@@ -23,10 +30,41 @@ export const DEFAULT_DEPARTMENTS = [
  * @param {number} [constraints.maxTotalHours] - Maximum total work hours across all actions
  * @param {Object} [constraints.departmentCaps] - Map of departmentTag -> max hours
  * @param {string} [constraints.objective='benefit'] - 'benefit' | 'leverage'
+ * @param {number|null} [constraints.runwayFloorAmount] - Minimum cumulative cash balance floor
+ * @param {string} [constraints.runwayFloorCurrency] - Currency of the runway floor
+ * @param {string} [constraints.modelCurrency='USD'] - Base currency of action/model cash flows
+ * @param {Object|null} [constraints.exchangeRates] - Fixer-style FX rates { base, rates }
+ * @param {number[]} [constraints.baselineCashFlowSeries] - Baseline per-step cash flows
+ * @param {number} [constraints.initialCashBalance=0] - Starting cumulative cash balance
+ * @param {number} [constraints.runwayBufferRatio] - Warning buffer ratio above floor
+ * @param {boolean} [constraints.excludeDisqualifiedActions=false] - Reject RUNWAY_BREACH actions
  * @returns {Object} Optimization results and allocation metrics
  */
 export function solvePortfolioOptimization(actions = [], constraints = {}) {
+  const runwayConstraints = {
+    runwayFloorAmount: constraints.runwayFloorAmount,
+    runwayFloorCurrency: constraints.runwayFloorCurrency,
+    modelCurrency: constraints.modelCurrency || "USD",
+    exchangeRates: constraints.exchangeRates || null,
+    baselineCashFlowSeries: Array.isArray(constraints.baselineCashFlowSeries)
+      ? constraints.baselineCashFlowSeries
+      : [],
+    initialCashBalance: Number(constraints.initialCashBalance) || 0,
+    runwayBufferRatio: constraints.runwayBufferRatio
+  };
+
+  const resolvedFloor = resolveRunwayFloorInCurrency(
+    {
+      runwayFloorAmount: runwayConstraints.runwayFloorAmount,
+      runwayFloorCurrency: runwayConstraints.runwayFloorCurrency,
+      initialCashBalance: runwayConstraints.initialCashBalance
+    },
+    runwayConstraints.modelCurrency,
+    runwayConstraints.exchangeRates
+  );
+
   if (!Array.isArray(actions) || actions.length === 0) {
+    const runwayStatus = evaluatePortfolioRunway([], runwayConstraints);
     return {
       selectedActions: [],
       excludedActions: [],
@@ -34,7 +72,8 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
       totalCostNpv: 0,
       totalEffortHrs: 0,
       portfolioLeverage: 0,
-      resourceUtilization: []
+      resourceUtilization: [],
+      runwayStatus
     };
   }
 
@@ -72,7 +111,16 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
       benefit,
       leverage,
       dept,
-      efficiency
+      efficiency,
+      cashFlowSeries: extractActionCashFlowSeries(act),
+      hasExplicitCashFlow: Boolean(
+        Array.isArray(act.cashFlowSeries) ||
+          Array.isArray(act.runwayEvaluation?.marginalCashFlowSeries) ||
+          Array.isArray(act.effectiveResultsNumbers?.runwayEvaluation?.marginalCashFlowSeries)
+      ),
+      isDisqualified: Boolean(
+        act.runwayBreach || act.disqualificationTag === RUNWAY_BREACH_TAG
+      )
     };
   });
 
@@ -93,6 +141,23 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
       const cap = departmentCaps[item.dept];
       if (typeof cap === "number" && cap >= 0 && deptUsage[item.dept] > cap) {
         return { feasible: false, reason: `dept_cap_exceeded_${item.dept}`, dept: item.dept };
+      }
+    }
+
+    if (
+      constraints.excludeDisqualifiedActions === true &&
+      subset.some((item) => item.isDisqualified)
+    ) {
+      return { feasible: false, reason: "runway_breach" };
+    }
+
+    if (resolvedFloor.configured) {
+      const runwayCheck = evaluatePortfolioRunway(
+        subset.map((s) => ({ ...s.original, cashFlowSeries: s.cashFlowSeries })),
+        runwayConstraints
+      );
+      if (!runwayCheck.feasible) {
+        return { feasible: false, reason: "runway_breach", runwayCheck };
       }
     }
 
@@ -225,6 +290,7 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
       if (!check.feasible) {
         if (check.reason === "budget_exceeded") bottleneckReason = "budget_bottleneck";
         else if (check.reason === "total_hours_exceeded") bottleneckReason = "hours_bottleneck";
+        else if (check.reason === "runway_breach") bottleneckReason = "runway_breach";
         else if (check.reason && check.reason.startsWith("dept_cap_exceeded_")) {
           bottleneckReason = `dept_bottleneck_${check.dept}`;
         }
@@ -241,6 +307,8 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
     }
   }
 
+  const runwayStatus = evaluatePortfolioRunway(selectedActions, runwayConstraints);
+
   return {
     selectedActions,
     excludedActions,
@@ -248,6 +316,7 @@ export function solvePortfolioOptimization(actions = [], constraints = {}) {
     totalCostNpv,
     totalEffortHrs,
     portfolioLeverage,
-    resourceUtilization
+    resourceUtilization,
+    runwayStatus
   };
 }

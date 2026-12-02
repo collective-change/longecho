@@ -143,7 +143,7 @@ export const useModelStore = defineStore("model", {
         timeStepNumber: 1,
         timeStepUnit: "months",
         worldToOrgWeightingRatio: 0.5,
-        worldWeightingFactor: 1
+        worldWeightingFactor: 1, runwayFloorAmount: null, runwayFloorCurrency: payload.currency || "USD"
       };
       try {
         await setDoc(doc(firebaseDb, "models", payload.modelId), stampSchemaVersion("models", model));

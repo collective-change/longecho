@@ -44,6 +44,35 @@
             <q-chip outline color="primary"
               >{{ $t("totalRoi") }} {{ uiAction.totalRoi != null ? formatNumber(uiAction.totalRoi, 2) : "-" }}</q-chip
             >
+            <q-chip
+              v-if="runwaySummary.breached"
+              color="negative"
+              text-color="white"
+              icon="gpp_bad"
+              class="text-weight-bold"
+              data-testid="action-runway-breach-badge"
+            >
+              {{ $t("runwayBreachTag") }}
+            </q-chip>
+            <q-chip
+              v-else-if="runwaySummary.configured && runwaySummary.belowBuffer"
+              color="warning"
+              text-color="dark"
+              icon="warning"
+              class="text-weight-bold"
+              data-testid="action-runway-warning-badge"
+            >
+              {{ $t("runwayWarningBadge") }}
+            </q-chip>
+            <q-chip
+              v-else-if="runwaySummary.configured"
+              outline
+              color="positive"
+              icon="verified_user"
+              data-testid="action-runway-safe-badge"
+            >
+              {{ $t("runwaySafeBadge") }}
+            </q-chip>
             <q-btn
               flat
               dense
@@ -568,6 +597,119 @@
             </q-card-section>
           </q-card>
 
+          <!-- Cash Runway Safety Margin Card -->
+          <q-card
+            v-if="runwaySummary.configured || runwaySummary.breached"
+            flat
+            bordered
+            class="q-mt-md bg-grey-1 rounded-borders"
+            data-testid="action-runway-card"
+          >
+            <q-card-section class="q-pb-xs">
+              <div class="row items-center justify-between">
+                <div
+                  class="text-subtitle1 text-weight-bold row items-center"
+                  :class="runwaySummary.breached ? 'text-negative' : runwaySummary.belowBuffer ? 'text-warning' : 'text-positive'"
+                >
+                  <q-icon
+                    :name="runwaySummary.breached ? 'gpp_bad' : runwaySummary.belowBuffer ? 'warning' : 'shield'"
+                    class="q-mr-xs"
+                    size="20px"
+                  />
+                  {{ $t("runwaySafetyIndicatorTitle") }}
+                </div>
+                <q-badge
+                  :color="runwaySummary.breached ? 'negative' : runwaySummary.belowBuffer ? 'warning' : 'positive'"
+                  :text-color="runwaySummary.belowBuffer ? 'dark' : 'white'"
+                  class="text-weight-bold q-px-sm q-py-xs"
+                >
+                  {{
+                    runwaySummary.breached
+                      ? $t("runwayDisqualifiedBadge")
+                      : runwaySummary.belowBuffer
+                        ? $t("runwayWarningBadge")
+                        : $t("runwaySafeBadge")
+                  }}
+                </q-badge>
+              </div>
+            </q-card-section>
+            <q-card-section class="q-pt-xs">
+              <q-banner
+                dense
+                rounded
+                class="q-mb-sm text-caption"
+                :class="runwaySummary.breached ? 'bg-red-1 text-negative' : runwaySummary.belowBuffer ? 'bg-amber-1 text-amber-10' : 'bg-green-1 text-positive'"
+              >
+                {{
+                  runwaySummary.breached
+                    ? $t("runwayBreachAlertText")
+                    : runwaySummary.belowBuffer
+                      ? $t("runwayWarningAlertText")
+                      : $t("runwaySafeAlertText")
+                }}
+              </q-banner>
+              <div class="row q-col-gutter-sm q-mb-sm">
+                <div class="col-12 col-sm-4">
+                  <div class="bg-white q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">{{ $t("runwayMinProjectedCash") }}</div>
+                    <div
+                      class="text-weight-bold"
+                      :class="runwaySummary.breached ? 'text-negative' : 'text-grey-9'"
+                    >
+                      {{ runwaySummary.minCumulativeCash != null ? formatNumber(runwaySummary.minCumulativeCash, 2) : "-" }}
+                      {{ runwaySummary.modelCurrency }}
+                    </div>
+                  </div>
+                </div>
+                <div class="col-12 col-sm-4">
+                  <div class="bg-white q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">{{ $t("runwayConfiguredFloor") }}</div>
+                    <div class="text-weight-bold text-grey-9">
+                      {{ runwaySummary.floorInModelCurrency != null ? formatNumber(runwaySummary.floorInModelCurrency, 2) : "-" }}
+                      {{ runwaySummary.modelCurrency }}
+                    </div>
+                    <div
+                      v-if="runwaySummary.floorCurrency && runwaySummary.floorCurrency !== runwaySummary.modelCurrency"
+                      class="text-caption text-grey-6"
+                    >
+                      ({{ formatNumber(runwaySummary.floorAmount, 2) }} {{ runwaySummary.floorCurrency }})
+                    </div>
+                  </div>
+                </div>
+                <div class="col-12 col-sm-4">
+                  <div class="bg-white q-pa-xs rounded-borders border text-center">
+                    <div class="text-caption text-grey-7">
+                      {{ runwaySummary.breached ? $t("runwayDeficitLabel") : $t("runwaySafetyMarginLabel") }}
+                    </div>
+                    <div
+                      class="text-weight-bold"
+                      :class="runwaySummary.breached ? 'text-negative' : runwaySummary.belowBuffer ? 'text-warning' : 'text-positive'"
+                    >
+                      {{
+                        runwaySummary.safetyMargin != null
+                          ? formatNumber(
+                              runwaySummary.breached
+                                ? Math.abs(runwaySummary.safetyMargin)
+                                : runwaySummary.safetyMargin,
+                              2
+                            )
+                          : "-"
+                      }}
+                      {{ runwaySummary.modelCurrency }}
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <q-linear-progress
+                :value="runwaySummary.progressRatio"
+                :color="runwaySummary.breached ? 'negative' : runwaySummary.belowBuffer ? 'warning' : 'positive'"
+                track-color="grey-3"
+                size="8px"
+                rounded
+              />
+            </q-card-section>
+          </q-card>
+
           <!-- SROI (Social Return on Investment) Analysis Card -->
           <q-card flat bordered class="q-mt-md bg-grey-1 rounded-borders">
             <q-card-section class="q-pb-xs">
@@ -953,6 +1095,7 @@ import SroiImpactMapModal from "@/components/Actions/Modals/SroiImpactMapModal.v
 import ClimatePressureCard from "@/components/Actions/ClimatePressureCard.vue";
 import CounterfactualCard from "@/components/Actions/CounterfactualCard.vue";
 import { calculateSroiMetrics, formatSroiRatio } from "@/utils/sroi";
+import { RUNWAY_BREACH_TAG } from "@/utils/runwayInvariant";
 
 // Equivalent of the old multi-row field helper on "uiAction.<listName>":
 // an array of row objects whose properties get/set uiAction.<listName>[i].<field>.
@@ -1114,6 +1257,65 @@ export default {
         attribution: this.attribution,
         displacement: this.displacement
       });
+    },
+
+    runwaySummary() {
+      const ev =
+        this.uiAction?.runwayEvaluation ||
+        this.uiAction?.effectiveResultsNumbers?.runwayEvaluation ||
+        null;
+      const isBreached = Boolean(
+        ev?.breached ||
+          this.uiAction?.runwayBreach ||
+          this.uiAction?.disqualificationTag === RUNWAY_BREACH_TAG
+      );
+      if (!ev && !isBreached) {
+        return {
+          configured: false,
+          breached: false,
+          belowBuffer: false,
+          status: "unconfigured"
+        };
+      }
+      const modelCurrency =
+        ev?.modelCurrency || this.currentOrg?.currency || "USD";
+      const floorInModel =
+        ev?.floorInModelCurrency ??
+        this.uiAction?.runwayFloorInModelCurrency ??
+        null;
+      const minCash =
+        ev?.minCumulativeCash ?? this.uiAction?.runwayMinCash ?? null;
+      const safetyMargin =
+        ev?.safetyMargin ??
+        this.uiAction?.runwaySafetyMargin ??
+        (minCash !== null && floorInModel !== null ? minCash - floorInModel : null);
+      const belowBuffer = Boolean(!isBreached && ev?.belowBuffer);
+      const status = isBreached ? "breach" : belowBuffer ? "warning" : "safe";
+      const warningBuffer = Number(ev?.warningBuffer) || 0;
+      let progressRatio = 1;
+      if (isBreached) {
+        progressRatio = 1;
+      } else if (safetyMargin !== null) {
+        const denom =
+          warningBuffer > 0
+            ? warningBuffer * 2
+            : Math.max(Math.abs(floorInModel || 0), Math.abs(safetyMargin), 1);
+        progressRatio = Math.min(1, Math.max(0.08, safetyMargin / denom));
+      }
+      return {
+        configured: Boolean(ev?.configured || isBreached),
+        breached: isBreached,
+        belowBuffer,
+        status,
+        disqualificationTag: isBreached ? RUNWAY_BREACH_TAG : null,
+        minCumulativeCash: minCash,
+        floorInModelCurrency: floorInModel,
+        floorAmount: ev?.floorAmount ?? floorInModel,
+        floorCurrency: ev?.floorCurrency || modelCurrency,
+        modelCurrency,
+        safetyMargin,
+        progressRatio
+      };
     },
 
     isOverBudget() {
@@ -1393,6 +1595,15 @@ export default {
         "parentActionId",
         "effectiveChainedCostsAndImpacts",
         "effectiveChainedCostsAndImpactsExcludingSelf",
+        "runwayBreach",
+        "disqualificationTag",
+        "disqualificationTags",
+        "isDisqualified",
+        "rankingStatus",
+        "runwayEvaluation",
+        "runwayMinCash",
+        "runwaySafetyMargin",
+        "runwayFloorInModelCurrency",
       ];
       propertiesToDelete.forEach(
         (propertyName) => delete updates[propertyName]
