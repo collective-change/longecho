@@ -25,7 +25,21 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] }
+      use: {
+        ...devices["Desktop Chrome"],
+        viewport: { width: 1440, height: 1000 }
+      }
+    },
+    {
+      name: "mobile-chromium",
+      testMatch: /user-funnel\.spec\.js/,
+      use: {
+        ...devices["Pixel 5"],
+        browserName: "chromium",
+        viewport: { width: 390, height: 844 },
+        isMobile: true,
+        hasTouch: true
+      }
     }
   ],
   webServer: isLocalTarget

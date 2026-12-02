@@ -1,6 +1,6 @@
 <template>
-  <div style="position: relative">
-    <div id="actionsChart" style="position: relative"></div>
+  <div style="position: relative; max-width: 100%; overflow: hidden;">
+    <div id="actionsChart" style="position: relative; max-width: 100%; overflow: hidden;"></div>
   </div>
 </template>
 
@@ -28,6 +28,11 @@ var maxEstEffortHrs = null,
   minActionLeverage = null,
   maxOwnDirectCost = null;
 
+function getDirectCost(action) {
+  const val = Number(action?.ownDirectCost ?? action?.totalDirectCost ?? action?.estSpending ?? 0);
+  return Number.isFinite(val) && val >= 0 ? val : 0;
+}
+
 export default {
   components: {
     "add-action": AddAction,
@@ -49,13 +54,18 @@ export default {
 
   mounted() {
     //set up svg
+    const fullWidth = width + margin.left + margin.right;
+    const fullHeight = height + margin.top + margin.bottom;
     this.svgInner = d3
       .select("#actionsChart")
       .append("svg")
       .attr("id", "actionsChartSvg")
-      .attr("width", width + margin.left + margin.right)
-      .attr("height", height + margin.top + margin.bottom)
-      //.call(responsify)
+      .attr("viewBox", `0 0 ${fullWidth} ${fullHeight}`)
+      .attr("preserveAspectRatio", "xMidYMid meet")
+      .style("width", "100%")
+      .style("max-width", "100%")
+      .style("height", "auto")
+      .style("display", "block")
       .append("g")
       .attr("transform", "translate(" + margin.left + "," + margin.top + ")");
 
@@ -163,7 +173,7 @@ export default {
               action.estEffortHrs > 0
           )
           .sort(function (a, b) {
-            return b.ownDirectCost - a.ownDirectCost;
+            return getDirectCost(b) - getDirectCost(a);
           });
       else return [];
     },
@@ -253,7 +263,7 @@ export default {
           .exponent(1 / 3)
           .domain([0, maxOwnDirectCost])
           .range([0, 100])
-          .call(this, action.ownDirectCost);
+          .call(this, getDirectCost(action));
         return [xVal, yVal + sign * rVal];
       } else return null;
     },
@@ -278,7 +288,7 @@ export default {
               .exponent(1 / 3)
               .domain([0, maxOwnDirectCost])
               .range([0, 100])
-              .call(this, action[0].ownDirectCost),
+              .call(this, getDirectCost(action[0])),
           textSize = width / 8,
           tspan = text
             .text(null)
@@ -344,10 +354,10 @@ export default {
           return a.actionLeverage;
         })
       );
-      maxOwnDirectCost = Math.max.apply(
-        Math,
-        that.chartableActions.map(function (a) {
-          return a.ownDirectCost;
+      maxOwnDirectCost = Math.max(
+        1,
+        ...that.chartableActions.map(function (a) {
+          return getDirectCost(a);
         })
       );
 
@@ -462,7 +472,7 @@ export default {
           return y(d.actionLeverage);
         })
         .attr("r", function (d) {
-          return r(d.ownDirectCost);
+          return r(getDirectCost(d));
         })
         .on("mouseover", showTooltip)
         .on("mousemove", moveTooltip)

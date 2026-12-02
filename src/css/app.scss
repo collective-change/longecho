@@ -104,8 +104,10 @@ body {
   position: absolute;
   z-index: 10;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  max-width: calc(100% - 24px);
   padding: 6px 10px;
   border-radius: 8px;
 }

@@ -1169,10 +1169,9 @@ export default {
     },
 
     averageEffortCostPerHourNode() {
-      return this.nodes.find(
-        (node) =>
-          node.id == this.currentModel.roleNodes.averageEffortCostPerHour
-      );
+      const avgId = this.currentModel?.roleNodes?.averageEffortCostPerHour;
+      if (!avgId) return undefined;
+      return this.nodes.find((node) => node.id == avgId);
     },
 
     directCost() {

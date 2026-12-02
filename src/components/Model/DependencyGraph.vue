@@ -1,5 +1,5 @@
 <template>
-  <div style="position: relative" class="full-width full-height">
+  <div style="position: relative; max-width: 100%; overflow: hidden;" class="full-width full-height">
     <!-- Floating Graph Controls Toolbar -->
     <div class="graph-floating-toolbar glass-panel print-hide" style="top: 12px; left: 12px">
       <q-btn
@@ -92,9 +92,11 @@
 
     <svg
       id="dependencyGraph"
+      :viewBox="`0 0 ${svgWidth} ${svgHeight}`"
+      preserveAspectRatio="xMinYMid meet"
       :width="svgWidth"
       :height="svgHeight"
-      style="border: black; border-style: solid; border-width: 0px; overflow: hidden"
+      style="width: 100%; max-width: 100%; height: auto; display: block; border: black; border-style: solid; border-width: 0px; overflow: hidden"
     />
     <q-dialog v-model="showAddNode">
       <add-node
