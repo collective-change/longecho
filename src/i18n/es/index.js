@@ -1671,5 +1671,12 @@ export default {
   "graphRoleGroup": "Grupo",
   "graphRoleUnlinked": "Sin enlace",
   "graphFeedbackLoop": "Bucle de retroalimentación",
-  "graphLegendAria": "Leyenda del gráfico causal"
+  "graphLegendAria": "Leyenda del gráfico causal",
+  "actionsMatrixHighLeverageQuad": "Zona de Alto Apalancamiento",
+  "actionsMatrixDirectCost": "Costo Directo",
+  "actionsMatrixHours": "Horas",
+  "actionsMatrixHoursUnit": "h",
+  "actionsMatrixSroi": "SROI",
+  "actionsMatrixBlocksCount": "Bloquea {count}",
+  "actionsMatrixBlockedByCount": "Bloqueado por {count}"
 };

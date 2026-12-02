@@ -2099,5 +2099,14 @@ export default {
   graphRoleGroup: "Group",
   graphRoleUnlinked: "Unlinked",
   graphFeedbackLoop: "Feedback loop",
-  graphLegendAria: "Causal graph legend"
+  graphLegendAria: "Causal graph legend",
+
+  // Actions Comparison Matrix Redesign (todo568)
+  actionsMatrixHighLeverageQuad: "High-Leverage Zone",
+  actionsMatrixDirectCost: "Direct Cost",
+  actionsMatrixHours: "Hours",
+  actionsMatrixHoursUnit: "hrs",
+  actionsMatrixSroi: "SROI",
+  actionsMatrixBlocksCount: "Blocks {count}",
+  actionsMatrixBlockedByCount: "Blocked by {count}"
 };
