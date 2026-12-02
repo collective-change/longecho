@@ -9,6 +9,7 @@ describe("public-paths.js", () => {
     expect(PUBLIC_PATHS).toContain("/privacy");
     expect(PUBLIC_PATHS).toContain("/terms");
     expect(PUBLIC_PATHS).toContain("/about");
+    expect(PUBLIC_PATHS).toContain("/playground");
     expect(PUBLIC_PATHS).toContain("/coverage");
   });
 
@@ -19,6 +20,7 @@ describe("public-paths.js", () => {
     expect(isPublicPath("/privacy")).toBe(true);
     expect(isPublicPath("/terms")).toBe(true);
     expect(isPublicPath("/coverage")).toBe(true);
+    expect(isPublicPath("/playground")).toBe(true);
     expect(isPublicPath("/m/relief-surge-model")).toBe(true);
     expect(isPublicPath("/m/test-model-123")).toBe(true);
     expect(isPublicPath("/records/mipa-mission-coverage-v1")).toBe(true);

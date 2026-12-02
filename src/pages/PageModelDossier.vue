@@ -556,7 +556,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { firebaseDb, firebaseFunctions } from "@/boot/firebase";
 import { httpsCallable } from "firebase/functions";
 import { buildDossierSummary, buildSampleDossierData, printDossierBrief } from "@/utils/modelDossier";
-import LeveragePlayground from "@/components/Shared/LeveragePlayground.vue";
+import LeveragePlayground from "@/components/Model/LeveragePlayground.vue";
 
 export default {
   name: "PageModelDossier",

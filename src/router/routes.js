@@ -7,6 +7,7 @@ const routes = [
       { path: "/orgs", name: "orgs", component: () => import("@/pages/PageOrgs.vue") },
       { path: "/about", name: "about", component: () => import("@/pages/PageProject.vue") },
       { path: "/landing", name: "landing", component: () => import("@/pages/PageLanding.vue") },
+      { path: "/playground", name: "playground", component: () => import("@/pages/PagePlayground.vue") },
       //{ path: "/teams", component: () => import("@/pages/PageTeams.vue") },
       //{ path: "/todo", component: () => import("@/pages/PageTodo.vue") },
       { path: "/settings", component: () => import("@/pages/PageSettings.vue") },
