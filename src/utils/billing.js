@@ -53,17 +53,62 @@ export const TIER_DEFINITIONS = {
   }
 };
 
+export const TIER_ORDER = ["community", "individual", "starter", "growth", "pro", "enterprise"];
+export const PAID_TIERS = ["individual", "starter", "growth", "pro", "enterprise"];
+
+/**
+ * Returns the recommended next upgrade tier for a workspace's current tier.
+ *
+ * @param {string} [tierKey]
+ * @returns {string}
+ */
+export function getNextUpgradeTier(tierKey) {
+  const ladder = {
+    community: "starter",
+    individual: "starter",
+    starter: "growth",
+    growth: "pro",
+    pro: "enterprise",
+    enterprise: "enterprise"
+  };
+  return ladder[tierKey] || "starter";
+}
+
+/**
+ * Computes annual billing discount percentage relative to 12 monthly payments.
+ *
+ * @param {string} tierKey
+ * @returns {number}
+ */
+export function getAnnualSavingsPercent(tierKey) {
+  const def = TIER_DEFINITIONS[tierKey];
+  if (!def || !def.priceMonthly || def.priceMonthly <= 0 || !def.priceAnnual) {
+    return 0;
+  }
+  const annualEquivalent = def.priceMonthly * 12;
+  if (annualEquivalent <= def.priceAnnual) return 0;
+  return Math.round((1 - def.priceAnnual / annualEquivalent) * 100);
+}
+
 /**
  * Request an authenticated checkout URL from the active Merchant of Record (Paddle primary)
  * for upgrading an organization.
  *
- * @param {{ orgId: string, tier: string, billingCycle?: "monthly" | "annual" }} params
- * @returns {Promise<{ checkoutUrl: string, sandbox?: boolean }>}
+ * @param {{ orgId: string, tier: string, billingCycle?: "monthly" | "annual", idempotencyKey?: string }} params
+ * @returns {Promise<{ checkoutUrl: string, sandbox?: boolean, provider?: string, transactionId?: string, priceId?: string, clientToken?: string }>}
  */
-export async function requestCheckoutUrl({ orgId, tier = "starter", billingCycle = "monthly" }) {
+export async function requestCheckoutUrl({
+  orgId,
+  tier = "starter",
+  billingCycle = "monthly",
+  idempotencyKey
+}) {
   if (!orgId) throw new Error("orgId is required");
   const fn = httpsCallable(firebaseFunctions, "getCheckoutUrl");
-  const result = await fn(withIdempotencyKey({ orgId, tier, billingCycle }));
+  const payload = idempotencyKey
+    ? { orgId, tier, billingCycle, idempotencyKey }
+    : withIdempotencyKey({ orgId, tier, billingCycle });
+  const result = await fn(payload);
   return result.data;
 }
 

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   TIER_DEFINITIONS,
   formatSeatLimit,
+  getNextUpgradeTier,
+  getAnnualSavingsPercent,
   requestCheckoutUrl,
   requestPersonalCheckout,
   requestCustomerPortalUrl
@@ -95,6 +97,36 @@ describe("billing.js utility", () => {
         billingCycle: "annual",
         idempotencyKey: expect.any(String)
       });
+    });
+
+    it("reuses explicit idempotencyKey when supplied for checkout retries (todo535)", async () => {
+      await requestCheckoutUrl({
+        orgId: "org-1",
+        tier: "starter",
+        billingCycle: "monthly",
+        idempotencyKey: "fixed-key-123"
+      });
+      expect(mockCallable).toHaveBeenCalledWith({
+        orgId: "org-1",
+        tier: "starter",
+        billingCycle: "monthly",
+        idempotencyKey: "fixed-key-123"
+      });
+    });
+  });
+
+  describe("getNextUpgradeTier & getAnnualSavingsPercent (todo535)", () => {
+    it("resolves upgrade ladder and annual savings percentages", () => {
+      expect(getNextUpgradeTier("community")).toBe("starter");
+      expect(getNextUpgradeTier("individual")).toBe("starter");
+      expect(getNextUpgradeTier("starter")).toBe("growth");
+      expect(getNextUpgradeTier("growth")).toBe("pro");
+      expect(getNextUpgradeTier("pro")).toBe("enterprise");
+      expect(getNextUpgradeTier("enterprise")).toBe("enterprise");
+
+      expect(getAnnualSavingsPercent("community")).toBe(0);
+      expect(getAnnualSavingsPercent("starter")).toBe(17);
+      expect(getAnnualSavingsPercent("growth")).toBe(17);
     });
   });
 

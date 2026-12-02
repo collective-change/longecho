@@ -114,9 +114,16 @@ export const getCheckoutUrl = onCall(
           email: request.auth.token.email || undefined,
           name: request.auth.token.name || undefined
         });
-        return session.sandbox
-          ? { checkoutUrl: session.checkoutUrl, sandbox: true }
-          : { checkoutUrl: session.checkoutUrl };
+        return {
+          checkoutUrl: session.checkoutUrl,
+          provider: providerName,
+          ...(session.sandbox ? { sandbox: true } : {}),
+          ...(session.transactionId ? { transactionId: session.transactionId } : {}),
+          ...(session.priceId || planId ? { priceId: session.priceId || planId } : {}),
+          ...(providerName === "paddle" && process.env.PADDLE_CLIENT_TOKEN
+            ? { clientToken: process.env.PADDLE_CLIENT_TOKEN }
+            : {})
+        };
       } catch (err: unknown) {
         if (err instanceof BillingProviderError && err.code === "degraded") {
           throw new HttpsError("unavailable", err.message);

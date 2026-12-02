@@ -123,4 +123,14 @@ describe("PageOrgMembers.vue - Role Explanations & Invitation Resend", () => {
     expect(wrapper.vm.isSeatFull).toBe(true);
     expect(wrapper.text()).toContain("reached its seat limit");
   });
+
+  it("opens PaddleCheckout upgrade modal when admin clicks Upgrade Tier (todo535)", async () => {
+    const { wrapper } = mountPageOrgMembers();
+    expect(wrapper.vm.showUpgradeModal).toBe(false);
+    await wrapper.find("[data-test='open-upgrade-modal-btn']").trigger("click");
+    expect(wrapper.vm.showUpgradeModal).toBe(true);
+    const modal = wrapper.findComponent({ name: "PaddleCheckout" });
+    expect(modal.exists()).toBe(true);
+    expect(modal.props("modelValue")).toBe(true);
+  });
 });

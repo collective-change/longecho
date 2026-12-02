@@ -59,6 +59,8 @@ export interface CreateCheckoutOptions {
 export interface CheckoutSessionResult {
   checkoutUrl: string;
   sandbox?: boolean;
+  transactionId?: string;
+  priceId?: string;
 }
 
 export interface CancelSubscriptionOptions {

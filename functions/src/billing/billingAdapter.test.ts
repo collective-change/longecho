@@ -204,7 +204,7 @@ describe("PaddleAdapter", () => {
       fetchImpl: async (url, init) => {
         calls.push({ url: String(url), init });
         return new Response(
-          JSON.stringify({ data: { checkout: { url: "https://sandbox-buy.paddle.com/txn_1" } } }),
+          JSON.stringify({ data: { id: "txn_1", checkout: { url: "https://sandbox-buy.paddle.com/txn_1" } } }),
           { status: 200, headers: { "Content-Type": "application/json" } }
         );
       }
@@ -215,6 +215,8 @@ describe("PaddleAdapter", () => {
       planId: "pri_starter_mo"
     });
     assert.equal(res.checkoutUrl, "https://sandbox-buy.paddle.com/txn_1");
+    assert.equal(res.transactionId, "txn_1");
+    assert.equal(res.priceId, "pri_starter_mo");
     assert.equal(res.sandbox, true);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].url, `${PADDLE_SANDBOX_API}/transactions`);
