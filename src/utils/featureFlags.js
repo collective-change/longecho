@@ -27,7 +27,8 @@ export const FLAG_DEFINITIONS = {
   paddleCheckoutOverlay: { enabled: true, default: true },
   supportTicketAlerting: { enabled: true, default: true },
   supportOpsBoardSync: { enabled: true, default: true },
-  granularRbac: { enabled: true, default: true }
+  granularRbac: { enabled: true, default: true },
+  inlineGlossaryDrawer: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

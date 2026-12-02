@@ -588,7 +588,71 @@ export default {
     action: { term: "Action", text: "Something your organization could do, with an estimate of the work hours and money it needs." },
     impact: { term: "Impact", text: "How an action changes a factor: by how much, and for how long." },
     netBenefit: { term: "Net benefit", text: "An action's benefits minus its costs, to the organization and to the world, added up over time with later years counting a little less." },
-    leverage: { term: "Leverage", text: "How strongly an action's net benefit outweighs what it costs. Leverage is quadratic in net benefit relative to direct spending, rewarding outsized societal gains from lean direct resource commitments." }
+    leverage: { term: "Leverage", text: "How strongly an action's net benefit outweighs what it costs. Leverage is quadratic in net benefit relative to direct spending, rewarding outsized societal gains from lean direct resource commitments." },
+    tension: { term: "Tension", text: "The gap between what is (current reality) and what could be (desired potential). Tensions help teams sense where change is needed and link multiple actions to resolve them." },
+    lever: { term: "Lever", text: "A strategic intervention point in a system, such as a key factor, feedback rule, or goal, where a focused action creates disproportionately large improvement." },
+    causalLoop: { term: "Causal loop", text: "A closed chain of cause-and-effect links between factors. Reinforcing (R) loops amplify growth or decline over time, while Balancing (B) loops push back toward a limit or target." }
+  },
+
+  glossaryDrawer: {
+    title: "Causal Glossary & Shortcuts",
+    subtitle: "Press ? anytime to toggle this guide",
+    tooltip: "Causal glossary & keyboard shortcuts (?)",
+    toggleAria: "Toggle causal concept glossary and keyboard shortcuts",
+    menuLabel: "Glossary & Shortcuts",
+    menuCaption: "Causal concepts, formulas, and ? guide",
+    searchPlaceholder: "Search concepts, formulas, or shortcuts...",
+    tabConcepts: "Concepts",
+    tabShortcuts: "Shortcuts",
+    categoryAll: "All",
+    categoryModeling: "Modeling",
+    categoryDynamics: "Dynamics",
+    categoryActions: "Actions & Leverage",
+    formulaLabel: "Formula",
+    delayFormulaNote: "Uses the factor value from one time step (dt) earlier, starting at 0, to model accumulation or break same-step loops.",
+    causalLoopFormulaNote: "R loops compound momentum; B loops create limits or stability. Add delay() on one link when factors depend on each other.",
+    leverageFormulaNote: "C is outstanding direct cost and E is indirect/external cost. Leverage is undefined when direct cost C <= 0.",
+    noResults: "No matching concepts or shortcuts found.",
+    clearFilters: "Clear filters",
+    fullHelpLink: "Open full Help & Support",
+    footerHint: "Tip: Press ? to toggle, / to search, Esc to close",
+    shortcuts: {
+      toggleGlossary: {
+        label: "Toggle Glossary & Shortcuts",
+        description: "Open or close this inline guide from any page when not typing in a field.",
+        context: "Global"
+      },
+      closeDrawer: {
+        label: "Close Drawer or Dialog",
+        description: "Dismiss the open glossary drawer or active modal dialog.",
+        context: "Global"
+      },
+      focusSearch: {
+        label: "Focus Glossary Search",
+        description: "Jump directly into the search box while the glossary drawer is open.",
+        context: "Glossary drawer"
+      },
+      generateProposal: {
+        label: "Generate AI Action Proposal",
+        description: "Draft an action and causal impacts from a description inside Add Action.",
+        context: "Add Action modal"
+      },
+      zoomGraph: {
+        label: "Zoom Causal Graph",
+        description: "Scroll the mouse wheel or trackpad over the model canvas to zoom in or out.",
+        context: "Model canvas"
+      },
+      panDragGraph: {
+        label: "Pan Canvas or Move Factor",
+        description: "Drag empty canvas space to pan, or drag a factor circle to reposition it.",
+        context: "Model canvas"
+      },
+      factorContextMenu: {
+        label: "Factor Quick Actions",
+        description: "Right-click a factor in the graph to inspect, link, or edit it quickly.",
+        context: "Model canvas"
+      }
+    }
   },
 
   // plain wording for actions
