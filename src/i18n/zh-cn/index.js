@@ -1663,5 +1663,13 @@ export default {
   tensionCoachBackToTensionBtn: "返回张力确认",
   tensionCoachAddSelectedBtn: "加入已选行动",
   tensionCoachHeuristicNotice: "已依据因果模型因素关联生成离线张力教练建议。",
-  tensionCoachActionsCreatedSuccess: "已从张力教练加入 {count} 项可模拟行动方案。"
+  tensionCoachActionsCreatedSuccess: "已从张力教练加入 {count} 项可模拟行动方案。",
+  graphRoleInput: "输入因素",
+  graphRoleStock: "状态因素",
+  graphRoleOutput: "输出因素",
+  graphRoleKey: "关键角色",
+  graphRoleGroup: "分组",
+  graphRoleUnlinked: "未关联",
+  graphFeedbackLoop: "反馈回路",
+  graphLegendAria: "因果图图例"
 };

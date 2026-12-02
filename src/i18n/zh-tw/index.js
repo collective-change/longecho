@@ -2057,5 +2057,13 @@ export default {
   tensionCoachBackToTensionBtn: "返回張力確認",
   tensionCoachAddSelectedBtn: "加入已選行動",
   tensionCoachHeuristicNotice: "已依據因果模型因素關聯生成離線張力教練建議。",
-  tensionCoachActionsCreatedSuccess: "已從張力教練加入 {count} 項可模擬行動方案。"
+  tensionCoachActionsCreatedSuccess: "已從張力教練加入 {count} 項可模擬行動方案。",
+  graphRoleInput: "輸入因素",
+  graphRoleStock: "狀態因素",
+  graphRoleOutput: "輸出因素",
+  graphRoleKey: "關鍵角色",
+  graphRoleGroup: "群組",
+  graphRoleUnlinked: "未連結",
+  graphFeedbackLoop: "回饋迴圈",
+  graphLegendAria: "因果圖圖例"
 };

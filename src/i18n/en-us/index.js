@@ -2076,5 +2076,13 @@ export default {
   tensionCoachBackToTensionBtn: "Back to tension",
   tensionCoachAddSelectedBtn: "Add selected actions",
   tensionCoachHeuristicNotice: "Generated tension coaching offline using causal factor matching.",
-  tensionCoachActionsCreatedSuccess: "Added {count} simulation-ready action(s) from tension coaching."
+  tensionCoachActionsCreatedSuccess: "Added {count} simulation-ready action(s) from tension coaching.",
+  graphRoleInput: "Input",
+  graphRoleStock: "Stock",
+  graphRoleOutput: "Output",
+  graphRoleKey: "Role",
+  graphRoleGroup: "Group",
+  graphRoleUnlinked: "Unlinked",
+  graphFeedbackLoop: "Feedback loop",
+  graphLegendAria: "Causal graph legend"
 };
