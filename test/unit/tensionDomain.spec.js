@@ -199,6 +199,20 @@ describe("Holacracy Tension domain model, validation & revisions", () => {
       price: 10,
       fuelCost: 5
     });
+    expect(
+      extractTensionBaselineOverrides({
+        id: "ten-empty",
+        title: "No Overrides",
+        status: "active"
+      })
+    ).toBeNull();
+    expect(
+      extractTensionBaselineOverrides({
+        id: "ten-null",
+        title: "Null Overrides",
+        baselineOverrides: null
+      })
+    ).toBeNull();
   });
 });
 
@@ -494,7 +508,9 @@ describe("UI & i18n Alignment for Holacracy Tensions", () => {
     expect(wrapper.emitted("save")[0][0]).toEqual(["ten-1", "ten-2"]);
   });
 
-  it("integrates retroactive Tension selector in ActionSummary.vue and syncs M:N links", () => {
+  it("integrates retroactive Tension selector in ActionSummary.vue and syncs M:N links", async () => {
+    const { setDoc } = await import("firebase/firestore");
+    setDoc.mockClear();
     const pinia = createPinia();
     setActivePinia(pinia);
 
@@ -594,6 +610,16 @@ describe("UI & i18n Alignment for Holacracy Tensions", () => {
     expect(actionsStore.updateAction).toHaveBeenCalledWith({
       id: "action-1",
       updates: { respondsToTensionIds: ["ten-1", "ten-2"] }
+    });
+    await vi.waitFor(() => {
+      expect(setDoc).toHaveBeenCalledWith(
+        expect.objectContaining({ path: "tensions/ten-2" }),
+        expect.objectContaining({
+          id: "ten-2",
+          relatedActionIds: ["action-1"]
+        }),
+        { merge: true }
+      );
     });
 
     // Unlink ten-1 retroactively

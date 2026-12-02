@@ -1335,12 +1335,10 @@ export default {
     onSaveLinkedTensions(tensionIds) {
       const normalized = Array.isArray(tensionIds) ? [...tensionIds] : [];
       this.respondsToTensionIds = normalized;
-      useActionsStore(this.$pinia).setActionTensions(this.action.id, normalized, {
-        persist: false
-      });
-      useActionsStore(this.$pinia).updateAction({
-        id: this.action.id,
-        updates: { respondsToTensionIds: normalized }
+      const targetActionId = this.action?.id || this.uiAction?.id;
+      if (!targetActionId) return;
+      useActionsStore(this.$pinia).setActionTensions(targetActionId, normalized, {
+        persist: true
       });
     },
 
@@ -1424,6 +1422,14 @@ export default {
       let modelId = this.$route.params.orgId;
       useModelStore(this.$pinia).bindCurrentModel(modelId);
       useModelStore(this.$pinia).bindNodes(modelId);
+      const tensionsStore = useTensionsStore(this.$pinia);
+      if (
+        orgId &&
+        tensionsStore.tensionsList.length === 0 &&
+        typeof tensionsStore.bindTensions === "function"
+      ) {
+        tensionsStore.bindTensions({ orgId });
+      }
     })();
   },
 

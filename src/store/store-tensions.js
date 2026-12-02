@@ -585,7 +585,7 @@ export const useTensionsStore = defineStore("tensions", {
         wait: false
       });
 
-      if (Array.isArray(docs)) {
+      if (Array.isArray(docs) && docs.length > 0) {
         this.setTensions(docs);
       }
 

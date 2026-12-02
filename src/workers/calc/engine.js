@@ -1755,16 +1755,34 @@ export function createCalcEngine(ports) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
       return null;
     }
-    const source =
+    const isEntityLike =
+      Object.prototype.hasOwnProperty.call(raw, "baselineOverrides") ||
+      Object.prototype.hasOwnProperty.call(raw, "baselineValues") ||
+      Object.prototype.hasOwnProperty.call(raw, "whatIs") ||
+      Object.prototype.hasOwnProperty.call(raw, "whatCouldBe") ||
+      (Object.prototype.hasOwnProperty.call(raw, "id") &&
+        (Object.prototype.hasOwnProperty.call(raw, "title") ||
+          Object.prototype.hasOwnProperty.call(raw, "name")));
+
+    let source;
+    if (
       raw.baselineOverrides &&
       typeof raw.baselineOverrides === "object" &&
       !Array.isArray(raw.baselineOverrides)
-        ? raw.baselineOverrides
-        : raw.baselineValues &&
-            typeof raw.baselineValues === "object" &&
-            !Array.isArray(raw.baselineValues)
-          ? raw.baselineValues
-          : raw;
+    ) {
+      source = raw.baselineOverrides;
+    } else if (
+      raw.baselineValues &&
+      typeof raw.baselineValues === "object" &&
+      !Array.isArray(raw.baselineValues)
+    ) {
+      source = raw.baselineValues;
+    } else if (isEntityLike) {
+      return null;
+    } else {
+      source = raw;
+    }
+
     const entries = Object.entries(source).filter(
       ([k, v]) => typeof k === "string" && k.length > 0 && v !== undefined && v !== null
     );

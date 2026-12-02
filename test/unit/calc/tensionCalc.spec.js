@@ -402,4 +402,30 @@ describe("Tension-bound calculation engine", { timeout: 45000 }, () => {
     expect(legacyRun.error).toBeUndefined();
     expect(legacyRun.results[0].nodesValues.stock).toEqual([60, 70, 80, 90, 100]);
   });
+
+  it("does not treat Tension metadata fields as overrides when baselineOverrides is absent", async () => {
+    const { nodes, roleNodes } = tensionActionModel();
+    const metadataOnlyTension = {
+      id: "ten-meta",
+      title: "Metadata Only",
+      whatIs: "Current",
+      whatCouldBe: "Future",
+      status: "active"
+    };
+
+    const run = await runCalc(
+      message(nodes, {
+        calculationType: "baseline",
+        roleNodes,
+        activeTension: metadataOnlyTension
+      })
+    );
+
+    expect(run.error).toBeUndefined();
+    const baseline = run.results[0];
+    expect(baseline.tensionId).toBe("ten-meta");
+    expect(baseline.appliedTensionBaselineOverrides).toBeNull();
+    expect(baseline.nodesValues.trees).toEqual([100, 100, 100, 100, 100]);
+    expect(baseline.nodesValues.pricePerTree).toEqual([1, 1, 1, 1, 1]);
+  });
 });

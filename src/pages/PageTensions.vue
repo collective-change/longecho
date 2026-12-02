@@ -422,7 +422,7 @@ export default {
         this.$route?.params?.modelId || this.currentModel?.id || orgId || null;
       if (this.editingTension && this.editingTension.id) {
         const tensionId = this.editingTension.id;
-        const prevIds = new Set(normalizeIdArray(this.editingTension.relatedActionIds));
+        const prevIds = new Set(this.linkedActionIdsFor(this.editingTension));
         const nextIds = new Set(normalizeIdArray(payload.relatedActionIds));
         this.updateTension(tensionId, payload, { persist: true });
         for (const aid of nextIds) {

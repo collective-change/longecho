@@ -371,11 +371,25 @@ export function extractTensionBaselineOverrides(tensionOrOverrides) {
   if (!isPlainObject(tensionOrOverrides)) {
     return null;
   }
-  const source = isPlainObject(tensionOrOverrides.baselineOverrides)
-    ? tensionOrOverrides.baselineOverrides
-    : isPlainObject(tensionOrOverrides.baselineValues)
-      ? tensionOrOverrides.baselineValues
-      : tensionOrOverrides;
+  const isEntityLike =
+    Object.prototype.hasOwnProperty.call(tensionOrOverrides, "baselineOverrides") ||
+    Object.prototype.hasOwnProperty.call(tensionOrOverrides, "baselineValues") ||
+    Object.prototype.hasOwnProperty.call(tensionOrOverrides, "whatIs") ||
+    Object.prototype.hasOwnProperty.call(tensionOrOverrides, "whatCouldBe") ||
+    (Object.prototype.hasOwnProperty.call(tensionOrOverrides, "id") &&
+      (Object.prototype.hasOwnProperty.call(tensionOrOverrides, "title") ||
+        Object.prototype.hasOwnProperty.call(tensionOrOverrides, "name")));
+
+  let source;
+  if (isPlainObject(tensionOrOverrides.baselineOverrides)) {
+    source = tensionOrOverrides.baselineOverrides;
+  } else if (isPlainObject(tensionOrOverrides.baselineValues)) {
+    source = tensionOrOverrides.baselineValues;
+  } else if (isEntityLike) {
+    return null;
+  } else {
+    source = tensionOrOverrides;
+  }
 
   const entries = Object.entries(source).filter(
     ([nodeId, val]) => typeof nodeId === "string" && nodeId.length > 0 && val !== undefined && val !== null
