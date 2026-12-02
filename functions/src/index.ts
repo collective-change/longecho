@@ -26,7 +26,7 @@ export {
   redeemModelReaderLink,
   requestMoreAccess
 } from "./readerLinks";
-export { paddleWebhook } from "./billing/billingWebhook";
+export { paddleWebhook } from "./billing/paddle";
 export { lemonSqueezyWebhook, getCheckoutUrl, getCustomerPortalUrl } from "./billing/lemonSqueezy";
 export {
   sendWeeklyStrategicDigest,
