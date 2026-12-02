@@ -1948,5 +1948,32 @@ export default {
   tensionCountBadge: "{count} linked",
   tensionAllFilter: "All",
   tensionFilterByLabel: "Filter by status",
-  tensionDeleteConfirm: "Delete this tension? Linked actions will remain intact and be unlinked."
+  tensionDeleteConfirm: "Delete this tension? Linked actions will remain intact and be unlinked.",
+
+  // AI Tension Coach (todo547)
+  tensionCoachBtn: "Tension Coach",
+  tabTensionCoach: "Tension Coach",
+  tensionCoachTitle: "AI Tension Coach",
+  tensionCoachStepInput: "Describe Tension",
+  tensionCoachStepConfirm: "Confirm Framing",
+  tensionCoachStepProposals: "Action Proposals",
+  tensionCoachIntro: "Share what feels stuck or out of balance. The coach will separate factual baseline (What Is) from aspirational potential (What Could Be) and connect you to high-leverage actions.",
+  tensionCoachInputLabel: "What tension or gap are you noticing?",
+  tensionCoachInputPlaceholder: "e.g., Volunteer enthusiasm is high, but coordinator burnout slows onboarding and leaves community demand unmet...",
+  tensionCoachRefineBtn: "Refine tension",
+  tensionCoachConfirmCardTitle: "Confirm or Tweak Refined Tension",
+  tensionCoachWhatIsLabel: "What Is (Current Baseline)",
+  tensionCoachWhatCouldBeLabel: "What Could Be (Aspirational Potential)",
+  tensionCoachCoreLabel: "Core Tension Statement",
+  tensionCoachLeveragePointsTitle: "Causal Factor Graph Leverage Points (click to toggle)",
+  tensionCoachEditRawBtn: "Edit raw tension",
+  tensionCoachConfirmAndProposeBtn: "Confirm & propose actions",
+  tensionCoachCausalLeverageLabel: "Causal leverage",
+  tensionCoachCustomizeProposal: "Customize proposal & impacts",
+  tensionCoachActionAddedBadge: "Added",
+  tensionCoachAddSingleBtn: "Add to simulation",
+  tensionCoachBackToTensionBtn: "Back to tension",
+  tensionCoachAddSelectedBtn: "Add selected actions",
+  tensionCoachHeuristicNotice: "Generated tension coaching offline using causal factor matching.",
+  tensionCoachActionsCreatedSuccess: "Added {count} simulation-ready action(s) from tension coaching."
 };

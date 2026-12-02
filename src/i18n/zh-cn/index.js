@@ -1622,5 +1622,32 @@ export default {
   playgroundFormulaDesc: "每个行动方案都会根据单位直接成本与总投入撬动的净效益计算效应比，帮助团队优先聚焦投入小、回报高的关键杠杆。",
   landingTryPlayground: "打开互动沙盒",
   Tensions: "组织张力",
-  Tension: "组织张力"
+  Tension: "组织张力",
+
+  // AI Tension Coach (todo547)
+  tensionCoachBtn: "张力教练",
+  tabTensionCoach: "张力教练",
+  tensionCoachTitle: "AI 张力教练",
+  tensionCoachStepInput: "描述张力",
+  tensionCoachStepConfirm: "确认拆解",
+  tensionCoachStepProposals: "行动提案",
+  tensionCoachIntro: "描述目前感到卡关或失衡的状况，AI 教练会帮您区分事实基准（现况）与愿景潜力（应然），并连结至因果图杠杆点。",
+  tensionCoachInputLabel: "您察觉到什么张力或落差？",
+  tensionCoachInputPlaceholder: "例如：志工参与热情很高，但协调人力负荷过重导致新进培训缓慢，社区服务仍有缺口……",
+  tensionCoachRefineBtn: "精炼张力",
+  tensionCoachConfirmCardTitle: "确认或微调精炼后的张力",
+  tensionCoachWhatIsLabel: "现况（事实基准）",
+  tensionCoachWhatCouldBeLabel: "愿景（潜力方向）",
+  tensionCoachCoreLabel: "核心张力陈述",
+  tensionCoachLeveragePointsTitle: "因果图杠杆因素（点击可切换选取）",
+  tensionCoachEditRawBtn: "修改原始描述",
+  tensionCoachConfirmAndProposeBtn: "确认并生成行动方案",
+  tensionCoachCausalLeverageLabel: "因果杠杆",
+  tensionCoachCustomizeProposal: "调整提案与因素影响",
+  tensionCoachActionAddedBadge: "已加入",
+  tensionCoachAddSingleBtn: "加入模拟",
+  tensionCoachBackToTensionBtn: "返回张力确认",
+  tensionCoachAddSelectedBtn: "加入已选行动",
+  tensionCoachHeuristicNotice: "已依据因果模型因素关联生成离线张力教练建议。",
+  tensionCoachActionsCreatedSuccess: "已从张力教练加入 {count} 项可模拟行动方案。"
 };

@@ -1477,14 +1477,132 @@ To simulate how the action changes the organization's outcomes and leverage, mip
 - Conservative estimates: Provide grounded, reasonable numbers with transparent reasoning.
 - Return strictly a single valid JSON object adhering to the schema.`;
 
-export function actionDraftUserPrompt(context: ModelContext, ideaText: string): string {
+export interface ConfirmedTensionInput {
+  whatIs: string;
+  whatCouldBe: string;
+  coreTension: string;
+  targetLeverageSymbols?: string[];
+}
+
+export function actionDraftUserPrompt(
+  context: ModelContext,
+  ideaText: string,
+  tensionContext?: ConfirmedTensionInput
+): string {
   const modelContextString = contextText(context);
-  return [
-    modelContextString,
-    "",
+  const parts = [modelContextString, ""];
+  if (tensionContext) {
+    parts.push(
+      "# Confirmed Tension Context",
+      `What Is (Current Baseline): ${tensionContext.whatIs.trim()}`,
+      `What Could Be (Aspirational Potential): ${tensionContext.whatCouldBe.trim()}`,
+      `Core Tension: ${tensionContext.coreTension.trim()}`
+    );
+    if (Array.isArray(tensionContext.targetLeverageSymbols) && tensionContext.targetLeverageSymbols.length > 0) {
+      parts.push(`Prioritized Leverage Factors: ${tensionContext.targetLeverageSymbols.join(", ")}`);
+    }
+    parts.push("");
+  }
+  parts.push(
     "# Action Idea to Expand",
     ideaText.trim(),
     "",
     "Propose a complete action proposal with estimated effort, spending, and impacts on the model factors listed above."
+  );
+  return parts.join("\n");
+}
+
+export const TENSION_REFINE_SYSTEM_PROMPT = `You are a strategic systems-thinking coach in mipa helping an organization turn a raw organizational tension into clarity before proposing actions.
+
+# What to produce
+Deconstruct the user's raw tension input into a single JSON object with these fields:
+1. whatIs: Factual, non-judgmental baseline of the current reality (what is happening right now, measurable constraints, observed symptoms).
+2. whatCouldBe: Clear aspirational potential (what the organization wants to make true instead, concrete desired state).
+3. coreTension: A crisp 1-2 sentence synthesis naming the structural gap between What Is and What Could Be, without prematurely locking onto a single solution.
+4. coachingNote: A brief, empathetic 1-2 sentence coaching reflection explaining how the causal model or feedback loops shed light on this tension.
+5. suggestedLeveragePoints: 1 to 4 candidate leverage points from the organization's existing causal factor graph (or empty array if the model has no factors):
+   - factorSymbol: Exact symbol of an existing factor in the model.
+   - factorName: Plain-language name of that factor.
+   - roleInTension: How this factor contributes to or sits inside the tension (e.g., bottleneck, stock, feedback driver, constraint).
+   - leverageRationale: Plain-language explanation of why shifting this factor relieves the tension.
+
+# Constraints and Style
+- Factor matching: ONLY reference factor symbols that actually exist in the provided model list. Never invent factor symbols.
+- Plain language: Use "factor" (or "因素" in Traditional Chinese), never "node" or "symbol".
+- Language parity: Write all prose in the language of the user's input (Traditional Chinese or English).
+- Tone: Calm, constructive, professional, and measured.
+- Return strictly one valid JSON object matching the schema.`;
+
+export function refineTensionUserPrompt(context: ModelContext, rawTension: string): string {
+  const modelContextString = contextText(context);
+  return [
+    modelContextString,
+    "",
+    "# Raw Tension Input",
+    rawTension.trim(),
+    "",
+    "Deconstruct this tension into What Is, What Could Be, a crisp Core Tension statement, and suggested leverage factors from the model."
   ].join("\n");
+}
+
+export const TENSION_ACTIONS_SYSTEM_PROMPT = `You are a strategic systems advisor in mipa helping an organization design high-leverage initiatives to resolve a confirmed organizational tension.
+
+# What to produce
+Given the organization's causal factor model (including feedback loops and system archetypes) and a confirmed tension (What Is, What Could Be, Core Tension), propose 2 to 3 distinct, complementary candidate actions. Each candidate must target a concrete causal leverage point in the factor graph (such as a feedback loop, bottleneck, stock/delay, or key driver) and include a complete, simulation-ready action proposal.
+
+Return a single JSON object with:
+1. summary: 1-2 sentence strategic overview explaining how the 2-3 candidate initiatives address different leverage points in the causal graph.
+2. candidates: Array of 2 to 3 distinct candidates, each containing:
+   - id: Short kebab-case identifier (e.g., "reduce-peak-demand", "expand-volunteer-onboarding").
+   - leveragePointSummary: Plain-language explanation of the leverage point targeted in the model.
+   - targetFactorSymbols: 1 to 3 exact symbols of existing model factors targeted by this initiative.
+   - causalPath: Concise plain-language causal chain showing how intervening on those target factors shifts the tension toward What Could Be (e.g., "Training investment -> Volunteer retention -> Service capacity -> Unmet demand drops").
+   - proposal: A complete action proposal object:
+     * title: Clear action title in the user's language.
+     * summary: Concise 1-3 sentence summary of the action and objective.
+     * estEffortHrs: Realistic, conservative one-time labor hours.
+     * effortReasoning: Plain-language breakdown of estimated hours.
+     * estSpending: Realistic, conservative one-time direct spending in the organization's currency.
+     * spendingReasoning: Plain-language breakdown of estimated spending.
+     * currency: Organization's currency code.
+     * impacts: 1 to 5 impacts on EXISTING factors in the model:
+       - factorSymbol: Exact symbol of an existing model factor.
+       - factorName: Plain-language name of that factor.
+       - operation: One of "+", "-", "*", "/", "=".
+       - operand: Numeric string (e.g., "1500", "0.2").
+       - durationType: "forever", "just_once", "for_period", or "with_half_life".
+       - durationNumber: Positive number if "for_period" or "with_half_life", otherwise null.
+       - durationUnit: "days", "weeks", "months", or "years" if "for_period" or "with_half_life", otherwise null.
+       - thenText: Plain-language explanation of the impact on this factor.
+       - source: Basis or benchmark behind this estimate.
+     * notes: Practical execution notes, prerequisites, or risks.
+
+# Constraints and Style
+- Factor matching: ONLY use factor symbols that exist in the provided model list in both targetFactorSymbols and proposal.impacts. Do not invent symbols.
+- Distinctiveness: Make each candidate a genuinely distinct strategic path (e.g., quick operational relief vs. structural capacity building vs. feedback loop redesign), rather than minor variations of the same idea.
+- Language parity: Write in the language of the confirmed tension input (Traditional Chinese or English).
+- Plain language & tone: Use "factor" (or "因素"), keep tone calm, respectful, and measured.
+- Return strictly one valid JSON object adhering to the schema.`;
+
+export function tensionActionCandidatesUserPrompt(
+  context: ModelContext,
+  tension: ConfirmedTensionInput
+): string {
+  const modelContextString = contextText(context);
+  const lines = [
+    modelContextString,
+    "",
+    "# Confirmed Tension",
+    `What Is (Current Baseline): ${tension.whatIs.trim()}`,
+    `What Could Be (Aspirational Potential): ${tension.whatCouldBe.trim()}`,
+    `Core Tension: ${tension.coreTension.trim()}`
+  ];
+  if (Array.isArray(tension.targetLeverageSymbols) && tension.targetLeverageSymbols.length > 0) {
+    lines.push(`Prioritized Leverage Factors: ${tension.targetLeverageSymbols.join(", ")}`);
+  }
+  lines.push(
+    "",
+    "Suggest 2 to 3 distinct candidate actions linked to causal leverage points in the model above, each with a complete simulation-ready proposal (effort, spending, and factor impacts)."
+  );
+  return lines.join("\n");
 }

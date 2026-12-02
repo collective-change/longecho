@@ -1607,5 +1607,32 @@ export default {
   "playgroundFormulaDesc": "Cada acción se clasifica según el valor neto que genera por unidad de gasto directo y esfuerzo total, destacando las jugadas de mayor impacto.",
   "landingTryPlayground": "Probar sandbox interactivo",
   "Tensions": "Tensiones",
-  "Tension": "Tensión"
+  "Tension": "Tensión",
+
+  // AI Tension Coach (todo547)
+  "tensionCoachBtn": "Coach de Tensiones",
+  "tabTensionCoach": "Coach de Tensiones",
+  "tensionCoachTitle": "Coach de Tensiones con IA",
+  "tensionCoachStepInput": "Describir Tensión",
+  "tensionCoachStepConfirm": "Confirmar Enfoque",
+  "tensionCoachStepProposals": "Propuestas de Acción",
+  "tensionCoachIntro": "Comparte qué se siente bloqueado o desalineado. El coach separará la realidad actual (Lo Que Es) del potencial deseado (Lo Que Podría Ser) para proponer acciones de alto apalancamiento.",
+  "tensionCoachInputLabel": "¿Qué tensión o brecha observas?",
+  "tensionCoachInputPlaceholder": "ej., El entusiasmo del voluntariado es alto, pero la sobrecarga de coordinación frena la incorporación...",
+  "tensionCoachRefineBtn": "Refinar tensión",
+  "tensionCoachConfirmCardTitle": "Confirmar o Ajustar la Tensión Refinada",
+  "tensionCoachWhatIsLabel": "Lo Que Es (Línea Base)",
+  "tensionCoachWhatCouldBeLabel": "Lo Que Podría Ser (Potencial)",
+  "tensionCoachCoreLabel": "Declaración de Tensión Central",
+  "tensionCoachLeveragePointsTitle": "Puntos de Apalancamiento Causal (clic para alternar)",
+  "tensionCoachEditRawBtn": "Editar texto inicial",
+  "tensionCoachConfirmAndProposeBtn": "Confirmar y proponer acciones",
+  "tensionCoachCausalLeverageLabel": "Apalancamiento causal",
+  "tensionCoachCustomizeProposal": "Personalizar propuesta e impactos",
+  "tensionCoachActionAddedBadge": "Agregada",
+  "tensionCoachAddSingleBtn": "Agregar a simulación",
+  "tensionCoachBackToTensionBtn": "Volver a la tensión",
+  "tensionCoachAddSelectedBtn": "Agregar acciones seleccionadas",
+  "tensionCoachHeuristicNotice": "Se generó el análisis de tensión sin conexión usando coincidencias del grafo causal.",
+  "tensionCoachActionsCreatedSuccess": "Se agregaron {count} acción(es) listas para simulación."
 };
