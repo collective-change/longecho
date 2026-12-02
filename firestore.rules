@@ -65,6 +65,18 @@ service cloud.firestore {
         allow read: if userInOrg(org);
         allow write: if false;
       }
+
+      // Billing transaction receipts (todo529): written strictly by Paddle/MoR
+      // webhook Cloud Functions via Admin SDK; readable by organization admins.
+      match /billingHistory/{transactionId} {
+        allow read: if isOrgAdmin(org);
+        allow write: if false;
+      }
+
+      // Billing lifecycle & dunning audit logs (todo529): server-only.
+      match /billingAuditLogs/{eventId} {
+        allow read, write: if false;
+      }
     }
 
     // Lets people find invitations addressed to them across organizations.
@@ -159,6 +171,15 @@ service cloud.firestore {
 
     // Reader access requests (todo358): written strictly by Cloud Functions.
     match /accessRequests/{requestId} {
+      allow read, write: if false;
+    }
+
+    // Paddle Billing v2 webhook idempotency & subscription ledger (todo529):
+    // written exclusively by Cloud Functions via Admin SDK; closed to browsers.
+    match /paddleEvents/{eventId} {
+      allow read, write: if false;
+    }
+    match /subscriptions/{document=**} {
       allow read, write: if false;
     }
 

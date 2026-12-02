@@ -231,6 +231,3 @@ export function createWebhookHandler(providerName: BillingProviderName, actionNa
     });
   });
 }
-
-/** HTTP webhook endpoint for Paddle Billing v2 notifications (Primary MoR). */
-export const paddleWebhook = createWebhookHandler("paddle", "paddleWebhook");

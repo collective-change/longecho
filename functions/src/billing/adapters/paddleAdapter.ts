@@ -78,7 +78,7 @@ export function mapPaddleStatus(status: string | undefined): DomainSubscriptionS
 export function verifyPaddleSignature(
   rawBody: string | Buffer,
   signatureHeader: string | undefined,
-  secret: string,
+  secret: string = process.env.PADDLE_WEBHOOK_SECRET || "",
   toleranceSeconds = 300,
   nowSeconds = Math.floor(Date.now() / 1000)
 ): boolean {
