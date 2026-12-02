@@ -147,6 +147,16 @@ describe("Custom Unit Conversion Registry UI, Store & Helpers (todo524)", () => 
           ]
         }
       });
+
+      const { model: currencyModel } = createTestStore({ currency: "USD" });
+      const currencyUpdateSpy = vi.spyOn(currencyModel, "updateModel").mockResolvedValue(undefined);
+      const blockedCurrency = await currencyModel.setCustomUnitConversions({
+        modelId: "model-1",
+        conversions: [{ fromUnit: "USD", toUnit: "count", ratio: 1, aliases: [] }]
+      });
+      expect(blockedCurrency.ok).toBe(false);
+      expect(blockedCurrency.errors.some(e => e.code === "from_unit_reserved")).toBe(true);
+      expect(currencyUpdateSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -349,7 +359,7 @@ describe("Custom Unit Conversion Registry UI, Store & Helpers (todo524)", () => 
       expect(verifySnapshotIntegrity(snap).valid).toBe(true);
     });
 
-    it("recognizes custom unit names and aliases in validateFormulaSyntax", () => {
+    it("recognizes custom unit names, target units, and aliases in validateFormulaSyntax", () => {
       const res = validateFormulaSyntax("10 boxes + 24 count", {
         availableSymbols: [],
         allNodes: [],
@@ -359,6 +369,17 @@ describe("Custom Unit Conversion Registry UI, Store & Helpers (todo524)", () => 
       });
       expect(res.valid).toBe(true);
       expect(res.unknownSymbols).not.toContain("boxes");
+
+      const targetRes = validateFormulaSyntax("2 crates + 6 bottles", {
+        availableSymbols: [],
+        allNodes: [],
+        customUnitConversions: [
+          { fromUnit: "crate", toUnit: "bottles", ratio: 6, aliases: ["crates"] }
+        ]
+      });
+      expect(targetRes.valid).toBe(true);
+      expect(targetRes.unknownSymbols).not.toContain("crates");
+      expect(targetRes.unknownSymbols).not.toContain("bottles");
     });
   });
 });

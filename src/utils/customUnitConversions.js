@@ -59,9 +59,19 @@ export const RESERVED_IDENTIFIERS = new Set([
   "end"
 ]);
 
+const READONLY_BASE_MATH_KEY = Symbol.for(
+  "mipa.customUnitConversions.readonlyBaseMath"
+);
+
 // Read-only mathjs instance used strictly for checking built-in unit/symbol names
-// and parsing target unit expressions. Never mutated.
-const baseMath = create(all);
+// and parsing target unit expressions. Never mutated; initialized lazily and
+// cached so importing this module (e.g. from calcWorker) adds zero startup cost.
+function getBaseMath() {
+  if (!globalThis[READONLY_BASE_MATH_KEY]) {
+    globalThis[READONLY_BASE_MATH_KEY] = create(all);
+  }
+  return globalThis[READONLY_BASE_MATH_KEY];
+}
 
 /**
  * Returns true if `name` collides with a built-in Math.js unit/symbol,
@@ -81,6 +91,7 @@ export function isBuiltInOrReservedUnitName(name, extraKnownUnits) {
     if (extraKnownUnits instanceof Set && extraKnownUnits.has(name)) return true;
     if (Array.isArray(extraKnownUnits) && extraKnownUnits.includes(name)) return true;
   }
+  const baseMath = getBaseMath();
   if (name in baseMath) {
     return true;
   }
@@ -161,7 +172,7 @@ function isValidTargetUnitExpression(toUnit) {
     return false;
   }
   try {
-    const parsed = baseMath.parse(toUnit);
+    const parsed = getBaseMath().parse(toUnit);
     // Disallow implicit multiplication with bare numeric factors inside target expr
     let hasDisallowedNumber = false;
     parsed.traverse((node, path, parent) => {

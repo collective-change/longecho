@@ -1056,8 +1056,13 @@ export const useModelStore = defineStore("model", {
       });
     },
 
-    async setCustomUnitConversions({ modelId, conversions }) {
-      const validation = validateCustomUnitConversions(conversions);
+    async setCustomUnitConversions({ modelId, conversions, extraKnownUnits }) {
+      const knownUnits = new Set(
+        [this.currentModel?.currency, ...(extraKnownUnits || [])].filter(Boolean)
+      );
+      const validation = validateCustomUnitConversions(conversions, {
+        extraKnownUnits: knownUnits
+      });
       if (!validation.valid) {
         logger.warn("Blocked invalid custom unit conversions update", {
           action: "setCustomUnitConversions",

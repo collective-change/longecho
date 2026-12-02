@@ -188,6 +188,12 @@ export function validateFormulaSyntax(formula = "", options = {}) {
   for (const rule of customUnitConversions) {
     if (!rule) continue;
     if (rule.fromUnit) customUnitNames.add(String(rule.fromUnit).trim());
+    if (rule.toUnit) {
+      const targetTokens = String(rule.toUnit).match(/[A-Za-z][A-Za-z0-9]*/g) || [];
+      for (const token of targetTokens) {
+        customUnitNames.add(token);
+      }
+    }
     if (Array.isArray(rule.aliases)) {
       for (const alias of rule.aliases) {
         if (alias) customUnitNames.add(String(alias).trim());
