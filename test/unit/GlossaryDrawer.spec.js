@@ -223,6 +223,7 @@ describe("glossaryShortcuts utility helpers", () => {
     expect(isGlossaryToggleEvent({ key: "?", shiftKey: true, metaKey: true, target: div })).toBe(false);
     expect(isGlossaryToggleEvent({ key: "?", shiftKey: true, altKey: true, target: div })).toBe(false);
     expect(isGlossaryToggleEvent({ key: "?", isComposing: true, target: div })).toBe(false);
+    expect(isGlossaryToggleEvent({ key: "?", shiftKey: true, repeat: true, target: div })).toBe(false);
     expect(isGlossaryToggleEvent({ key: "?", defaultPrevented: true, target: div })).toBe(false);
     expect(isGlossaryToggleEvent({ key: "?", shiftKey: true, target: input })).toBe(false);
     expect(isGlossaryToggleEvent({ key: "/", target: div })).toBe(false);
@@ -238,6 +239,7 @@ describe("glossaryShortcuts utility helpers", () => {
     expect(isDrawerEscapeEvent({ key: "Enter", target: div })).toBe(false);
 
     expect(isDrawerSearchFocusEvent({ key: "/", target: div })).toBe(true);
+    expect(isDrawerSearchFocusEvent({ key: "/", repeat: true, target: div })).toBe(false);
     expect(isDrawerSearchFocusEvent({ key: "/", target: input })).toBe(false);
     expect(isDrawerSearchFocusEvent({ key: "/", metaKey: true, target: div })).toBe(false);
   });
@@ -472,6 +474,10 @@ describe("Layout.vue GlossaryDrawer integration & global '?' shortcut", () => {
       await wrapper.vm.$nextTick();
       expect(wrapper.vm.glossaryDrawerOpen).toBe(false);
     }
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, repeat: true, bubbles: true }));
+    await wrapper.vm.$nextTick();
+    expect(wrapper.vm.glossaryDrawerOpen).toBe(false);
   });
 
   it("removes global keydown listener on unmount and respects feature flag gating", async () => {

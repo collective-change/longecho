@@ -219,7 +219,7 @@ export function isEditableTarget(target) {
  * Shift is intentionally permitted because `?` requires Shift on standard keyboards.
  */
 export function isGlossaryToggleEvent(event) {
-  if (!event || event.defaultPrevented || event.isComposing) return false;
+  if (!event || event.defaultPrevented || event.isComposing || event.repeat) return false;
   if (event.ctrlKey || event.metaKey || event.altKey) return false;
   if (isEditableTarget(event.target)) return false;
   return event.key === "?";
@@ -244,6 +244,7 @@ export function isDrawerSearchFocusEvent(event) {
     event &&
       !event.defaultPrevented &&
       !event.isComposing &&
+      !event.repeat &&
       !event.ctrlKey &&
       !event.metaKey &&
       !event.altKey &&
