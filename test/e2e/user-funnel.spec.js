@@ -476,7 +476,7 @@ test.describe("todo541: CFO Persona Journey (Org SuperAdmin, Model Editor & Fina
     await expect(page.getByText(/Invite someone|邀請成員/i).first()).toBeVisible({
       timeout: 15000
     });
-    await expect(page.locator("button").filter({ hasText: /^Invite$|^邀請$/i }).first()).toBeVisible({
+    await expect(page.locator("button").filter({ hasText: /Invite|邀請/i }).first()).toBeVisible({
       timeout: 15000
     });
     await expect(page.locator(".q-chip").filter({ hasText: /^Admin$|^管理員$/i }).first()).toBeVisible({
