@@ -1444,6 +1444,11 @@ export default {
   dossierFeedbackTitle: "Structural System Dynamics & Archetypes",
   dossierFeedbackDesc: "Identified {reinforcing} reinforcing flywheels and {balancing} balancing regulatory loops.",
   shareLinkCopiedToast: "Public dossier link copied to clipboard.",
+  dossierNotFoundTitle: "Dossier Not Found or Private",
+  dossierNotFoundDesc: "This strategic dossier either does not exist or has not been shared publicly. If you belong to the organization, sign in to view it, or explore our interactive sample dossier.",
+  dossierNotFoundViewSampleBtn: "Explore Sample Dossier",
+  dossierNotFoundSignInBtn: "Sign In",
+  dossierNotFoundHomeBtn: "Return to Home",
 
   // Starter AI Allowance
   aiStarterAllowanceTitle: "Complimentary Starter AI Active",

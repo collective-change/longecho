@@ -7,8 +7,53 @@
         <div class="text-subtitle1 text-grey-8 q-mt-md">{{ $t("loadingDossier") }}</div>
       </div>
 
+      <!-- Explicit Not Found / Private State (todo542) -->
+      <div
+        v-else-if="notFound"
+        class="bg-white q-pa-xl rounded-borders border-grey text-center"
+        role="alert"
+        data-testid="dossier-not-found"
+      >
+        <q-icon name="lock_outline" size="56px" color="grey-6" class="q-mb-md" />
+        <h1 class="text-h5 text-weight-bold text-grey-9 q-my-sm" data-testid="dossier-not-found-title">
+          {{ $t("dossierNotFoundTitle") }}
+        </h1>
+        <p class="text-body1 text-grey-7 q-mb-lg" style="max-width: 560px; margin-left: auto; margin-right: auto;">
+          {{ $t("dossierNotFoundDesc") }}
+        </p>
+        <div class="row justify-center q-gutter-sm">
+          <q-btn
+            unelevated
+            no-caps
+            color="primary"
+            icon="explore"
+            :label="$t('dossierNotFoundViewSampleBtn')"
+            to="/m/sample"
+            data-testid="dossier-not-found-sample-btn"
+          />
+          <q-btn
+            outline
+            no-caps
+            color="primary"
+            icon="login"
+            :label="$t('dossierNotFoundSignInBtn')"
+            to="/auth"
+            data-testid="dossier-not-found-signin-btn"
+          />
+          <q-btn
+            flat
+            no-caps
+            color="grey-8"
+            icon="home"
+            :label="$t('dossierNotFoundHomeBtn')"
+            to="/"
+            data-testid="dossier-not-found-home-btn"
+          />
+        </div>
+      </div>
+
       <!-- Main Dossier View -->
-      <div v-else>
+      <div v-else data-testid="dossier-main-content">
         <!-- Top Action Bar (hidden on print) -->
         <div class="row items-center justify-between q-mb-md no-print">
           <div class="row items-center q-gutter-xs">
@@ -556,6 +601,7 @@ import { doc, getDoc } from "firebase/firestore";
 import { firebaseDb, firebaseFunctions } from "@/boot/firebase";
 import { httpsCallable } from "firebase/functions";
 import { buildDossierSummary, buildSampleDossierData, printDossierBrief } from "@/utils/modelDossier";
+import { logger } from "@/utils/logger";
 import LeveragePlayground from "@/components/Model/LeveragePlayground.vue";
 
 export default {
@@ -566,6 +612,7 @@ export default {
   data() {
     return {
       loading: true,
+      notFound: false,
       rawModel: null,
       rawNodes: [],
       rawActions: [],
@@ -575,10 +622,10 @@ export default {
   },
   computed: {
     modelId() {
-      return this.$route.params.modelId;
+      return this.$route?.params?.modelId;
     },
     isSampleView() {
-      return this.modelId === "sample" || Boolean(this.rawOrg && this.rawOrg.isSample);
+      return this.modelId === "sample" && Boolean(this.rawOrg && this.rawOrg.isSample);
     },
     formattedDate() {
       return new Date().toLocaleDateString(this.$i18n ? this.$i18n.locale : "en-US", {
@@ -695,21 +742,46 @@ export default {
   },
   methods: {
     async fetchDossierData() {
+      const seq = (this._fetchSeq = (this._fetchSeq || 0) + 1);
       this.loading = true;
+      this.notFound = false;
+      this.rawModel = null;
+      this.rawNodes = [];
+      this.rawActions = [];
+      this.rawOrg = null;
+      this.perturbations = {};
+
+      if (this.modelId === "sample") {
+        this.applySampleFallback();
+        if (seq === this._fetchSeq) {
+          this.loading = false;
+        }
+        return;
+      }
+
+      if (!this.modelId) {
+        this.notFound = true;
+        if (seq === this._fetchSeq) {
+          this.loading = false;
+        }
+        return;
+      }
+
       try {
         const modelRef = doc(firebaseDb, "models", this.modelId);
         const modelSnap = await getDoc(modelRef);
+        if (seq !== this._fetchSeq) return;
 
         if (modelSnap.exists()) {
           const modelData = typeof modelSnap.data === "function" ? modelSnap.data() : {};
           if (modelData && modelData.isPublic === false) {
-            this.applySampleFallback();
+            this.notFound = true;
             return;
           }
           this.rawOrg = null;
           this.rawModel = { id: modelSnap.id, ...modelData };
         } else {
-          this.applySampleFallback();
+          this.notFound = true;
           return;
         }
 
@@ -722,16 +794,29 @@ export default {
         try {
           const getActions = httpsCallable(firebaseFunctions, "getPublicDossierActions");
           const res = await getActions({ modelId: this.modelId });
+          if (seq !== this._fetchSeq) return;
           this.rawActions = (res.data && res.data.actions) || [];
         } catch (err) {
-          console.warn("Could not load public dossier actions:", err);
+          if (seq !== this._fetchSeq) return;
+          logger.warn("Could not load public dossier actions", {
+            action: "dossier.fetchActions",
+            modelId: this.modelId,
+            error: err
+          });
           this.rawActions = [];
         }
       } catch (err) {
-        console.warn("Could not load public model dossier:", err);
-        this.applySampleFallback();
+        if (seq !== this._fetchSeq) return;
+        logger.warn("Could not load public model dossier", {
+          action: "dossier.fetchModel",
+          modelId: this.modelId,
+          error: err
+        });
+        this.notFound = true;
       } finally {
-        this.loading = false;
+        if (seq === this._fetchSeq) {
+          this.loading = false;
+        }
       }
     },
     resetPerturbations() {
@@ -798,10 +883,12 @@ export default {
       return missingText ? `${looksLike} ${this.$t("archetypeMissingLoopLabel")}: ${missingText}` : looksLike;
     },
     applySampleFallback() {
+      if (this.modelId !== "sample") return;
+      this.notFound = false;
       const locale = this.$i18n ? this.$i18n.locale : "en-us";
       const t = key => (this.$t ? this.$t(key) : key);
       const { org, model, nodes, actions } = buildSampleDossierData({
-        modelId: this.modelId || "sample",
+        modelId: "sample",
         t,
         locale
       });
@@ -820,8 +907,13 @@ export default {
     }
   },
   watch: {
+    modelId(newVal, oldVal) {
+      if (newVal !== oldVal) {
+        this.fetchDossierData();
+      }
+    },
     "$i18n.locale"() {
-      if (this.rawOrg && this.rawOrg.isSample) {
+      if (this.modelId === "sample" && this.rawOrg && this.rawOrg.isSample) {
         this.applySampleFallback();
       }
     }
