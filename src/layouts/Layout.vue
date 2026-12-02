@@ -269,6 +269,7 @@ import { useModelStore } from "@/store/store-model";
 import { useOrgsStore } from "@/store/store-orgs";
 import { useAdHocDocsStore } from "@/store/store-adHocDocs";
 import { useActionsStore } from "@/store/store-actions";
+import { useTensionsStore } from "@/store/store-tensions";
 import { openURL } from "quasar";
 import { firebaseApp, firebaseDb, firebaseAuth } from "@/boot/firebase";
 import UnreadMessages from "@/components/Chats/UnreadMessages.vue";
@@ -391,6 +392,15 @@ export default {
               text: this.$t("Strategic analysis"),
               to: "/placeholder",
               disable: true,
+            },
+            {
+              text: this.$t("Tensions"),
+              icon: "bolt",
+              to: {
+                name: "tensions",
+                params: { orgNameSlug: this.orgNameSlug, orgId: this.orgId },
+              },
+              disable: false,
             },
             {
               text: this.$t("Actions"),
@@ -557,6 +567,7 @@ export default {
     unbindAllOrgRelatedData() {
       useOrgsStore(this.$pinia).unbindCurrentOrg();
       useActionsStore(this.$pinia).unbindMatchingActions();
+      useTensionsStore(this.$pinia).unbindTensions();
       useModelStore(this.$pinia).unbindCurrentModel();
       useModelStore(this.$pinia).unbindNodes();
       //useCalcResultsStore(this.$pinia).unbindBaseline();

@@ -24,6 +24,7 @@ import { useOrgsStore } from "@/store/store-orgs";
 import { useCalculatorStore } from "@/store/store-calculator";
 import { useAdHocDocsStore } from "@/store/store-adHocDocs";
 import { useActionsStore } from "@/store/store-actions";
+import { useTensionsStore } from "@/store/store-tensions";
 
 export default {
   // attributes (icon, flat, no-caps...) go to the button, not the wrapper
@@ -47,6 +48,7 @@ export default {
     ]),
     ...pickState(useAdHocDocsStore, ["exchangeRates"]),
     ...pickState(useActionsStore, { actions: "actionsList" }),
+    ...pickState(useTensionsStore, ["currentTension", "tensionsList"]),
     loading() {},
   },
   methods: {
@@ -64,6 +66,8 @@ export default {
         orgCurrency: this.currentOrg?.currency || this.currentModel?.currency || "USD",
         customVariables: this.currentModel?.customVariables || null,
         customUnitConversions: this.currentModel?.customUnitConversions || null,
+        activeTension: this.currentTension || null,
+        tensions: this.tensionsList && this.tensionsList.length ? this.tensionsList : null,
       };
       switch (this.calculationType) {
         case "baseline":

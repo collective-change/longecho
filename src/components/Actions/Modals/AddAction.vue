@@ -344,6 +344,7 @@ export default {
         deadweight: 0,
         attribution: 0,
         displacement: 0,
+        respondsToTensionIds: [],
       },
       operationOptions: [
         { label: "+", value: "+" },

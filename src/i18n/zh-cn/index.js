@@ -1620,5 +1620,7 @@ export default {
   playgroundPageBackHome: "返回首页介绍",
   playgroundFormulaTitle: "行动效应比如何计算？",
   playgroundFormulaDesc: "每个行动方案都会根据单位直接成本与总投入撬动的净效益计算效应比，帮助团队优先聚焦投入小、回报高的关键杠杆。",
-  landingTryPlayground: "打开互动沙盒"
+  landingTryPlayground: "打开互动沙盒",
+  Tensions: "组织张力",
+  Tension: "组织张力"
 };

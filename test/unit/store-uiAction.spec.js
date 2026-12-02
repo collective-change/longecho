@@ -41,8 +41,17 @@ describe("store-uiAction (Pinia)", () => {
     expect(ua.climatePressure).toBeNull();
     expect(ua.sdgTargets).toEqual([]);
     expect(ua.counterfactual).toBeNull();
+    expect(ua.respondsToTensionIds).toEqual([]);
     expect(store.uiActionChanged).toBe(false);
     expect(store.uiActionChangedFields).toEqual([]);
+
+    store.setUiAction({
+      id: "act-legacy",
+      title: "Legacy Action",
+      impacts: [],
+      targetSituationId: "sit-legacy-1"
+    });
+    expect(store.uiAction.respondsToTensionIds).toEqual(["sit-legacy-1"]);
 
     store.setUiAction(null);
     expect(store.uiAction).toEqual({});

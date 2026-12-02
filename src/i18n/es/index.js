@@ -1605,5 +1605,7 @@ export default {
   "playgroundPageBackHome": "Volver al inicio",
   "playgroundFormulaTitle": "Cómo se calcula el apalancamiento",
   "playgroundFormulaDesc": "Cada acción se clasifica según el valor neto que genera por unidad de gasto directo y esfuerzo total, destacando las jugadas de mayor impacto.",
-  "landingTryPlayground": "Probar sandbox interactivo"
+  "landingTryPlayground": "Probar sandbox interactivo",
+  "Tensions": "Tensiones",
+  "Tension": "Tensión"
 };

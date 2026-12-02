@@ -727,6 +727,47 @@
 
         <div v-bind:class="{ 'col-6 col-md-3': !embedded, 'col-12': embedded }">
           <!-- middle column -->
+          <q-card flat bordered class="q-mb-md bg-white">
+            <q-card-section class="q-pb-xs">
+              <div class="row items-center justify-between">
+                <div class="text-subtitle2 text-weight-bold text-primary row items-center">
+                  <q-icon name="bolt" class="q-mr-xs" size="18px" />
+                  {{ $t("tensionRespondsToTitle") }}
+                </div>
+                <q-btn
+                  flat
+                  dense
+                  no-caps
+                  size="sm"
+                  color="primary"
+                  icon="link"
+                  :label="$t('tensionManageLinksBtn')"
+                  @click="openLinkTensionsModal"
+                />
+              </div>
+            </q-card-section>
+            <q-card-section class="q-pt-xs">
+              <div
+                v-if="linkedTensions.length === 0"
+                class="text-caption text-grey-6"
+              >
+                {{ $t("tensionNoRespondsTo") }}
+              </div>
+              <div v-else class="row q-gutter-xs">
+                <q-chip
+                  v-for="tension in linkedTensions"
+                  :key="tension.id"
+                  dense
+                  removable
+                  color="blue-1"
+                  text-color="primary"
+                  @remove="unlinkTension(tension.id)"
+                >
+                  {{ tension.title }}
+                </q-chip>
+              </div>
+            </q-card-section>
+          </q-card>
           <div class="text-h6">{{ $t("Related actions") }}</div>
           <div class="q-pa-sm q-gutter-sm">
             <action-relationships></action-relationships>
@@ -872,6 +913,12 @@
         :action="uiAction"
         @open-full-brief="showDecisionBrief = true"
       />
+      <link-tensions-modal
+        v-model="showLinkTensions"
+        :actionId="uiAction.id || ''"
+        :selectedTensionIds="respondsToTensionIds || []"
+        @save="onSaveLinkedTensions"
+      />
     </q-form>
   </div>
 </template>
@@ -885,6 +932,7 @@ import { useModelStore } from "@/store/store-model";
 import { useCalcResultsStore } from "@/store/store-calcResults";
 import { useActionsStore } from "@/store/store-actions";
 import { useUiActionStore } from "@/store/store-uiAction";
+import { useTensionsStore } from "@/store/store-tensions";
 import { actionMachine } from "@/core/fsm";
 import { formatNumber } from "@/utils/util-formatNumber";
 import { showErrorMessage } from "@/utils/util-show-error-message";
@@ -900,6 +948,7 @@ import ActionSimCharts from "@/components/Charts/ActionSimCharts.vue";
 import Chat from "@/components/Chats/Chat.vue";
 import DecisionBriefModal from "@/components/Actions/Modals/DecisionBriefModal.vue";
 import ExplainRankingModal from "@/components/Actions/Modals/ExplainRankingModal.vue";
+import LinkTensionsModal from "@/components/Actions/Modals/LinkTensionsModal.vue";
 import SroiImpactMapModal from "@/components/Actions/Modals/SroiImpactMapModal.vue";
 import ClimatePressureCard from "@/components/Actions/ClimatePressureCard.vue";
 import CounterfactualCard from "@/components/Actions/CounterfactualCard.vue";
@@ -944,6 +993,7 @@ export default {
     chat: Chat,
     "decision-brief-modal": DecisionBriefModal,
     "explain-ranking-modal": ExplainRankingModal,
+    "link-tensions-modal": LinkTensionsModal,
     "sroi-impact-map-modal": SroiImpactMapModal,
     "climate-pressure-card": ClimatePressureCard,
     "counterfactual-card": CounterfactualCard,
@@ -957,6 +1007,7 @@ export default {
       actionId: null,
       showDecisionBrief: false,
       showExplainRanking: false,
+      showLinkTensions: false,
       showSroiModal: false,
       saveFullResults: false,
       saveResultsOnDevice: false,
@@ -975,6 +1026,7 @@ export default {
     ...pickState(useCalcResultsStore, ["resultsOfAction", "baseline"]),
     //...pickState(useActionsStore, ["currentAction"]),
     ...pickState(useActionsStore, ["matchingActions"]),
+    ...pickState(useTensionsStore, ["tensionsList"]),
     //fields calculated in the uiAction store, for display only
     //(do not modify their values in the component)
     ...pickState(useUiActionStore, [
@@ -1015,9 +1067,21 @@ export default {
       "uiAction.climatePressure",
       "uiAction.counterfactual",
       "uiAction.sdgTargets",
+      "uiAction.respondsToTensionIds",
       "uiAction.chatId",
     ]),
     impacts: uiActionMultiRowField("impacts"),
+
+    linkedTensions() {
+      const ids = Array.isArray(this.respondsToTensionIds)
+        ? this.respondsToTensionIds
+        : [];
+      const allTensions = this.tensionsList || [];
+      return ids.map((id) => {
+        const match = allTensions.find((t) => t && t.id === id);
+        return match || { id, title: id, status: "active" };
+      });
+    },
 
     embedded() {
       if (this.$route && this.$route.params && this.$route.params.actionId) {
@@ -1262,6 +1326,29 @@ export default {
         updates: { counterfactual: cfPayload }
       };
       useActionsStore(this.$pinia).updateAction(payload);
+    },
+
+    openLinkTensionsModal() {
+      this.showLinkTensions = true;
+    },
+
+    onSaveLinkedTensions(tensionIds) {
+      const normalized = Array.isArray(tensionIds) ? [...tensionIds] : [];
+      this.respondsToTensionIds = normalized;
+      useActionsStore(this.$pinia).setActionTensions(this.action.id, normalized, {
+        persist: false
+      });
+      useActionsStore(this.$pinia).updateAction({
+        id: this.action.id,
+        updates: { respondsToTensionIds: normalized }
+      });
+    },
+
+    unlinkTension(tensionId) {
+      const current = Array.isArray(this.respondsToTensionIds)
+        ? this.respondsToTensionIds
+        : [];
+      this.onSaveLinkedTensions(current.filter((id) => id !== tensionId));
     },
 
     sendActionEvent(event) {

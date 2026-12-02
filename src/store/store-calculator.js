@@ -83,9 +83,10 @@ export const useCalculatorStore = defineStore("calculator", {
             (payload.model && payload.model.customUnitConversions) ||
             null,
           actions: payload.actions ? payload.actions : null,
-          situation: payload.situation || null,
-          situations: payload.situations || null,
-          situationBaselineValues: payload.situationBaselineValues || null,
+          activeTension: payload.activeTension || payload.tension || null,
+          tension: payload.tension || payload.activeTension || null,
+          tensions: payload.tensions || null,
+          tensionBaselineOverrides: payload.tensionBaselineOverrides || null,
           currentUserId: firebaseAuth.currentUser.uid
         })
       );

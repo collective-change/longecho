@@ -8,7 +8,7 @@ export const useUiStore = defineStore("ui", {
     uiNodeChangedFields: [],
     selectedIssueId: null,
     selectedActionId: null,
-    selectedSituationId: null,
+    selectedTensionId: null,
     expandedNodeGroups: null,
     circularNodeIds: null
   }),
@@ -62,8 +62,8 @@ export const useUiStore = defineStore("ui", {
       this.selectedActionId = actionId;
     },
 
-    setSelectedSituationId(situationId) {
-      this.selectedSituationId = situationId;
+    setSelectedTensionId(tensionId) {
+      this.selectedTensionId = tensionId;
     },
 
     setCircularNodeIds(nodeIds) {

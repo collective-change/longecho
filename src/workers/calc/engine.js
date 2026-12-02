@@ -102,30 +102,30 @@ export function createCalcEngine(ports) {
       defaultBaseline
     );
 
-    const situationBaselineCache = new Map();
-    const defaultSituationKey = canonicalOverridesKey(
-      sim.topLevelSituation?.baselineValues || null
+    const tensionBaselineCache = new Map();
+    const defaultTensionKey = canonicalOverridesKey(
+      sim.topLevelTension?.baselineOverrides || null
     );
-    situationBaselineCache.set(defaultSituationKey, {
+    tensionBaselineCache.set(defaultTensionKey, {
       baseline: defaultBaseline,
       averageEffortCostPerHour
     });
 
     function getBaselineContextForOverrides(overrides) {
       const key = canonicalOverridesKey(overrides);
-      if (situationBaselineCache.has(key)) {
-        return situationBaselineCache.get(key);
+      if (tensionBaselineCache.has(key)) {
+        return tensionBaselineCache.get(key);
       }
-      const prevOverrides = sim.activeSituationOverrides;
-      let sitBaseline = defaultBaseline;
+      const prevOverrides = sim.activeTensionOverrides;
+      let tensionBaseline = defaultBaseline;
       try {
-        sim.activeSituationOverrides = overrides;
+        sim.activeTensionOverrides = overrides;
         resetScope(sim);
-        iterateThroughTime(sim, { type: "situation_baseline" });
+        iterateThroughTime(sim, { type: "tension_baseline" });
         if (!sim.errorOccurred) {
           const nodesValues = extractTimeSeriesNodesValues(sim);
           if (!sim.errorOccurred) {
-            sitBaseline = {
+            tensionBaseline = {
               ...defaultBaseline,
               timeSPoints: sim.scope.timeSeries.timeSPoints,
               nodesValues
@@ -133,13 +133,13 @@ export function createCalcEngine(ports) {
           }
         }
       } finally {
-        sim.activeSituationOverrides = prevOverrides;
+        sim.activeTensionOverrides = prevOverrides;
       }
       const context = {
-        baseline: sitBaseline,
-        averageEffortCostPerHour: buildAverageEffortCostPerHour(sim, sitBaseline)
+        baseline: tensionBaseline,
+        averageEffortCostPerHour: buildAverageEffortCostPerHour(sim, tensionBaseline)
       };
-      situationBaselineCache.set(key, context);
+      tensionBaselineCache.set(key, context);
       return context;
     }
 
@@ -176,20 +176,20 @@ export function createCalcEngine(ports) {
           console.log("Switched to child action: ", action.title);
         }
 
-        const actionSituation = resolveActionSituation(
+        const actionTension = resolveActionTension(
           sim.data,
           action,
-          sim.topLevelSituation
+          sim.topLevelTension
         );
         const {
           baseline: effectiveBaseline,
           averageEffortCostPerHour: effectiveAverageEffortCostPerHour
-        } = getBaselineContextForOverrides(actionSituation.baselineValues);
+        } = getBaselineContextForOverrides(actionTension.baselineOverrides);
 
-        const prevOverrides = sim.activeSituationOverrides;
+        const prevOverrides = sim.activeTensionOverrides;
         let branchAndBlockeesResults;
         try {
-          sim.activeSituationOverrides = actionSituation.baselineValues;
+          sim.activeTensionOverrides = actionTension.baselineOverrides;
           //calculate branchAndBlockeesResults, save effectiveChainedCostsAndImpacts of self
           branchAndBlockeesResults = await simulateActionWithDependencies(
             sim,
@@ -200,7 +200,7 @@ export function createCalcEngine(ports) {
             //yearlyDiscountRate
           );
         } finally {
-          sim.activeSituationOverrides = prevOverrides;
+          sim.activeTensionOverrides = prevOverrides;
         }
 
         // Evaluate guardrail violations across trajectories
@@ -216,9 +216,10 @@ export function createCalcEngine(ports) {
 
         actionResults = {
           id: action.id,
-          targetSituationId:
-            action.targetSituationId || actionSituation.situationId || null,
-          appliedSituationBaselineValues: actionSituation.baselineValues || null,
+          respondsToTensionIds: actionTension.respondsToTensionIds,
+          evaluatedTensionId: actionTension.tensionId || null,
+          evaluatedTensionIds: actionTension.tensionIds || [],
+          appliedTensionBaselineOverrides: actionTension.baselineOverrides || null,
           effectiveResultsNumbers: actionEffectiveResults.actionResultsNumbers,
           branchAndBlockeesResultsNumbers:
             branchAndBlockeesResults.actionResultsNumbers,
@@ -1232,19 +1233,19 @@ export function createCalcEngine(ports) {
             const imported = sim.nodeTimeSeries && sim.nodeTimeSeries[currentNode.id];
             const isPureSeriesNode = imported && imported.timeSPoints && imported.timeSPoints.length > 0 &&
               (!currentNode.sysFormula || currentNode.sysFormula === "0" || !currentNode.sysFormula.includes("$"));
-            const hasSituationOverride =
-              sim.activeSituationOverrides &&
+            const hasTensionOverride =
+              sim.activeTensionOverrides &&
               Object.prototype.hasOwnProperty.call(
-                sim.activeSituationOverrides,
+                sim.activeTensionOverrides,
                 currentNode.id
               ) &&
-              sim.activeSituationOverrides[currentNode.id] !== undefined &&
-              sim.activeSituationOverrides[currentNode.id] !== null;
+              sim.activeTensionOverrides[currentNode.id] !== undefined &&
+              sim.activeTensionOverrides[currentNode.id] !== null;
 
-            if (hasSituationOverride && !isSelfDelayedBestGuessNode(currentNode)) {
+            if (hasTensionOverride && !isSelfDelayedBestGuessNode(currentNode)) {
               try {
-                sim.scope["$" + currentNode.id] = evaluateSituationOverrideValue(
-                  sim.activeSituationOverrides[currentNode.id],
+                sim.scope["$" + currentNode.id] = evaluateTensionOverrideValue(
+                  sim.activeTensionOverrides[currentNode.id],
                   currentNode
                 );
               } catch (err) {
@@ -1253,7 +1254,7 @@ export function createCalcEngine(ports) {
                   errorType: "Evaluation error",
                   errorMessage: `For node "${
                     sim.sortedNodes[nodeIndex].name
-                  }" situation override, <br/> ${err} <br/> (node ${nodeIndex +
+                  }" tension override, <br/> ${err} <br/> (node ${nodeIndex +
                     1} of ${totalNodeCount})`,
                   errorData: { nodeId: sim.sortedNodes[nodeIndex].id }
                 });
@@ -1479,7 +1480,8 @@ export function createCalcEngine(ports) {
     const results = {
       resultsType: "baseline",
       modelId: sim.data.modelId,
-      situationId: sim.topLevelSituation?.situationId || null,
+      tensionId: sim.topLevelTension?.tensionId || null,
+      appliedTensionBaselineOverrides: sim.topLevelTension?.baselineOverrides || null,
       calcDate: sim.scope.calcDate,
       startTimeS: sim.scope.initialTimeS,
       timeSPoints: sim.scope.timeSeries.timeSPoints,
@@ -1723,8 +1725,8 @@ export function createCalcEngine(ports) {
     sim.calcTimeLog.push({ stage: "prepEnv", endTime: new Date() });
     sim.customVariables = data.customVariables || data.model?.customVariables || null;
     registerCustomVariableUnits(sim.customVariables);
-    sim.topLevelSituation = resolveTopLevelSituation(data);
-    sim.activeSituationOverrides = sim.topLevelSituation.baselineValues;
+    sim.topLevelTension = resolveTopLevelTension(data);
+    sim.activeTensionOverrides = sim.topLevelTension.baselineOverrides;
     sim.nodeTimeSeries = prepNodeTimeSeries(sim.nodes);
     return sim;
   }
@@ -1754,11 +1756,15 @@ export function createCalcEngine(ports) {
       return null;
     }
     const source =
-      raw.baselineValues &&
-      typeof raw.baselineValues === "object" &&
-      !Array.isArray(raw.baselineValues)
-        ? raw.baselineValues
-        : raw;
+      raw.baselineOverrides &&
+      typeof raw.baselineOverrides === "object" &&
+      !Array.isArray(raw.baselineOverrides)
+        ? raw.baselineOverrides
+        : raw.baselineValues &&
+            typeof raw.baselineValues === "object" &&
+            !Array.isArray(raw.baselineValues)
+          ? raw.baselineValues
+          : raw;
     const entries = Object.entries(source).filter(
       ([k, v]) => typeof k === "string" && k.length > 0 && v !== undefined && v !== null
     );
@@ -1768,74 +1774,148 @@ export function createCalcEngine(ports) {
     return Object.fromEntries(entries);
   }
 
-  function resolveTopLevelSituation(data) {
-    const activeSit = data.situation || data.activeSituation || null;
-    const sitOverrides = activeSit
-      ? normalizeBaselineOverridesMap(activeSit.baselineValues)
-      : null;
-    const directOverrides = normalizeBaselineOverridesMap(
-      data.situationBaselineValues
-    );
-    const merged =
-      sitOverrides || directOverrides
-        ? { ...(sitOverrides || {}), ...(directOverrides || {}) }
-        : null;
-    return {
-      situationId: activeSit?.id || data.situationId || null,
-      baselineValues: merged
-    };
+  function mergeOverrides(...maps) {
+    const merged = {};
+    let hasAny = false;
+    for (const m of maps) {
+      if (!m || typeof m !== "object") continue;
+      for (const [k, v] of Object.entries(m)) {
+        if (typeof k === "string" && k.length > 0 && v !== undefined && v !== null) {
+          merged[k] = v;
+          hasAny = true;
+        }
+      }
+    }
+    return hasAny ? merged : null;
   }
 
-  function findSituationInData(data, situationId) {
-    if (!situationId || !data) return null;
-    const activeSit = data.situation || data.activeSituation || null;
-    if (activeSit && activeSit.id === situationId) {
-      return activeSit;
+  function normalizeActionTensionIds(action) {
+    if (!action || typeof action !== "object") return [];
+    const seen = new Set();
+    const out = [];
+    if (Array.isArray(action.respondsToTensionIds)) {
+      for (const tid of action.respondsToTensionIds) {
+        if (typeof tid === "string" && tid.trim().length > 0) {
+          const trimmed = tid.trim();
+          if (!seen.has(trimmed)) {
+            seen.add(trimmed);
+            out.push(trimmed);
+          }
+        }
+      }
+      return out;
     }
-    const situations = data.situations;
-    if (Array.isArray(situations)) {
-      return situations.find(s => s && s.id === situationId) || null;
+    if (
+      typeof action.targetSituationId === "string" &&
+      action.targetSituationId.trim().length > 0
+    ) {
+      return [action.targetSituationId.trim()];
     }
-    if (situations && typeof situations === "object") {
-      return situations[situationId] || null;
+    return [];
+  }
+
+  function findTensionInData(data, tensionId) {
+    if (!tensionId || !data) return null;
+    const activeTen =
+      data.activeTension ||
+      data.tension ||
+      data.situation ||
+      data.activeSituation ||
+      null;
+    if (activeTen && activeTen.id === tensionId) {
+      return activeTen;
+    }
+    const collections = [data.tensions, data.situations];
+    for (const col of collections) {
+      if (Array.isArray(col)) {
+        const hit = col.find(t => t && t.id === tensionId);
+        if (hit) return hit;
+      } else if (col && typeof col === "object") {
+        if (col[tensionId]) return col[tensionId];
+      }
     }
     return null;
   }
 
-  function resolveActionSituation(data, action, topLevelSituation) {
-    const targetSituationId = action && action.targetSituationId ? action.targetSituationId : null;
+  function resolveTopLevelTension(data) {
+    const activeTen =
+      data.activeTension ||
+      data.tension ||
+      findTensionInData(data, data.activeTensionId || data.tensionId) ||
+      data.situation ||
+      data.activeSituation ||
+      findTensionInData(data, data.situationId) ||
+      null;
+    const tenOverrides = activeTen
+      ? normalizeBaselineOverridesMap(activeTen)
+      : null;
+    const directOverrides = normalizeBaselineOverridesMap(
+      data.tensionBaselineOverrides || data.situationBaselineValues
+    );
+    return {
+      tensionId:
+        activeTen?.id ||
+        data.activeTensionId ||
+        data.tensionId ||
+        data.situationId ||
+        null,
+      baselineOverrides: mergeOverrides(tenOverrides, directOverrides)
+    };
+  }
+
+  function resolveActionTension(data, action, topLevelTension) {
+    const respondsToTensionIds = normalizeActionTensionIds(action);
     const actionDirectOverrides = normalizeBaselineOverridesMap(
-      action && action.situationBaselineValues
+      action && (action.tensionBaselineOverrides || action.situationBaselineValues)
     );
 
-    if (targetSituationId) {
-      const matched = findSituationInData(data, targetSituationId);
-      const matchedOverrides = matched
-        ? normalizeBaselineOverridesMap(matched.baselineValues)
-        : null;
-      const merged =
-        matchedOverrides || actionDirectOverrides
-          ? { ...(matchedOverrides || {}), ...(actionDirectOverrides || {}) }
-          : null;
+    if (
+      topLevelTension &&
+      (topLevelTension.tensionId || topLevelTension.baselineOverrides)
+    ) {
       return {
-        situationId: targetSituationId,
-        baselineValues: merged
+        tensionId: topLevelTension.tensionId || null,
+        tensionIds: topLevelTension.tensionId ? [topLevelTension.tensionId] : [],
+        respondsToTensionIds,
+        baselineOverrides: mergeOverrides(
+          topLevelTension.baselineOverrides,
+          actionDirectOverrides
+        )
+      };
+    }
+
+    if (respondsToTensionIds.length > 0) {
+      const matchedOverridesList = respondsToTensionIds
+        .map(tid => {
+          const matched = findTensionInData(data, tid);
+          return matched ? normalizeBaselineOverridesMap(matched) : null;
+        })
+        .filter(Boolean);
+      return {
+        tensionId: respondsToTensionIds[0] || null,
+        tensionIds: respondsToTensionIds,
+        respondsToTensionIds,
+        baselineOverrides: mergeOverrides(
+          ...matchedOverridesList,
+          actionDirectOverrides
+        )
       };
     }
 
     if (actionDirectOverrides) {
-      const base = topLevelSituation?.baselineValues || null;
       return {
-        situationId: topLevelSituation?.situationId || null,
-        baselineValues: base
-          ? { ...base, ...actionDirectOverrides }
-          : actionDirectOverrides
+        tensionId: null,
+        tensionIds: [],
+        respondsToTensionIds: [],
+        baselineOverrides: actionDirectOverrides
       };
     }
 
     return {
-      situationId: topLevelSituation?.situationId || null,
-      baselineValues: topLevelSituation?.baselineValues || null
+      tensionId: null,
+      tensionIds: [],
+      respondsToTensionIds: [],
+      baselineOverrides: null
     };
   }
 
@@ -1854,7 +1934,7 @@ export function createCalcEngine(ports) {
     );
   }
 
-  function evaluateSituationOverrideValue(rawOverride, node) {
+  function evaluateTensionOverrideValue(rawOverride, node) {
     const isObj =
       rawOverride !== null &&
       typeof rawOverride === "object" &&
@@ -2215,17 +2295,17 @@ export function createCalcEngine(ports) {
       if (!sim.errorOccurred)
         try {
           sim.scope["$" + node.id + "_unit"] = node.unit;
-          const hasSituationOverride =
-            sim.activeSituationOverrides &&
+          const hasTensionOverride =
+            sim.activeTensionOverrides &&
             Object.prototype.hasOwnProperty.call(
-              sim.activeSituationOverrides,
+              sim.activeTensionOverrides,
               node.id
             ) &&
-            sim.activeSituationOverrides[node.id] !== undefined &&
-            sim.activeSituationOverrides[node.id] !== null;
-          if (hasSituationOverride) {
-            sim.scope["$" + node.id] = evaluateSituationOverrideValue(
-              sim.activeSituationOverrides[node.id],
+            sim.activeTensionOverrides[node.id] !== undefined &&
+            sim.activeTensionOverrides[node.id] !== null;
+          if (hasTensionOverride) {
+            sim.scope["$" + node.id] = evaluateTensionOverrideValue(
+              sim.activeTensionOverrides[node.id],
               node
             );
           } else if ("latestValue" in node && node.latestValue !== "") {

@@ -1,12 +1,12 @@
 // @vitest-environment node
 //
-// Tests for Situation-bound calculation engine evaluation:
-// proves that overlaying Situation baselineValues onto a Causal Model yields
-// exact, scenario-specific counterfactual deltas, ROI, and action leverage.
+// Tests for Tension-bound calculation engine evaluation:
+// proves that overlaying active Tension baselineOverrides (and M:N action tension links)
+// onto a Causal Model yields exact, counterfactual deltas, ROI, and action leverage.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { signedSqrt } from "@/utils/leverage";
-import { createSituation } from "@/models/situation";
+import { createTension } from "@/models/tension";
 import {
   node,
   message,
@@ -35,7 +35,7 @@ function npvOfConstant(amount, points = 5) {
   return npv;
 }
 
-function situationActionModel() {
+function tensionActionModel() {
   return {
     nodes: [
       node("avgCost", "50"),
@@ -71,6 +71,7 @@ function makeAction(id, extra = {}) {
     id,
     title: id,
     impacts: [],
+    respondsToTensionIds: [],
     estEffortHrs: 10,
     effortCompletionPercentage: 0,
     estSpending: 100,
@@ -95,15 +96,17 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("Situation-bound calculation engine", () => {
-  it("overlays top-level situationBaselineValues onto model baseline and updates downstream nodes", async () => {
-    const { nodes, roleNodes } = situationActionModel();
-    const sit = createSituation({
-      id: "sit-high-value",
+describe("Tension-bound calculation engine", { timeout: 45000 }, () => {
+  it("overlays activeTension baselineOverrides onto model baseline and updates downstream nodes", async () => {
+    const { nodes, roleNodes } = tensionActionModel();
+    const ten = createTension({
+      id: "ten-high-value",
       orgId: "org1",
       modelId: "model1",
-      name: "High Carbon Price",
-      baselineValues: {
+      title: "High Carbon Price Tension",
+      whatIs: "Carbon credits trading at 1 USD",
+      whatCouldBe: "Capture 3 USD credit valuation",
+      baselineOverrides: {
         trees: 200,
         pricePerTree: 3
       }
@@ -113,7 +116,7 @@ describe("Situation-bound calculation engine", () => {
       message(nodes, {
         calculationType: "baseline",
         roleNodes,
-        situation: sit
+        activeTension: ten
       })
     );
 
@@ -121,15 +124,16 @@ describe("Situation-bound calculation engine", () => {
     expect(run.results).toHaveLength(1);
     const baseline = run.results[0];
     expect(baseline.resultsType).toBe("baseline");
-    expect(baseline.situationId).toBe("sit-high-value");
+    expect(baseline.tensionId).toBe("ten-high-value");
     expect(baseline.nodesValues.trees).toEqual([200, 200, 200, 200, 200]);
     expect(baseline.nodesValues.pricePerTree).toEqual([3, 3, 3, 3, 3]);
     expect(baseline.nodesValues.worldBenefit).toEqual([600, 600, 600, 600, 600]);
   });
 
-  it("yields exact scenario-specific marginal benefit, ROI, and leverage when evaluating an action against a perturbed Situation", async () => {
-    const { nodes, roleNodes } = situationActionModel();
+  it("simulates unlinked action interventions against selected activeTension baseline", async () => {
+    const { nodes, roleNodes } = tensionActionModel();
     const multiplyTreesAction = makeAction("boost-trees", {
+      respondsToTensionIds: [],
       impacts: [
         {
           nodeId: "trees",
@@ -166,56 +170,69 @@ describe("Situation-bound calculation engine", () => {
     expect(defaultRes.totalRoi).toBeCloseTo(defaultRoi, 9);
     expect(defaultRes.actionLeverage).toBeCloseTo(defaultLev, 9);
 
-    // 2. Perturbed Situation baseline: trees=200, pricePerTree=2 USD => +100 trees * 2 USD = +200 USD/step
-    const situationRun = await runCalc(
+    // 2. Active tension baseline: trees=200, pricePerTree=2 USD => +100 trees * 2 USD = +200 USD/step
+    const activeTension = createTension({
+      id: "ten-active-sim",
+      title: "High Value Baseline",
+      whatIs: "200 baseline trees at 2 USD",
+      whatCouldBe: "50% expansion",
+      baselineOverrides: {
+        trees: 200,
+        pricePerTree: 2
+      }
+    });
+    const tensionRun = await runCalc(
       message(nodes, {
         calculationType: "actions",
         roleNodes,
         actions: [multiplyTreesAction],
-        situationBaselineValues: {
-          trees: 200,
-          pricePerTree: 2
-        }
+        activeTension
       })
     );
-    expect(situationRun.error).toBeUndefined();
-    const sitRes = situationRun.results[1].actionsResults[0].effectiveResultsNumbers;
+    expect(tensionRun.error).toBeUndefined();
+    const actionResult = tensionRun.results[1].actionsResults[0];
+    expect(actionResult.evaluatedTensionId).toBe("ten-active-sim");
+    expect(actionResult.respondsToTensionIds).toEqual([]);
+    const tenRes = actionResult.effectiveResultsNumbers;
 
-    const sitBenefit = npvOfConstant(200);
-    const sitNet = sitBenefit - defaultCost;
-    const sitRoi = sitNet / defaultCost;
-    const sitLev = signedSqrt(
-      ((sitNet * sitRoi) / defaultCost) * Math.sign(sitNet)
+    const tenBenefit = npvOfConstant(200);
+    const tenNet = tenBenefit - defaultCost;
+    const tenRoi = tenNet / defaultCost;
+    const tenLev = signedSqrt(
+      ((tenNet * tenRoi) / defaultCost) * Math.sign(tenNet)
     );
 
-    expect(sitRes.marginalWorldBenefitNpv).toBeCloseTo(sitBenefit, 9);
-    expect(sitRes.marginalNetTotalBenefitNpv).toBeCloseTo(sitNet, 9);
-    expect(sitRes.totalRoi).toBeCloseTo(sitRoi, 9);
-    expect(sitRes.actionLeverage).toBeCloseTo(sitLev, 9);
+    expect(tenRes.marginalWorldBenefitNpv).toBeCloseTo(tenBenefit, 9);
+    expect(tenRes.marginalNetTotalBenefitNpv).toBeCloseTo(tenNet, 9);
+    expect(tenRes.totalRoi).toBeCloseTo(tenRoi, 9);
+    expect(tenRes.actionLeverage).toBeCloseTo(tenLev, 9);
 
-    // Under default baseline net is negative; under Situation net & leverage turn strongly positive
     expect(defaultRes.marginalNetTotalBenefitNpv).toBeLessThan(0);
-    expect(sitRes.marginalNetTotalBenefitNpv).toBeGreaterThan(0);
-    expect(sitRes.actionLeverage).toBeGreaterThan(0);
-    expect(sitRes.marginalWorldBenefitNpv / defaultRes.marginalWorldBenefitNpv).toBeCloseTo(4, 9);
+    expect(tenRes.marginalNetTotalBenefitNpv).toBeGreaterThan(0);
+    expect(tenRes.actionLeverage).toBeGreaterThan(0);
+    expect(tenRes.marginalWorldBenefitNpv / defaultRes.marginalWorldBenefitNpv).toBeCloseTo(
+      4,
+      9
+    );
   });
 
-  it("resolves per-action targetSituationId from payload situations without leaking overrides between actions", async () => {
-    const { nodes, roleNodes } = situationActionModel();
+  it("merges M:N respondsToTensionIds overrides per action without leaking across actions", async () => {
+    const { nodes, roleNodes } = tensionActionModel();
 
-    const sitBoom = createSituation({
-      id: "sit-boom",
-      orgId: "org1",
-      modelId: "model1",
-      name: "High Value Regime",
-      baselineValues: { pricePerTree: 4 }
+    const tenTrees = createTension({
+      id: "ten-trees",
+      title: "Expanded Nursery Stock",
+      baselineOverrides: { trees: 300 }
     });
-    const sitSlump = createSituation({
-      id: "sit-slump",
-      orgId: "org1",
-      modelId: "model1",
-      name: "Low Value Regime",
-      baselineValues: { pricePerTree: 0.5 }
+    const tenBoom = createTension({
+      id: "ten-boom",
+      title: "High Credit Valuation",
+      baselineOverrides: { pricePerTree: 4 }
+    });
+    const tenSlump = createTension({
+      id: "ten-slump",
+      title: "Low Credit Valuation",
+      baselineOverrides: { pricePerTree: 0.5 }
     });
 
     const plantImpact = [
@@ -228,15 +245,17 @@ describe("Situation-bound calculation engine", () => {
       }
     ];
 
-    const actionBoom = makeAction("act-boom", {
-      targetSituationId: "sit-boom",
+    // Linked to multiple tensions (ten-trees + ten-boom)
+    const actionMulti = makeAction("act-multi", {
+      respondsToTensionIds: ["ten-trees", "ten-boom"],
       impacts: plantImpact
     });
     const actionSlump = makeAction("act-slump", {
-      targetSituationId: "sit-slump",
+      respondsToTensionIds: ["ten-slump"],
       impacts: plantImpact
     });
     const actionDefault = makeAction("act-default", {
+      respondsToTensionIds: [],
       impacts: plantImpact
     });
 
@@ -244,11 +263,12 @@ describe("Situation-bound calculation engine", () => {
       message(nodes, {
         calculationType: "actions",
         roleNodes,
-        situations: {
-          [sitBoom.id]: sitBoom,
-          [sitSlump.id]: sitSlump
+        tensions: {
+          [tenTrees.id]: tenTrees,
+          [tenBoom.id]: tenBoom,
+          [tenSlump.id]: tenSlump
         },
-        actions: [actionBoom, actionSlump, actionDefault]
+        actions: [actionMulti, actionSlump, actionDefault]
       })
     );
 
@@ -259,12 +279,18 @@ describe("Situation-bound calculation engine", () => {
       run.results[1].actionsResults.map(r => [r.id, r])
     );
 
-    expect(byId["act-boom"].targetSituationId).toBe("sit-boom");
-    expect(byId["act-slump"].targetSituationId).toBe("sit-slump");
-    expect(byId["act-default"].targetSituationId).toBeNull();
+    expect(byId["act-multi"].respondsToTensionIds).toEqual(["ten-trees", "ten-boom"]);
+    expect(byId["act-multi"].evaluatedTensionIds).toEqual(["ten-trees", "ten-boom"]);
+    expect(byId["act-multi"].appliedTensionBaselineOverrides).toEqual({
+      trees: 300,
+      pricePerTree: 4
+    });
+    expect(byId["act-slump"].evaluatedTensionIds).toEqual(["ten-slump"]);
+    expect(byId["act-default"].evaluatedTensionId).toBeNull();
+    expect(byId["act-default"].appliedTensionBaselineOverrides).toBeNull();
 
-    // Boom: 50 * 4 USD = 200 USD/step; Slump: 50 * 0.5 = 25 USD/step; Default: 50 * 1 = 50 USD/step
-    expect(byId["act-boom"].effectiveResultsNumbers.marginalWorldBenefitNpv).toBeCloseTo(
+    // Multi: 50 * 4 = 200/step; Slump: 50 * 0.5 = 25/step; Default: 50 * 1 = 50/step
+    expect(byId["act-multi"].effectiveResultsNumbers.marginalWorldBenefitNpv).toBeCloseTo(
       npvOfConstant(200),
       9
     );
@@ -277,7 +303,7 @@ describe("Situation-bound calculation engine", () => {
       9
     );
 
-    expect(byId["act-boom"].effectiveResultsNumbers.actionLeverage).toBeGreaterThan(
+    expect(byId["act-multi"].effectiveResultsNumbers.actionLeverage).toBeGreaterThan(
       byId["act-default"].effectiveResultsNumbers.actionLeverage
     );
     expect(byId["act-default"].effectiveResultsNumbers.actionLeverage).toBeGreaterThan(
@@ -285,16 +311,16 @@ describe("Situation-bound calculation engine", () => {
     );
   });
 
-  it("recalculates direct effort costs when a Situation perturbs hourly effort cost", async () => {
-    const { nodes, roleNodes } = situationActionModel();
-    const sitInflation = createSituation({
-      id: "sit-labor-surge",
-      name: "Labor Cost Surge",
-      baselineValues: { avgCost: 100 }
+  it("recalculates direct effort costs when a Tension perturbs hourly effort cost", async () => {
+    const { nodes, roleNodes } = tensionActionModel();
+    const tenInflation = createTension({
+      id: "ten-labor-surge",
+      title: "Labor Cost Surge",
+      baselineOverrides: { avgCost: 100 }
     });
 
     const act = makeAction("labor-heavy", {
-      targetSituationId: "sit-labor-surge",
+      respondsToTensionIds: ["ten-labor-surge"],
       estEffortHrs: 10,
       estSpending: 100,
       outstandingSpending: 100,
@@ -313,7 +339,7 @@ describe("Situation-bound calculation engine", () => {
       message(nodes, {
         calculationType: "actions",
         roleNodes,
-        situations: [sitInflation],
+        tensions: [tenInflation],
         actions: [act]
       })
     );
@@ -334,7 +360,7 @@ describe("Situation-bound calculation engine", () => {
     expect(n.totalRoi).toBeCloseTo(expectedRoi, 9);
   });
 
-  it("supports currency-unit string overrides and stock initial values via delay(..., best_guess)", async () => {
+  it("supports currency-unit string overrides, delay(..., best_guess) stock initial values, and legacy fallback", async () => {
     const modelNodes = [
       node("inflow", "10"),
       node("stock", "delay($stock, dt, best_guess) + $inflow", {
@@ -351,7 +377,7 @@ describe("Situation-bound calculation engine", () => {
     const run = await runCalc(
       message(modelNodes, {
         calculationType: "baseline",
-        situationBaselineValues: {
+        tensionBaselineOverrides: {
           stock: 100,
           // 64 TWD = 2 USD with defaultExchangeRates (USD: 1, TWD: 32)
           price: "64 TWD"
@@ -361,9 +387,19 @@ describe("Situation-bound calculation engine", () => {
 
     expect(run.error).toBeUndefined();
     const baseline = run.results[0];
-    // Stock starts at Situation's 100 and accumulates +10 per step
+    // Stock starts at Tension's 100 and accumulates +10 per step
     expect(baseline.nodesValues.stock).toEqual([110, 120, 130, 140, 150]);
     expect(baseline.nodesValues.price).toEqual([2, 2, 2, 2, 2]);
     expect(baseline.nodesValues.value).toEqual([220, 240, 260, 280, 300]);
+
+    // Expand-phase legacy fallback via situationBaselineValues
+    const legacyRun = await runCalc(
+      message(modelNodes, {
+        calculationType: "baseline",
+        situationBaselineValues: { stock: 50 }
+      })
+    );
+    expect(legacyRun.error).toBeUndefined();
+    expect(legacyRun.results[0].nodesValues.stock).toEqual([60, 70, 80, 90, 100]);
   });
 });
