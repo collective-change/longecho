@@ -3,6 +3,8 @@ export * from "./tiers";
 export * from "./resilience";
 export * from "./providerFactory";
 export * from "./billingWebhook";
+export * from "./exchangeRateCache";
+export * from "./dailySpendCap";
 export {
   PADDLE_EVENTS_COLLECTION,
   PADDLE_SUBSCRIPTIONS_COLLECTION,

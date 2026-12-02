@@ -202,6 +202,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Daily AI spend cap ledger and reservation locks (todo562): server-only via Admin SDK.
+    match /systemDailySpend/{document=**} {
+      allow read, write: if false;
+    }
+
     match /actions/{action} {
       allow create: if canCreateAction(request.resource.data);
       allow update: if canUpdateAction(resource.data, request.resource.data);

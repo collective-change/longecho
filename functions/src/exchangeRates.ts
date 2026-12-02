@@ -1,9 +1,16 @@
 import { onSchedule } from "firebase-functions/v2/scheduler";
 import { defineSecret } from "firebase-functions/params";
-import * as logger from "firebase-functions/logger";
-import { getFirestore } from "firebase-admin/firestore";
 import { CircuitBreaker, CircuitOpenError } from "./utils/circuitBreaker";
-import { fetchWithRetry } from "./retry";
+import { logger, runWithContext } from "./utils/logger";
+import {
+  buildCachedExchangeRatesDoc,
+  defaultExchangeRateCache,
+  fetchFixerLatest,
+  firestoreExchangeRateStore,
+  FixerRatesPayload,
+  FX_FETCH_TIMEOUT_MS,
+  validateFixerRates
+} from "./billing/exchangeRateCache";
 
 // Configuration (replaces the removed `functions.config()`):
 //  - functions/.env: UPDATE_EXCHANGE_RATES_REGION, _SCHEDULE, _TIME_ZONE
@@ -11,22 +18,17 @@ import { fetchWithRetry } from "./retry";
 //  - secret: firebase functions:secrets:set FIXER_IO_ACCESS_KEY
 const fixerAccessKey = defineSecret("FIXER_IO_ACCESS_KEY");
 
-interface FixerResponse {
-  success: boolean;
-  base?: string;
-  date?: string;
-  rates?: Record<string, number>;
-  error?: unknown;
-}
+type FixerResponse = FixerRatesPayload;
 
-export const RATES_FETCH_TIMEOUT_MS = 15_000;
+export const RATES_FETCH_TIMEOUT_MS = FX_FETCH_TIMEOUT_MS;
 
 export const ratesBreaker = new CircuitBreaker({
   name: "exchangeRates",
   failureThreshold: 3,
   cooldownMs: 6 * 60 * 60 * 1000,
   timeoutMs: RATES_FETCH_TIMEOUT_MS,
-  onStateChange: ({ name, from, to }) => logger.warn("Exchange rates circuit changed state", { name, from, to })
+  onStateChange: ({ name, from, to }) =>
+    logger.warn("Exchange rates circuit changed state", { action: "updateExchangeRates", name, from, to })
 });
 
 export const updateExchangeRates = onSchedule(
@@ -37,7 +39,9 @@ export const updateExchangeRates = onSchedule(
     secrets: [fixerAccessKey]
   },
   async () => {
-    await refreshExchangeRates(fixerAccessKey.value());
+    await runWithContext({ action: "updateExchangeRates" }, async () => {
+      await refreshExchangeRates(fixerAccessKey.value());
+    });
   }
 );
 
@@ -59,38 +63,39 @@ export async function refreshExchangeRates(
   return deps.breaker.exec(
     async (signal) => {
       const data = await deps.fetchRates(accessKey, signal);
-      if (!data.success || !data.rates) {
-        throw new Error("Failed to retrieve exchange rates");
+      const validation = validateFixerRates(data, { requireCoreCurrencies: false });
+      if (!validation.valid) {
+        throw new Error(`Failed to retrieve valid exchange rates (${validation.reason || "invalid"})`);
       }
       await deps.save(data);
-      logger.info("Retrieved exchange rates");
+      logger.info("Retrieved exchange rates", {
+        action: "updateExchangeRates",
+        base: validation.base,
+        date: data.date ?? null
+      });
       return "fresh" as const;
     },
     (err) => {
       const reason = err instanceof CircuitOpenError ? "circuit open" : err.message;
-      logger.warn("Exchange rates unavailable; keeping last-known cached rates", { reason });
+      logger.warn("Exchange rates unavailable; keeping last-known cached rates", {
+        action: "updateExchangeRates",
+        reason
+      });
       return "stale" as const;
     }
   );
 }
 
 async function fetchFixer(accessKey: string, signal?: AbortSignal): Promise<FixerResponse> {
-  // fixer.io's free plan only serves plain http.
-  const url = `http://data.fixer.io/api/latest?access_key=${encodeURIComponent(
-    accessKey
-  )}&format=1`;
-  const response = await fetchWithRetry(url, signal ? { signal } : undefined);
-  if (!response.ok) throw new Error(`HTTP ${response.status}`);
-  return (await response.json()) as FixerResponse;
+  return fetchFixerLatest(accessKey, { signal });
 }
 
 async function saveExchangeRates(exchangeRates: FixerResponse) {
   if (!exchangeRates.rates) {
-    logger.error("Missing exchangeRates.rates");
+    logger.error("Missing exchangeRates.rates", { action: "updateExchangeRates" });
     return;
   }
-  await getFirestore()
-    .collection("adHocDocs")
-    .doc("exchangeRates")
-    .set(exchangeRates);
+  const doc = buildCachedExchangeRatesDoc(exchangeRates);
+  await firestoreExchangeRateStore().write(doc);
+  defaultExchangeRateCache.prime(doc);
 }
