@@ -83,16 +83,14 @@ All support requests submitted through the app (`/settings/help#contact`) or API
 
 ---
 
-## 5. Support Intake & Automated Backlog Filing
+## 5. Support Intake, Operator Alerting & Ops Board Sync
 
 When a user submits a ticket via the in-app support form (`PageHelp.vue`):
-1. **Cloud Function `submitSupportTicket`** validates the user session and organizational tier.
-2. Creates an audit record in `supportTickets/{ticketId}` with `status: "open"`.
-3. If local filesystem / environment permits, invokes `fileSupportBoardTask`:
-   - Scans `docs/BACKLOG.md` for the highest existing `MIPA-<n>` ID.
-   - Generates a new task `MIPA-<n+1>` under `## Queue (Priority Order)`.
-   - Populates ticket metadata, submitter organization, tier, and response commitment.
-   - Emits operational notification to `telegram:8949762543:1471`.
+1. **Cloud Function `submitSupportTicket`** validates the user session, input fields, and organizational tier, and resolves the stated SLA expectation (`responseExpectationHours`, `responseGuaranteed`, and `slaDueIso`).
+2. Persists the ticket record in `supportTickets/{ticketId}` (`schemaVersion: 2`, `status: "open"`).
+3. Immediately auto-mints an idempotent triage card in `ops/items/all/{code}` (along with its published board card in `ops/board/cards/{code}`, append-only transition in `ops/transitions/log`, and updated digest in `ops/views/meta/digest`) via `executeOpsMutation`.
+4. Immediately dispatches an operator alert via `dispatchProductionAlert` (`component: "customer-support"`) to `telegram:8949762543:1471` and `system_alerts`.
+5. **Scheduled Cloud Function `syncOpenSupportTicketsToOps`** runs every 15 minutes (bounded batch of 100) to reconcile any open `supportTickets` not yet reflected on the ops board or alerted.
 
 ---
 
