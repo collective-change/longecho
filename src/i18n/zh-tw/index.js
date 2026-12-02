@@ -2080,5 +2080,14 @@ export default {
   graphRoleGroup: "群組",
   graphRoleUnlinked: "未連結",
   graphFeedbackLoop: "回饋迴圈",
-  graphLegendAria: "因果圖圖例"
+  graphLegendAria: "因果圖圖例",
+
+  // Actions Comparison Matrix Redesign (todo568)
+  actionsMatrixHighLeverageQuad: "高效應比區",
+  actionsMatrixDirectCost: "直接成本",
+  actionsMatrixHours: "工時",
+  actionsMatrixHoursUnit: "小時",
+  actionsMatrixSroi: "SROI",
+  actionsMatrixBlocksCount: "前置阻擋 {count} 項",
+  actionsMatrixBlockedByCount: "受阻於 {count} 項"
 };

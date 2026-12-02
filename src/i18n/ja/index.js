@@ -1671,5 +1671,12 @@ export default {
   "graphRoleGroup": "グループ",
   "graphRoleUnlinked": "未接続",
   "graphFeedbackLoop": "フィードバックループ",
-  "graphLegendAria": "因果グラフの凡例"
+  "graphLegendAria": "因果グラフの凡例",
+  "actionsMatrixHighLeverageQuad": "高効果比ゾーン",
+  "actionsMatrixDirectCost": "直接コスト",
+  "actionsMatrixHours": "工数",
+  "actionsMatrixHoursUnit": "時間",
+  "actionsMatrixSroi": "SROI",
+  "actionsMatrixBlocksCount": "ブロック中 {count}",
+  "actionsMatrixBlockedByCount": "依存先 {count}"
 };

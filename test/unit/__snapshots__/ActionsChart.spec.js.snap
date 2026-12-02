@@ -1,0 +1,181 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`ActionsChart.vue — Aesthetic Overhaul (todo568) > AC5: renders quad-matrix background, adapts to light/dark themes and locales, and preserves visual harness snapshot integrity 1`] = `
+{
+  "darkZhTwResting": {
+    "defIds": [
+      "lineargradient#highLeverageQuadGradient",
+      "lineargradient#nodeGlassGradient",
+      "lineargradient#nodeGlassHoverGradient",
+      "lineargradient#nodeGlassSelectedGradient",
+      "filter#nodeAmbientGlow",
+      "marker#flowArrow",
+      "marker#flowArrowActive",
+    ],
+    "highLeverageQuad": {
+      "fill": "url(#highLeverageQuadGradient)",
+      "height": "239",
+      "width": "440",
+      "x": "0",
+      "y": "0",
+    },
+    "hoverCard": null,
+    "layerClasses": [
+      "matrix-bg-layer quad-matrix-enabled",
+      "axes-layer",
+      "links-layer",
+      "nodes-layer",
+    ],
+    "links": [
+      {
+        "blockeeId": "act-sb",
+        "blockerId": "act-hl",
+        "classes": [
+          "blocking-link-group",
+        ],
+        "d": "M153.37,14.68 C337.95,75.3 547.77,82.79 736.2,35.47",
+        "markerEnd": "url(#flowArrow)",
+      },
+      {
+        "blockeeId": "act-lp",
+        "blockerId": "act-qt",
+        "classes": [
+          "blocking-link-group",
+        ],
+        "d": "M41.26,384.13 C283.08,462.2 561.07,489.57 813.46,460.16",
+        "markerEnd": "url(#flowArrow)",
+      },
+    ],
+    "nodes": [
+      {
+        "classes": [
+          "action-node",
+        ],
+        "id": "act-sb",
+        "r": "46",
+        "transform": "translate(786.17,37.26)",
+      },
+      {
+        "classes": [
+          "action-node",
+        ],
+        "id": "act-lp",
+        "r": "39.4",
+        "transform": "translate(856.65,464.41)",
+      },
+      {
+        "classes": [
+          "action-node",
+        ],
+        "id": "act-hl",
+        "r": "26.7",
+        "transform": "translate(122.69,13.59)",
+      },
+      {
+        "classes": [
+          "action-node",
+        ],
+        "id": "act-qt",
+        "r": "14",
+        "transform": "translate(23.35,382.37)",
+      },
+    ],
+    "theme": "dark",
+    "viewBox": "0 0 1000 580",
+  },
+  "lightWithActiveCard": {
+    "defIds": [
+      "lineargradient#highLeverageQuadGradient",
+      "lineargradient#nodeGlassGradient",
+      "lineargradient#nodeGlassHoverGradient",
+      "lineargradient#nodeGlassSelectedGradient",
+      "filter#nodeAmbientGlow",
+      "marker#flowArrow",
+      "marker#flowArrowActive",
+    ],
+    "highLeverageQuad": {
+      "fill": "url(#highLeverageQuadGradient)",
+      "height": "239",
+      "width": "440",
+      "x": "0",
+      "y": "0",
+    },
+    "hoverCard": {
+      "directCost": "USD 1.5K",
+      "hours": "12 hrs",
+      "leverage": "43",
+      "sroi": "6.40:1",
+      "title": "Automate Volunteer Intake Pipeline with Zero-Touch Scheduling",
+    },
+    "layerClasses": [
+      "matrix-bg-layer quad-matrix-enabled",
+      "axes-layer",
+      "links-layer",
+      "nodes-layer",
+    ],
+    "links": [
+      {
+        "blockeeId": "act-sb",
+        "blockerId": "act-hl",
+        "classes": [
+          "blocking-link-group",
+          "is-highlighted",
+        ],
+        "d": "M153.37,14.68 C337.95,75.3 547.77,82.79 736.2,35.47",
+        "markerEnd": "url(#flowArrowActive)",
+      },
+      {
+        "blockeeId": "act-lp",
+        "blockerId": "act-qt",
+        "classes": [
+          "blocking-link-group",
+          "is-dimmed",
+        ],
+        "d": "M41.26,384.13 C283.08,462.2 561.07,489.57 813.46,460.16",
+        "markerEnd": "url(#flowArrow)",
+      },
+    ],
+    "nodes": [
+      {
+        "classes": [
+          "action-node",
+          "is-neighbor",
+        ],
+        "id": "act-sb",
+        "r": "46",
+        "transform": "translate(786.17,37.26)",
+      },
+      {
+        "classes": [
+          "action-node",
+          "is-dimmed",
+        ],
+        "id": "act-lp",
+        "r": "39.4",
+        "transform": "translate(856.65,464.41)",
+      },
+      {
+        "classes": [
+          "action-node",
+          "selected",
+          "is-hovered",
+        ],
+        "id": "act-hl",
+        "r": "26.7",
+        "transform": "translate(122.69,13.59)",
+      },
+      {
+        "classes": [
+          "action-node",
+          "is-dimmed",
+        ],
+        "id": "act-qt",
+        "r": "14",
+        "transform": "translate(23.35,382.37)",
+      },
+    ],
+    "theme": "light",
+    "viewBox": "0 0 1000 580",
+  },
+}
+`;

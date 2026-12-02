@@ -1686,5 +1686,14 @@ export default {
   graphRoleGroup: "分组",
   graphRoleUnlinked: "未关联",
   graphFeedbackLoop: "反馈回路",
-  graphLegendAria: "因果图图例"
+  graphLegendAria: "因果图图例",
+
+  // Actions Comparison Matrix Redesign (todo568)
+  actionsMatrixHighLeverageQuad: "高效应比区",
+  actionsMatrixDirectCost: "直接成本",
+  actionsMatrixHours: "工时",
+  actionsMatrixHoursUnit: "小时",
+  actionsMatrixSroi: "SROI",
+  actionsMatrixBlocksCount: "前置阻挡 {count} 项",
+  actionsMatrixBlockedByCount: "受阻于 {count} 项"
 };
