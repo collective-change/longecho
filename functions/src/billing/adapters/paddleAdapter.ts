@@ -209,12 +209,19 @@ export class PaddleBillingAdapter implements BillingProvider {
       );
     }
 
-    const json = (await response.json()) as { data?: { checkout?: { url?: string | null } } };
+    const json = (await response.json()) as {
+      data?: { id?: string; checkout?: { url?: string | null } };
+    };
     const url = json.data?.checkout?.url;
     if (!url) {
       throw new BillingProviderError("Paddle API returned no checkout url", "api_error");
     }
-    return this.config.sandbox ? { checkoutUrl: url, sandbox: true } : { checkoutUrl: url };
+    return {
+      checkoutUrl: url,
+      ...(json.data?.id ? { transactionId: json.data.id } : {}),
+      ...(planId ? { priceId: planId } : {}),
+      ...(this.config.sandbox ? { sandbox: true } : {})
+    };
   }
 
   async createCheckoutSession(options: CreateCheckoutOptions): Promise<CheckoutSessionResult> {

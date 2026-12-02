@@ -15,7 +15,9 @@ const ENV_KEYS = [
   "appId",
   "promptToReloadNumber",
   "useEmulators",
-  "VITE_OPERATOR_NAME"
+  "VITE_OPERATOR_NAME",
+  "VITE_PADDLE_CLIENT_TOKEN",
+  "VITE_PADDLE_ENVIRONMENT"
 ];
 
 export default defineConfig(ctx => {

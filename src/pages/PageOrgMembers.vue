@@ -28,14 +28,14 @@
 
             <div class="row items-center q-gutter-xs">
               <q-btn
-                v-if="isAdmin && currentOrg && currentOrg.customerPortalUrl"
+                v-if="isAdmin && billingPortalUrl"
                 flat
                 dense
                 no-caps
                 color="primary"
                 icon="credit_card"
                 :label="$t('manageBilling')"
-                :href="currentOrg.customerPortalUrl"
+                :href="billingPortalUrl"
                 target="_blank"
                 rel="noopener"
               />
@@ -48,7 +48,7 @@
                 class="q-px-sm"
                 icon="upgrade"
                 :label="$t('upgradeTier')"
-                :loading="upgrading"
+                data-test="open-upgrade-modal-btn"
                 @click="onUpgradeClick"
               />
             </div>
@@ -253,6 +253,13 @@
           </q-item-section>
         </q-item>
       </q-list>
+
+      <paddle-checkout
+        v-if="isAdmin"
+        v-model="showUpgradeModal"
+        :org="currentOrg"
+        @subscription-reconciled="onSubscriptionReconciled"
+      />
     </div>
   </q-page>
 </template>
@@ -263,15 +270,19 @@ import { useAuthStore } from "@/store/store-auth";
 import { useOrgsStore } from "@/store/store-orgs";
 import { useMembersStore } from "@/store/store-members";
 import { useUsersStore } from "@/store/store-users";
-import { requestCheckoutUrl } from "@/utils/billing";
+import { logger } from "@/utils/logger";
+import PaddleCheckout from "@/components/Billing/PaddleCheckout.vue";
 
 export default {
+  components: {
+    "paddle-checkout": PaddleCheckout
+  },
   data() {
     return {
       inviteEmail: "",
       inviteRole: "member",
       inviting: false,
-      upgrading: false,
+      showUpgradeModal: false,
       resendingId: null
     };
   },
@@ -288,6 +299,10 @@ export default {
     },
     isAdmin() {
       return this.adminIds.includes(this.userId);
+    },
+    billingPortalUrl() {
+      if (!this.currentOrg) return "";
+      return this.currentOrg.customerPortalUrl || this.currentOrg.updatePaymentMethodUrl || "";
     },
     seatLimit() {
       return (this.currentOrg && Number(this.currentOrg.seatLimit)) || 1;
@@ -351,28 +366,16 @@ export default {
       "bindOrgInvitations",
       "unbindOrgInvitations"
     ]),
-    async onUpgradeClick() {
-      this.upgrading = true;
-      try {
-        const ladder = { community: "starter", individual: "starter", starter: "growth" };
-        const nextTier = ladder[this.tierKey] || "pro";
-        const result = await requestCheckoutUrl({
-          orgId: this.orgId,
-          tier: nextTier,
-          billingCycle: "monthly"
-        });
-        if (result && result.checkoutUrl) {
-          window.open(result.checkoutUrl, "_blank");
-        }
-      } catch (err) {
-        console.error("Upgrade checkout error:", err);
-        this.$q.notify({
-          type: "negative",
-          message: err.message || this.$t("Something went wrong")
-        });
-      } finally {
-        this.upgrading = false;
-      }
+    onUpgradeClick() {
+      this.showUpgradeModal = true;
+    },
+    onSubscriptionReconciled(payload) {
+      logger.info("Workspace subscription upgraded via modal", {
+        action: "members.subscription_reconciled",
+        orgId: this.orgId,
+        tier: payload?.tier || null,
+        billingCycle: payload?.billingCycle || null
+      });
     },
     async resend(invitation) {
       this.resendingId = invitation.id;
