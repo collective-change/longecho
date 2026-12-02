@@ -185,6 +185,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Public API sliding-window rate limit buckets (todo567): server-only via Admin SDK.
+    match /apiRateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+
     // First-party cookieless telemetry events: written strictly via Admin SDK in Cloud Functions.
     // Closed to all direct browser reads and writes.
     match /telemetryEvents/{docId} {

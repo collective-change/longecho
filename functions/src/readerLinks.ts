@@ -37,6 +37,7 @@ import {
 } from "./notifications/transactionalEmail";
 import { withCorrelation } from "./utils/logger";
 import { hasOrgCapability, resolveOrgRole } from "./rbac";
+import { RATE_LIMIT_POLICIES, RateLimitStore, withRateLimit } from "./middleware/rateLimit";
 
 /** 24 random bytes = 192 bits of entropy from Node's CSPRNG (>= 120 bits required). */
 export const DECISION_TOKEN_BYTES = 24;
@@ -1316,12 +1317,42 @@ export const revokeDecisionShare = onCall(withCorrelation("revokeDecisionShare",
   });
 }));
 
-export const getDecisionShare = onCall(withCorrelation("getDecisionShare", async (request: CallableRequest) => {
-  const db = getFirestore();
-  return executeGetDecisionShare(db, {
-    token: request.data?.token
-  });
-}));
+export function createGetDecisionShareHandler(deps?: {
+  db?: () => Firestore;
+  rateLimitStore?: RateLimitStore;
+  now?: () => number;
+}): (request: CallableRequest) => Promise<DecisionShareProjection> {
+  return withCorrelation(
+    "getDecisionShare",
+    withRateLimit(
+      {
+        endpoint: "getDecisionShare",
+        policy: RATE_LIMIT_POLICIES.decisionShare.ip,
+        dimensions: [
+          {
+            name: "token",
+            policy: RATE_LIMIT_POLICIES.decisionShare.token,
+            key: (req: CallableRequest) =>
+              typeof req.data?.token === "string" && req.data.token.trim()
+                ? req.data.token.trim()
+                : null
+          }
+        ],
+        store: deps?.rateLimitStore,
+        now: deps?.now
+      },
+      async (request: CallableRequest) => {
+        const db = (deps?.db ?? getFirestore)();
+        return executeGetDecisionShare(db, {
+          token: request.data?.token,
+          nowMs: deps?.now ? deps.now() : undefined
+        });
+      }
+    )
+  );
+}
+
+export const getDecisionShare = onCall(createGetDecisionShareHandler());
 
 export const sendModelViewerInvite = onCall(
   { secrets: [aiKeyEncryptionKey] },
@@ -1347,27 +1378,55 @@ export const sendModelViewerInvite = onCall(
 
 export const redeemModelReaderLink = onCall(
   { secrets: [aiKeyEncryptionKey] },
-  async (request: CallableRequest) => {
-    const db = getFirestore();
-    return executeRedeemModelReaderLink(db, {
-      token: request.data?.token
-    });
-  }
+  withCorrelation(
+    "redeemModelReaderLink",
+    withRateLimit(
+      {
+        endpoint: "redeemModelReaderLink",
+        policy: RATE_LIMIT_POLICIES.readerLinkRedeem.ip,
+        dimensions: [
+          {
+            name: "token",
+            policy: RATE_LIMIT_POLICIES.readerLinkRedeem.token,
+            key: (req: CallableRequest) =>
+              typeof req.data?.token === "string" && req.data.token.trim()
+                ? req.data.token.trim()
+                : null
+          }
+        ]
+      },
+      async (request: CallableRequest) => {
+        const db = getFirestore();
+        return executeRedeemModelReaderLink(db, {
+          token: request.data?.token
+        });
+      }
+    )
+  )
 );
 
 export const requestMoreAccess = onCall(
   { secrets: [aiKeyEncryptionKey] },
-  async (request: CallableRequest) => {
-    const db = getFirestore();
-    return executeRequestMoreAccess(db, {
-      token: request.data?.token,
-      modelId: request.data?.modelId,
-      requesterEmail: request.data?.requesterEmail,
-      requesterName: request.data?.requesterName,
-      note: request.data?.note,
-      authUid: request.auth?.uid ?? null,
-      authEmail: request.auth?.token?.email ?? null,
-      locale: typeof request.data?.locale === "string" ? request.data.locale : undefined
-    });
-  }
+  withCorrelation(
+    "requestMoreAccess",
+    withRateLimit(
+      {
+        endpoint: "requestMoreAccess",
+        policy: RATE_LIMIT_POLICIES.requestMoreAccess.ip
+      },
+      async (request: CallableRequest) => {
+        const db = getFirestore();
+        return executeRequestMoreAccess(db, {
+          token: request.data?.token,
+          modelId: request.data?.modelId,
+          requesterEmail: request.data?.requesterEmail,
+          requesterName: request.data?.requesterName,
+          note: request.data?.note,
+          authUid: request.auth?.uid ?? null,
+          authEmail: request.auth?.token?.email ?? null,
+          locale: typeof request.data?.locale === "string" ? request.data.locale : undefined
+        });
+      }
+    )
+  )
 );
