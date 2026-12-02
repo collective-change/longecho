@@ -8,7 +8,7 @@ import { toPlain } from "@/utils/util-toPlain";
 const TIMEOUT_MS = 60000;
 
 // Resolves { ok: true, baseline } or { ok: false, errorType, errorMessage }.
-export function trialCalculate({ nodes, simulationParams, roleNodes, exchangeRates, orgId, modelId, customVariables }) {
+export function trialCalculate({ nodes, simulationParams, roleNodes, exchangeRates, orgId, modelId, customVariables, customUnitConversions }) {
   return new Promise(resolve => {
     const worker = new Worker(new URL("../workers/calcWorker.js", import.meta.url), {
       type: "module"
@@ -43,6 +43,7 @@ export function trialCalculate({ nodes, simulationParams, roleNodes, exchangeRat
         roleNodes,
         orgCurrency: simulationParams?.currency || (exchangeRates && exchangeRates.base) || "USD",
         customVariables: customVariables || null,
+        customUnitConversions: customUnitConversions || null,
         actions: null,
         currentUserId: firebaseAuth.currentUser.uid
       })
@@ -62,6 +63,7 @@ export function calculateActionsInWorker({
   modelId,
   orgCurrency,
   customVariables,
+  customUnitConversions,
   currentUserId,
   workerFactory
 }) {
@@ -110,6 +112,7 @@ export function calculateActionsInWorker({
         roleNodes,
         orgCurrency: orgCurrency || simulationParams?.currency || (exchangeRates && exchangeRates.base) || "USD",
         customVariables: customVariables || null,
+        customUnitConversions: customUnitConversions || null,
         actions,
         currentUserId: currentUserId || (firebaseAuth.currentUser && firebaseAuth.currentUser.uid) || "sample"
       })

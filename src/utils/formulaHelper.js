@@ -181,6 +181,19 @@ export function validateFormulaSyntax(formula = "", options = {}) {
       ? customVariables.map((v) => v && (v.name || v.id)).filter(Boolean)
       : Object.keys(customVariables || {})
   );
+  const customUnitConversions = Array.isArray(options.customUnitConversions)
+    ? options.customUnitConversions
+    : [];
+  const customUnitNames = new Set();
+  for (const rule of customUnitConversions) {
+    if (!rule) continue;
+    if (rule.fromUnit) customUnitNames.add(String(rule.fromUnit).trim());
+    if (Array.isArray(rule.aliases)) {
+      for (const alias of rule.aliases) {
+        if (alias) customUnitNames.add(String(alias).trim());
+      }
+    }
+  }
 
   const usedCustomVariables = [];
   const unlinkedSymbols = [];
@@ -189,6 +202,8 @@ export function validateFormulaSyntax(formula = "", options = {}) {
   for (const sym of usedSymbols) {
     if (customVarNames.has(sym)) {
       usedCustomVariables.push(sym);
+    } else if (customUnitNames.has(sym)) {
+      // Declared custom unit conversion identifier or alias
     } else if (sym.startsWith("$")) {
       const refIdOrSymbol = sym.slice(1);
       if (refIdOrSymbol === options.currentNodeId) {

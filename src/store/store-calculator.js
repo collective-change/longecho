@@ -78,6 +78,10 @@ export const useCalculatorStore = defineStore("calculator", {
             payload.customVariables ||
             (payload.model && payload.model.customVariables) ||
             null,
+          customUnitConversions:
+            payload.customUnitConversions ||
+            (payload.model && payload.model.customUnitConversions) ||
+            null,
           actions: payload.actions ? payload.actions : null,
           situation: payload.situation || null,
           situations: payload.situations || null,

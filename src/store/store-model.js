@@ -13,9 +13,7 @@ import {
   query,
   runTransaction,
   serverTimestamp,
-  setDoc,
-  updateDoc,
-  writeBatch
+  setDoc, updateDoc, writeBatch
 } from "firebase/firestore";
 import { firestoreAction } from "./firestore-bind";
 import { showErrorMessage } from "@/utils/util-show-error-message";
@@ -26,6 +24,8 @@ import { toSysFormula } from "@/utils/formulaHelper";
 import { isCurrencyRoleNode, CURRENCY_ROLE_KEYS } from "@/utils/util-model-draft";
 import { getShippedCountryModel } from "@/utils/worldModel";
 import { stampSchemaVersion } from "@/utils/schemaVersion";
+import { validateCustomUnitConversions, normalizeCustomUnitConversion } from "@/utils/customUnitConversions";
+import { logger } from "@/utils/logger";
 
 // Starter factors are named in the user's current language.
 const t = key => i18n.global.t(key);
@@ -1054,6 +1054,67 @@ export const useModelStore = defineStore("model", {
           });
         }
       });
+    },
+
+    async setCustomUnitConversions({ modelId, conversions }) {
+      const validation = validateCustomUnitConversions(conversions);
+      if (!validation.valid) {
+        logger.warn("Blocked invalid custom unit conversions update", {
+          action: "setCustomUnitConversions",
+          modelId,
+          errorCount: validation.errors.length
+        });
+        return { ok: false, errors: validation.errors };
+      }
+      await this.updateModel({
+        modelId,
+        updates: { customUnitConversions: validation.normalized }
+      });
+      return { ok: true, conversions: validation.normalized };
+    },
+
+    async addCustomUnitConversion({ modelId, conversion }) {
+      const current = Array.isArray(this.currentModel?.customUnitConversions)
+        ? [...this.currentModel.customUnitConversions]
+        : [];
+      current.push(normalizeCustomUnitConversion(conversion));
+      return this.setCustomUnitConversions({ modelId, conversions: current });
+    },
+
+    async updateCustomUnitConversion({ modelId, fromUnit, updates }) {
+      const current = Array.isArray(this.currentModel?.customUnitConversions)
+        ? [...this.currentModel.customUnitConversions]
+        : [];
+      const idx = current.findIndex(c => c.fromUnit === fromUnit);
+      if (idx === -1) {
+        return {
+          ok: false,
+          errors: [
+            {
+              index: -1,
+              field: "fromUnit",
+              code: "not_found",
+              message: `Custom unit conversion "${fromUnit}" not found.`
+            }
+          ]
+        };
+      }
+      current[idx] = normalizeCustomUnitConversion({
+        ...current[idx],
+        ...updates
+      });
+      return this.setCustomUnitConversions({ modelId, conversions: current });
+    },
+
+    async deleteCustomUnitConversion({ modelId, fromUnit }) {
+      const remaining = Array.isArray(this.currentModel?.customUnitConversions)
+        ? this.currentModel.customUnitConversions.filter(c => c.fromUnit !== fromUnit)
+        : [];
+      await this.updateModel({
+        modelId,
+        updates: { customUnitConversions: remaining }
+      });
+      return { ok: true, conversions: remaining };
     }
   }
 });

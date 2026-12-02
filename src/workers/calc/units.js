@@ -1,4 +1,5 @@
 import { logger } from "@/utils/logger";
+import { validateCustomUnitConversions } from "@/utils/customUnitConversions";
 
 const DIMENSIONLESS_LABELS = new Set(["", "%"]);
 const ATOMIC_IDENTIFIER_RE = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -258,6 +259,115 @@ export function createUnitRegistry(math, options = {}) {
     return Number(val);
   }
 
+  function registerCustomUnitConversions(conversions, regOptions = {}) {
+    const validation = validateCustomUnitConversions(conversions, regOptions);
+    if (!validation.valid) {
+      logger.warn("Custom unit conversion validation failed", {
+        errorCount: validation.errors.length
+      });
+      return { valid: false, errors: validation.errors, registered: [] };
+    }
+
+    const claimedNames = new Set();
+    for (const rule of validation.ordered) {
+      claimedNames.add(rule.fromUnit);
+      for (const alias of rule.aliases) {
+        claimedNames.add(alias);
+      }
+    }
+
+    const registered = [];
+    for (const rule of validation.ordered) {
+      const { fromUnit, toUnit, ratio, aliases } = rule;
+      let resolvedToUnit = toUnit;
+      if (!isKnownMathUnit(toUnit)) {
+        resolvedToUnit = resolveMathUnitString(toUnit);
+      }
+      if (!resolvedToUnit) {
+        return {
+          valid: false,
+          errors: [
+            {
+              field: "toUnit",
+              code: "to_unit_invalid",
+              message: `Unable to resolve target unit "${toUnit}".`
+            }
+          ],
+          registered
+        };
+      }
+
+      const explicitSet = new Set(aliases);
+      const autoAliases = deriveCounterpartAliases(fromUnit).filter(
+        alias => !explicitSet.has(alias) && !claimedNames.has(alias)
+      );
+      const mergedAliases = [...aliases, ...autoAliases];
+      const definition = `${ratio} ${resolvedToUnit}`;
+      const unitOptions =
+        mergedAliases.length > 0
+          ? { definition, aliases: mergedAliases }
+          : { definition };
+
+      try {
+        math.createUnit(fromUnit, unitOptions, { override: true });
+      } catch (err) {
+        logger.warn("Failed to register custom unit conversion", {
+          fromUnit,
+          toUnit: resolvedToUnit,
+          error: err && err.message ? err.message : String(err)
+        });
+        return {
+          valid: false,
+          errors: [
+            {
+              field: "fromUnit",
+              code: "registration_failed",
+              message: `Failed to register custom unit "${fromUnit}": ${err && err.message ? err.message : String(err)}`
+            }
+          ],
+          registered
+        };
+      }
+
+      resolvedExprMap.set(fromUnit, fromUnit);
+      for (const alias of mergedAliases) {
+        resolvedExprMap.set(alias, alias);
+      }
+      registered.push({
+        fromUnit,
+        toUnit: resolvedToUnit,
+        ratio,
+        aliases: mergedAliases
+      });
+      logger.debug("Registered custom unit conversion", {
+        fromUnit,
+        toUnit: resolvedToUnit,
+        ratio,
+        aliases: mergedAliases
+      });
+    }
+
+    return { valid: true, errors: [], registered };
+  }
+
+  function rewriteShadowedUnitSymbols(ast, customVarNames = new Set()) {
+    if (!ast || typeof ast.transform !== "function") return ast;
+    return ast.transform((node, path, parent) => {
+      if (
+        node.isSymbolNode &&
+        !node.name.startsWith("$") &&
+        !customVarNames.has(node.name) &&
+        !(parent && parent.isFunctionNode && path === "fn") &&
+        !(parent && parent.isAssignmentNode && path === "object") &&
+        typeof math[node.name] === "function" &&
+        isKnownMathUnit(node.name)
+      ) {
+        return new math.FunctionNode("unit", [new math.ConstantNode(node.name)]);
+      }
+      return node;
+    });
+  }
+
   function formatExpectedUnitForError(expectedUnit, displayUnit) {
     const raw = expectedUnit ? expectedUnit.toString() : "";
     if (
@@ -271,6 +381,9 @@ export function createUnitRegistry(math, options = {}) {
   }
 
   return {
+    isKnownMathUnit,
+    registerCustomUnitConversions,
+    rewriteShadowedUnitSymbols,
     registerUnitExpression,
     resolveMathUnitString,
     resolveExpectedUnit,

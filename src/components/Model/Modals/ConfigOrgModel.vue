@@ -490,11 +490,62 @@
         />
       </q-card-section>
 
+      <template v-if="customUnitConversionsEnabled">
+        <q-separator />
+
+        <q-card-section data-testid="custom-unit-conversions-section">
+          <div class="row items-center justify-between q-mb-xs">
+            <div class="text-h6 row items-center">
+              <q-icon name="straighten" color="primary" class="q-mr-xs" size="22px" />
+              {{ $t("customUnitConversionsTitle") }}
+            </div>
+            <q-badge color="primary" class="q-px-sm q-py-xs text-caption" data-testid="custom-unit-conversions-count">
+              {{ customUnitConversionsCount }}
+            </q-badge>
+          </div>
+          <div class="text-body2 text-grey-8 q-mb-md">
+            {{ $t("customUnitConversionsHelp") }}
+          </div>
+
+          <div v-if="customUnitConversionsList.length" class="q-gutter-xs q-mb-md">
+            <q-chip
+              v-for="c in customUnitConversionsList"
+              :key="c.fromUnit"
+              color="grey-2"
+              text-color="primary"
+              icon="straighten"
+              dense
+            >
+              <span class="text-weight-bold q-mr-xs">1 {{ c.fromUnit }}</span>
+              <span class="text-grey-8">= {{ c.ratio }} {{ c.toUnit }}</span>
+            </q-chip>
+          </div>
+          <div v-else class="text-caption text-grey-6 italic q-mb-md">
+            {{ $t("noCustomUnitConversions") }}
+          </div>
+
+          <q-btn
+            no-caps
+            outline
+            color="primary"
+            icon="straighten"
+            :label="$t('conversionManageBtn')"
+            data-testid="manage-unit-conversions-btn"
+            @click="showCustomUnitConversionsModal = true"
+          />
+        </q-card-section>
+      </template>
+
       <modal-buttons />
     </q-form>
 
     <custom-variables-modal
       v-model="showCustomVariablesModal"
+      :model="currentModel"
+    />
+    <custom-unit-conversions-modal
+      v-if="customUnitConversionsEnabled"
+      v-model="showCustomUnitConversionsModal"
       :model="currentModel"
     />
   </q-card>
@@ -510,12 +561,16 @@ import ModalHeader from "@/components/Shared/ModalComponents/ModalHeader.vue";
 import ModalButtons from "@/components/Shared/ModalComponents/ModalButtons.vue";
 import ModalOrgName from "@/components/Orgs/Modals/Shared/ModalOrgName.vue";
 import CustomVariablesModal from "@/components/Model/Modals/CustomVariablesModal.vue";
+import CustomUnitConversionsModal from "@/components/Model/Modals/CustomUnitConversionsModal.vue";
+import { isFeatureEnabled } from "@/utils/featureFlags";
+import { normalizeCustomUnitConversions } from "@/utils/customUnitConversions";
 //import { parse } from "mathjs";
 
 export default {
   data() {
     return {
       showCustomVariablesModal: false,
+      showCustomUnitConversionsModal: false,
       modelToSubmit: {
         name: "",
         simulationParams: {},
@@ -558,10 +613,24 @@ export default {
     "modal-buttons": ModalButtons,
     "modal-org-name": ModalOrgName,
     "custom-variables-modal": CustomVariablesModal,
+    "custom-unit-conversions-modal": CustomUnitConversionsModal,
   },
   computed: {
     ...pickState(useOrgsStore, ["currentOrg"]),
     ...pickState(useModelStore, ["currentModel", "nodes"]),
+    customUnitConversionsEnabled() {
+      return isFeatureEnabled(
+        "customUnitConversions",
+        { orgId: this.currentOrg?.id || this.currentModel?.orgId },
+        true
+      );
+    },
+    customUnitConversionsList() {
+      return normalizeCustomUnitConversions(this.currentModel?.customUnitConversions);
+    },
+    customUnitConversionsCount() {
+      return this.customUnitConversionsList.length;
+    },
     customVariablesList() {
       const vars = this.currentModel?.customVariables;
       if (Array.isArray(vars)) return vars;
@@ -774,9 +843,16 @@ export default {
       // console.log('delayed filter aborted')
     },
     submitModel() {
+      const updates = { ...this.modelToSubmit };
+      if (this.currentModel && "customVariables" in this.currentModel) {
+        updates.customVariables = this.currentModel.customVariables;
+      }
+      if (this.currentModel && "customUnitConversions" in this.currentModel) {
+        updates.customUnitConversions = this.currentModel.customUnitConversions;
+      }
       this.updateModel({
         modelId: this.currentModel.id,
-        updates: this.modelToSubmit,
+        updates,
       });
       this.$emit("close");
     },
