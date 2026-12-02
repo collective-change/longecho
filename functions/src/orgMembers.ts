@@ -10,6 +10,7 @@
 //   models/{modelId}                 viewers.org[] names the organization;
 //                                    editors.users[], owners.users[]
 
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { guardCallable } from "./idempotency";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { Firestore, getFirestore, FieldValue, Transaction } from "firebase-admin/firestore";
@@ -17,7 +18,7 @@ import { aiKeyEncryptionKey } from "./ai/keyBox";
 import { sendInvitationEmail, SendEmailOptions } from "./notifications/transactionalEmail";
 import { getEligibilityConfig } from "./eligibility/config";
 import { FreeOrgKind, planJoinFreeOrg } from "./eligibility/groups";
-import { withCorrelation } from "./utils/logger";
+import { logger, withCorrelation } from "./utils/logger";
 
 type Role = "member" | "admin";
 
@@ -189,7 +190,7 @@ export async function executeCreateInvitation(
   const cleanEmail = input.email.trim().toLowerCase();
   const inviterName = input.callerName || input.callerEmail || "";
 
-  const { invitationId, orgName } = await db.runTransaction(async (tx) => {
+  const { invitationId, orgName, inviteToken } = await db.runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
     if (!org.exists) {
       throw new HttpsError("not-found", "Organization does not exist.");
@@ -215,6 +216,8 @@ export async function executeCreateInvitation(
 
     const newDocRef = invitationsCol.doc();
     const resolvedOrgName = (org.get("name") as string) || "";
+    const inviteToken = generateInviteToken();
+    const inviteTokenHash = hashInviteToken(inviteToken);
     tx.set(newDocRef, {
       email: cleanEmail,
       role: input.role,
@@ -222,10 +225,12 @@ export async function executeCreateInvitation(
       orgName: resolvedOrgName,
       invitedBy: input.uid,
       invitedByName: inviterName,
+      inviteTokenHash,
+      schemaVersion: 2,
       createTime: FieldValue.serverTimestamp()
     });
 
-    return { invitationId: newDocRef.id, orgName: resolvedOrgName };
+    return { invitationId: newDocRef.id, orgName: resolvedOrgName, inviteToken };
   });
 
   const mailRes = await sendInvitationEmail(
@@ -238,6 +243,7 @@ export async function executeCreateInvitation(
       invitedBy: input.uid,
       invitedByName: inviterName,
       invitationId,
+      inviteToken,
       locale: input.locale
     },
     emailOptions
@@ -318,6 +324,8 @@ export async function executeResendInvitation(
   const invitedByName = String(
     invitation.get("invitedByName") || input.callerName || input.callerEmail || ""
   );
+  const inviteToken = generateInviteToken();
+  const inviteTokenHash = hashInviteToken(inviteToken);
 
   const mailRes = await sendInvitationEmail(
     db,
@@ -329,6 +337,7 @@ export async function executeResendInvitation(
       invitedBy: input.uid,
       invitedByName,
       invitationId: input.invitationId,
+      inviteToken,
       locale: input.locale
     },
     emailOptions
@@ -337,6 +346,8 @@ export async function executeResendInvitation(
   if (typeof invitationRef.set === "function") {
     await invitationRef.set(
       {
+        inviteTokenHash,
+        schemaVersion: 2,
         lastSentTime: FieldValue.serverTimestamp(),
         resendCount: FieldValue.increment(1),
         emailDeliveryStatus: mailRes.sent ? "sent" : "failed",
@@ -454,29 +465,347 @@ export const setMemberRole = onCall(withCorrelation("setMemberRole", guardCallab
   return { orgId };
 })));
 
+export const INVITE_VALIDATION_RATE_LIMITS_COLLECTION = "inviteValidationRateLimits";
+export const INVITE_RATE_LIMIT_MAX_ATTEMPTS = 20;
+export const INVITE_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+export const INVITE_TOKEN_BYTES = 24;
+
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export type InviteAccessReason =
+  | "active_member"
+  | "valid_invite_token"
+  | "valid_invite_ref"
+  | "valid_email_invite"
+  | "invite_email_mismatch"
+  | "invite_token_invalid"
+  | "invite_expired"
+  | "invite_not_found"
+  | "not_invited"
+  | "invalid_input";
+
+export interface ValidateInviteInput {
+  uid?: string;
+  email?: string;
+  orgId?: string;
+  invitationId?: string;
+  inviteToken?: string;
+}
+
+export interface InviteAccessResult {
+  allowed: boolean;
+  isMember: boolean;
+  hasInvite: boolean;
+  reason: InviteAccessReason;
+  orgId?: string;
+  invitationId?: string;
+}
+
+export function generateInviteToken(): string {
+  return randomBytes(INVITE_TOKEN_BYTES).toString("base64url");
+}
+
+export function hashInviteToken(token: string): string {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+function constantTimeHashEquals(a: string, b: string): boolean {
+  if (!a || !b || a.length !== b.length) return false;
+  try {
+    const bufA = Buffer.from(a, "hex");
+    const bufB = Buffer.from(b, "hex");
+    if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+    return timingSafeEqual(bufA, bufB);
+  } catch {
+    return false;
+  }
+}
+
+function isValidDocId(value: unknown): value is string {
+  return (
+    typeof value === "string" &&
+    value.length > 0 &&
+    value.length <= 128 &&
+    !value.includes("/") &&
+    !/\s/.test(value)
+  );
+}
+
+function parseCompositeInviteToken(rawToken: string): {
+  orgId?: string;
+  invitationId?: string;
+  secret: string;
+} {
+  const parts = rawToken.split(".");
+  if (parts.length === 3 && isValidDocId(parts[0]) && isValidDocId(parts[1]) && parts[2].length > 0) {
+    return { orgId: parts[0], invitationId: parts[1], secret: parts[2] };
+  }
+  return { secret: rawToken };
+}
+
+function readSnapData(snap: {
+  data?: () => Record<string, unknown> | undefined;
+}): Record<string, unknown> {
+  if (typeof snap.data === "function") {
+    const d = snap.data();
+    if (d && typeof d === "object") return d;
+  }
+  return {};
+}
+
+function isInvitationExpired(data: Record<string, unknown>, nowMs: number): boolean {
+  const raw = data.expiresAt;
+  if (raw === undefined || raw === null) return false;
+  if (typeof raw === "number") return Number.isFinite(raw) && nowMs > raw;
+  if (typeof raw === "string") {
+    const parsed = Date.parse(raw);
+    return Number.isFinite(parsed) && nowMs > parsed;
+  }
+  if (typeof raw === "object") {
+    const ts = raw as { toMillis?: () => number; seconds?: number };
+    if (typeof ts.toMillis === "function") return nowMs > ts.toMillis();
+    if (typeof ts.seconds === "number") return nowMs > ts.seconds * 1000;
+  }
+  return false;
+}
+
+function extractClientIp(request: CallableRequest): string {
+  const raw = request.rawRequest as
+    | { ip?: string; headers?: Record<string, string | string[] | undefined> }
+    | undefined;
+  const fwd = raw?.headers?.["x-forwarded-for"];
+  const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
+  return first || raw?.ip || "unknown";
+}
+
+export async function enforceInviteValidationRateLimit(
+  db: Firestore,
+  ip: string,
+  now: () => number = Date.now
+): Promise<void> {
+  const bucketId = createHash("sha256").update(ip || "unknown").digest("hex");
+  const rateLimitRef = db.collection(INVITE_VALIDATION_RATE_LIMITS_COLLECTION).doc(bucketId);
+  const nowMs = now();
+  const cutoff = nowMs - INVITE_RATE_LIMIT_WINDOW_MS;
+
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(rateLimitRef);
+    const data = snap.exists ? readSnapData(snap) : {};
+    const existing = Array.isArray(data.attempts) ? data.attempts : [];
+    const recent = existing.filter(
+      (ts): ts is number => typeof ts === "number" && Number.isFinite(ts) && ts > cutoff
+    );
+
+    if (recent.length >= INVITE_RATE_LIMIT_MAX_ATTEMPTS) {
+      throw new HttpsError(
+        "resource-exhausted",
+        "Too many invitation verification attempts. Please wait a few minutes and try again."
+      );
+    }
+
+    const next = [...recent, nowMs].slice(-INVITE_RATE_LIMIT_MAX_ATTEMPTS);
+    tx.set(rateLimitRef, {
+      schemaVersion: 1,
+      attempts: next,
+      updatedAt: nowMs
+    });
+  });
+}
+
+export async function evaluateInviteAccess(
+  db: Firestore,
+  input: ValidateInviteInput,
+  options: { now?: () => number; isAuthenticated?: boolean } = {}
+): Promise<InviteAccessResult> {
+  const nowMs = (options.now ?? Date.now)();
+  const uid = typeof input.uid === "string" ? input.uid.trim() : "";
+
+  if (uid) {
+    const orgsSnap = await db.collection("orgs").where("users", "array-contains", uid).limit(1).get();
+    if (!orgsSnap.empty) {
+      return { allowed: true, isMember: true, hasInvite: false, reason: "active_member" };
+    }
+  }
+
+  const rawEmail = typeof input.email === "string" ? input.email.trim().toLowerCase() : "";
+  const rawOrgId = typeof input.orgId === "string" ? input.orgId.trim() : "";
+  const rawInvitationId = typeof input.invitationId === "string" ? input.invitationId.trim() : "";
+  const rawInviteToken = typeof input.inviteToken === "string" ? input.inviteToken.trim() : "";
+
+  if (rawEmail && !EMAIL_REGEX.test(rawEmail)) {
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+  }
+  if (rawOrgId && !isValidDocId(rawOrgId)) {
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+  }
+  if (rawInvitationId && !isValidDocId(rawInvitationId)) {
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+  }
+  if (rawInviteToken.length > 256) {
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+  }
+
+  if (!rawEmail && !rawInviteToken && !(rawOrgId && rawInvitationId)) {
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+  }
+
+  // 1. Cryptographic invite token path
+  if (rawInviteToken) {
+    const parsed = parseCompositeInviteToken(rawInviteToken);
+    const resolvedOrgId = rawOrgId || parsed.orgId || "";
+    const resolvedInvitationId = rawInvitationId || parsed.invitationId || "";
+
+    if (resolvedOrgId && resolvedInvitationId) {
+      const snap = await db.doc(`orgs/${resolvedOrgId}/invitations/${resolvedInvitationId}`).get();
+      if (!snap.exists) {
+        return { allowed: false, isMember: false, hasInvite: false, reason: "invite_not_found" };
+      }
+      const data = readSnapData(snap);
+      if (isInvitationExpired(data, nowMs)) {
+        return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
+      }
+      const storedHash = typeof data.inviteTokenHash === "string" ? data.inviteTokenHash : "";
+      if (!storedHash || !constantTimeHashEquals(hashInviteToken(parsed.secret), storedHash)) {
+        return { allowed: false, isMember: false, hasInvite: false, reason: "invite_token_invalid" };
+      }
+      const docEmail = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+      if (rawEmail && docEmail !== rawEmail) {
+        return { allowed: false, isMember: false, hasInvite: false, reason: "invite_email_mismatch" };
+      }
+      return {
+        allowed: true,
+        isMember: false,
+        hasInvite: true,
+        reason: "valid_invite_token",
+        orgId: resolvedOrgId,
+        invitationId: resolvedInvitationId
+      };
+    }
+
+    const tokenHash = hashInviteToken(parsed.secret);
+    const tokenSnap = await db
+      .collectionGroup("invitations")
+      .where("inviteTokenHash", "==", tokenHash)
+      .limit(1)
+      .get();
+    if (tokenSnap.empty) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_token_invalid" };
+    }
+    const matchedDoc = tokenSnap.docs[0];
+    const data = readSnapData(matchedDoc);
+    if (isInvitationExpired(data, nowMs)) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
+    }
+    const docEmail = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    if (rawEmail && docEmail !== rawEmail) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_email_mismatch" };
+    }
+    const docOrgId =
+      typeof data.orgId === "string" && data.orgId
+        ? data.orgId
+        : matchedDoc.ref?.parent?.parent?.id;
+    return {
+      allowed: true,
+      isMember: false,
+      hasInvite: true,
+      reason: "valid_invite_token",
+      ...(docOrgId ? { orgId: docOrgId } : {}),
+      invitationId: matchedDoc.id
+    };
+  }
+
+  // 2. Legacy orgId + invitationId + email reference path
+  if (rawOrgId && rawInvitationId) {
+    if (!rawEmail) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invalid_input" };
+    }
+    const snap = await db.doc(`orgs/${rawOrgId}/invitations/${rawInvitationId}`).get();
+    if (!snap.exists) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_not_found" };
+    }
+    const data = readSnapData(snap);
+    if (isInvitationExpired(data, nowMs)) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
+    }
+    const docEmail = typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+    if (docEmail !== rawEmail) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_email_mismatch" };
+    }
+    return {
+      allowed: true,
+      isMember: false,
+      hasInvite: true,
+      reason: "valid_invite_ref",
+      orgId: rawOrgId,
+      invitationId: rawInvitationId
+    };
+  }
+
+  // 3. Bounded email-only invitation lookup
+  if (rawEmail) {
+    const invitesSnap = await db
+      .collectionGroup("invitations")
+      .where("email", "==", rawEmail)
+      .limit(1)
+      .get();
+    if (invitesSnap.empty) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "not_invited" };
+    }
+    const matchedDoc = invitesSnap.docs[0];
+    const data = readSnapData(matchedDoc);
+    if (isInvitationExpired(data, nowMs)) {
+      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
+    }
+    return { allowed: true, isMember: false, hasInvite: true, reason: "valid_email_invite" };
+  }
+
+  return { allowed: false, isMember: false, hasInvite: false, reason: "not_invited" };
+}
+
 export async function evaluateUserAccess(
   db: FirebaseFirestore.Firestore,
   uid: string,
   email: string
 ): Promise<{ allowed: boolean; isMember: boolean; hasInvite: boolean }> {
-  const cleanEmail = (email || "").toLowerCase().trim();
-
-  if (uid) {
-    const orgsSnap = await db.collection("orgs").where("users", "array-contains", uid).limit(1).get();
-    if (!orgsSnap.empty) {
-      return { allowed: true, isMember: true, hasInvite: false };
-    }
-  }
-
-  if (cleanEmail) {
-    const invitesSnap = await db.collectionGroup("invitations").where("email", "==", cleanEmail).limit(1).get();
-    if (!invitesSnap.empty) {
-      return { allowed: true, isMember: false, hasInvite: true };
-    }
-  }
-
-  return { allowed: false, isMember: false, hasInvite: false };
+  const result = await evaluateInviteAccess(db, { uid, email }, { isAuthenticated: Boolean(uid) });
+  return {
+    allowed: result.allowed,
+    isMember: result.isMember,
+    hasInvite: result.hasInvite
+  };
 }
+
+/**
+ * Validates an invitation token, invite reference, or email address server-side
+ * before account creation (rate-limited per IP when unauthenticated).
+ */
+export const validateInviteAccess = onCall(withCorrelation("validateInviteAccess", async (request) => {
+  const db = getFirestore();
+  if (!request.auth) {
+    await enforceInviteValidationRateLimit(db, extractClientIp(request));
+  }
+  const data = (request.data && typeof request.data === "object" ? request.data : {}) as Record<string, unknown>;
+  const authEmail = typeof request.auth?.token?.email === "string" ? request.auth.token.email : "";
+  const inputEmail = typeof data.email === "string" ? data.email : "";
+  const result = await evaluateInviteAccess(
+    db,
+    {
+      uid: request.auth?.uid,
+      email: authEmail || inputEmail,
+      orgId: typeof data.orgId === "string" ? data.orgId : undefined,
+      invitationId: typeof data.invitationId === "string" ? data.invitationId : undefined,
+      inviteToken: typeof data.inviteToken === "string" ? data.inviteToken : undefined
+    },
+    { isAuthenticated: Boolean(request.auth) }
+  );
+  logger.info("Evaluated invite access", {
+    action: "auth.validateInviteAccess",
+    allowed: result.allowed,
+    reason: result.reason,
+    authenticated: Boolean(request.auth)
+  });
+  return result;
+}));
 
 /**
  * Verifies whether the authenticated user has pending invitations or is already an org member.
@@ -486,6 +815,23 @@ export const checkUserAccess = onCall(withCorrelation("checkUserAccess", async (
   const auth = requireAuth(request);
   const email = (auth.token.email || "").toLowerCase().trim();
   const uid = auth.uid;
+  const data = (request.data && typeof request.data === "object" ? request.data : {}) as Record<string, unknown>;
   const db = getFirestore();
-  return evaluateUserAccess(db, uid, email);
+  const result = await evaluateInviteAccess(
+    db,
+    {
+      uid,
+      email,
+      orgId: typeof data.orgId === "string" ? data.orgId : undefined,
+      invitationId: typeof data.invitationId === "string" ? data.invitationId : undefined,
+      inviteToken: typeof data.inviteToken === "string" ? data.inviteToken : undefined
+    },
+    { isAuthenticated: true }
+  );
+  logger.info("Checked authenticated user access", {
+    action: "auth.checkUserAccess",
+    allowed: result.allowed,
+    reason: result.reason
+  });
+  return result;
 }));

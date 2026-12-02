@@ -1403,6 +1403,9 @@ export default {
 
   // Auth Access Notice
   authAccessNotice: "Longecho is not open yet. When it is ready, access will open to everyone — there is no waiting list and nothing to apply for. If your team has an invitation, you may sign in or create an account below.",
+  authValidationUnavailable: "We could not verify your invitation right now due to a temporary service issue. Please try again in a moment.",
+  authValidationRateLimited: "Too many invitation verification attempts. Please wait a few minutes and try again.",
+  authInviteInvalidOrExpired: "This invitation link is invalid, expired, or does not match the email address entered. Please request a fresh invitation from your organization administrator.",
 
   // Workspace Tier Governance & Multi-Seat Meter
   tierCommunity: "Community Tier",

@@ -3,6 +3,7 @@ import { createPiniaInstance } from "@/store/index";
 
 const {
   mockLocalStorageSet,
+  mockNotifyCreate,
   mockDeleteUser,
   mockUser,
   mockCreateUser,
@@ -14,6 +15,7 @@ const {
   mockOnAuthStateChanged,
   mockSetDoc,
   mockFirebaseAuth,
+  mockValidateInviteAccess,
   mockVerifyUserAccess,
   mockShowErrorMessage,
   mockIsPublicPath
@@ -21,6 +23,7 @@ const {
   const deleteUser = vi.fn().mockResolvedValue(undefined);
   return {
     mockLocalStorageSet: vi.fn(),
+    mockNotifyCreate: vi.fn(),
     mockDeleteUser: deleteUser,
     mockUser: {
       uid: "test-user-uid",
@@ -36,6 +39,7 @@ const {
     mockOnAuthStateChanged: vi.fn(),
     mockSetDoc: vi.fn().mockResolvedValue(undefined),
     mockFirebaseAuth: { currentUser: null },
+    mockValidateInviteAccess: vi.fn(),
     mockVerifyUserAccess: vi.fn(),
     mockShowErrorMessage: vi.fn(),
     mockIsPublicPath: vi.fn()
@@ -45,7 +49,7 @@ const {
 vi.mock("quasar", () => ({
   LocalStorage: { set: (...args) => mockLocalStorageSet(...args), get: vi.fn() },
   Loading: { show: vi.fn(), hide: vi.fn() },
-  Notify: { create: vi.fn() }
+  Notify: { create: (...args) => mockNotifyCreate(...args) }
 }));
 
 vi.mock("firebase/auth", () => ({
@@ -91,7 +95,9 @@ vi.mock("@/boot/firebase", () => ({
 }));
 
 vi.mock("@/utils/earlyAccess", () => ({
+  validateInviteAccess: (...args) => mockValidateInviteAccess(...args),
   verifyUserAccess: (...args) => mockVerifyUserAccess(...args),
+  extractInviteContextFromQuery: vi.fn(() => ({})),
   checkEmailHasPendingInvitation: vi.fn()
 }));
 
@@ -113,12 +119,13 @@ vi.mock("@/boot/i18n", () => ({
 
 import { useAuthStore } from "@/store/store-auth";
 
-describe("MIPA-18: store-auth registration & OAuth auth order", () => {
+describe("MIPA-18 + todo536: store-auth controlled invite registration & OAuth gate", () => {
   let mockRouter;
   let authStore;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mockFirebaseAuth.currentUser = null;
     mockRouter = {
       push: vi.fn(),
       replace: vi.fn(),
@@ -129,24 +136,46 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
   });
 
   describe("registerUser action", () => {
-    it("creates user in Firebase Auth FIRST, then verifies access for invited user", async () => {
-      mockCreateUser.mockResolvedValueOnce({ user: mockUser });
-      mockVerifyUserAccess.mockResolvedValueOnce({ allowed: true, hasInvite: true, isMember: false });
-
-      await authStore.registerUser({
-        email: "invited@tzuchi.org.tw",
-        password: "securePassword123!"
+    it("pre-validates invite token BEFORE creating Firebase Auth user, then verifies and admits", async () => {
+      const callOrder = [];
+      mockValidateInviteAccess.mockImplementationOnce(async () => {
+        callOrder.push("validateInviteAccess");
+        return { allowed: true, hasInvite: true, isMember: false, reason: "valid_invite_token" };
+      });
+      mockCreateUser.mockImplementationOnce(async () => {
+        callOrder.push("createUserWithEmailAndPassword");
+        return { user: mockUser };
+      });
+      mockVerifyUserAccess.mockImplementationOnce(async () => {
+        callOrder.push("verifyUserAccess");
+        return { allowed: true, hasInvite: true, isMember: false, reason: "valid_invite_token" };
       });
 
-      expect(mockCreateUser).toHaveBeenCalledTimes(1);
-      expect(mockCreateUser).toHaveBeenCalledWith(
-        expect.anything(),
-        "invited@tzuchi.org.tw",
-        "securePassword123!"
-      );
+      await authStore.registerUser({
+        email: "  Invited@TzuChi.Org.TW ",
+        password: "securePassword123!",
+        orgId: "org-1",
+        invitationId: "inv-1",
+        inviteToken: "secret-tok"
+      });
 
-      expect(mockVerifyUserAccess).toHaveBeenCalledTimes(1);
-      expect(mockVerifyUserAccess).toHaveBeenCalledWith(mockUser);
+      expect(callOrder).toEqual([
+        "validateInviteAccess",
+        "createUserWithEmailAndPassword",
+        "verifyUserAccess"
+      ]);
+      expect(mockValidateInviteAccess).toHaveBeenCalledWith({
+        email: "invited@tzuchi.org.tw",
+        orgId: "org-1",
+        invitationId: "inv-1",
+        inviteToken: "secret-tok"
+      });
+      expect(mockVerifyUserAccess).toHaveBeenCalledWith(mockUser, {
+        email: "invited@tzuchi.org.tw",
+        orgId: "org-1",
+        invitationId: "inv-1",
+        inviteToken: "secret-tok"
+      });
 
       expect(mockSendEmailVerification).toHaveBeenCalledWith(mockUser);
       expect(mockSetDoc).toHaveBeenCalledWith(
@@ -156,39 +185,190 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
           displayName: "invited"
         })
       );
+      expect(authStore.registrationGateState).toBe("admitted");
+      expect(authStore.authGateInFlight).toBe(false);
       expect(mockRouter.push).toHaveBeenCalledWith("/orgs");
       expect(mockDeleteUser).not.toHaveBeenCalled();
     });
 
-    it("blocks uninvited stranger and cleans up auth user, redirecting to register", async () => {
-      const strangerUser = {
-        uid: "stranger-uid",
-        email: "stranger@unknown.com",
-        delete: vi.fn().mockResolvedValue(undefined)
-      };
-      mockCreateUser.mockResolvedValueOnce({ user: strangerUser });
-      mockVerifyUserAccess.mockResolvedValueOnce({ allowed: false, hasInvite: false, isMember: false });
+    it("blocks uninvited stranger BEFORE calling createUserWithEmailAndPassword (no orphaned Auth user)", async () => {
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "not_invited",
+        serviceUnavailable: false,
+        rateLimited: false
+      });
 
       await authStore.registerUser({
         email: "stranger@unknown.com",
         password: "strangerPassword123!"
       });
 
-      expect(mockCreateUser).toHaveBeenCalledTimes(1);
-      expect(mockVerifyUserAccess).toHaveBeenCalledWith(strangerUser);
-      expect(strangerUser.delete).toHaveBeenCalledTimes(1);
+      expect(mockValidateInviteAccess).toHaveBeenCalledTimes(1);
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(mockVerifyUserAccess).not.toHaveBeenCalled();
+      expect(mockSetDoc).not.toHaveBeenCalled();
+      expect(authStore.registrationGateState).toBe("denied");
+      expect(mockNotifyCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "authAccessNotice" })
+      );
       expect(mockRouter.push).toHaveBeenCalledWith({
         path: "/auth",
         query: { tab: "register", email: "stranger@unknown.com" }
       });
+    });
+
+    it("surfaces authInviteInvalidOrExpired for bad or expired invite tokens without creating Auth user", async () => {
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "invite_token_invalid",
+        serviceUnavailable: false,
+        rateLimited: false
+      });
+
+      await authStore.registerUser({
+        email: "invited@tzuchi.org.tw",
+        password: "Password123!",
+        orgId: "org-1",
+        invitationId: "inv-1",
+        inviteToken: "wrong-tok"
+      });
+
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(authStore.registrationGateState).toBe("denied");
+      expect(mockNotifyCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "authInviteInvalidOrExpired", type: "warning" })
+      );
+    });
+
+    it("handles transient serviceUnavailable cleanly without authAccessNotice or Auth user creation", async () => {
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "service_unavailable",
+        serviceUnavailable: true,
+        rateLimited: false
+      });
+
+      await authStore.registerUser({
+        email: "invited@tzuchi.org.tw",
+        password: "Password123!"
+      });
+
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(authStore.registrationGateState).toBe("service_unavailable");
+      expect(mockNotifyCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "authValidationUnavailable", type: "warning" })
+      );
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it("rolls back Auth user if invite is revoked mid-flight between pre-check and verifyUserAccess", async () => {
+      const revokedUser = {
+        uid: "revoked-uid",
+        email: "revoked@unknown.com",
+        delete: vi.fn().mockResolvedValue(undefined)
+      };
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: true,
+        hasInvite: true,
+        isMember: false,
+        reason: "valid_invite_token"
+      });
+      mockCreateUser.mockResolvedValueOnce({ user: revokedUser });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "invite_not_found",
+        serviceUnavailable: false,
+        rateLimited: false
+      });
+
+      await authStore.registerUser({
+        email: "revoked@unknown.com",
+        password: "strangerPassword123!"
+      });
+
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockVerifyUserAccess).toHaveBeenCalledWith(revokedUser, { email: "revoked@unknown.com" });
+      expect(revokedUser.delete).toHaveBeenCalledTimes(1);
+      expect(authStore.registrationGateState).toBe("denied");
+      expect(authStore.authGateInFlight).toBe(false);
+      expect(mockRouter.push).toHaveBeenCalledWith({
+        path: "/auth",
+        query: { tab: "register", email: "revoked@unknown.com" }
+      });
+      expect(mockSetDoc).not.toHaveBeenCalled();
+    });
+
+    it("defers onAuthStateChanged session commit while authGateInFlight and prevents /orgs flash on rollback", async () => {
+      let authCallback;
+      mockOnAuthStateChanged.mockImplementation((_auth, cb) => {
+        authCallback = cb;
+      });
+      authStore.handleAuthStateChange();
+
+      const midFlightUser = {
+        uid: "midflight-uid",
+        email: "midflight@unknown.com",
+        delete: vi.fn().mockResolvedValue(undefined)
+      };
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: true,
+        hasInvite: true,
+        isMember: false,
+        reason: "valid_email_invite"
+      });
+      mockCreateUser.mockImplementationOnce(async () => {
+        // Firebase Auth triggers onAuthStateChanged right when user is created
+        mockFirebaseAuth.currentUser = midFlightUser;
+        authCallback(midFlightUser);
+        return { user: midFlightUser };
+      });
+      mockVerifyUserAccess.mockImplementationOnce(async () => {
+        // While gate is still verifying, loggedIn must still be false and /orgs must NOT be pushed
+        expect(authStore.loggedIn).toBe(false);
+        expect(mockRouter.push).not.toHaveBeenCalledWith("/orgs");
+        return {
+          allowed: false,
+          hasInvite: false,
+          isMember: false,
+          reason: "not_invited"
+        };
+      });
+
+      await authStore.registerUser({
+        email: "midflight@unknown.com",
+        password: "Password123!"
+      });
+
+      expect(midFlightUser.delete).toHaveBeenCalledTimes(1);
+      expect(authStore.loggedIn).toBe(false);
+      expect(mockRouter.push).not.toHaveBeenCalledWith("/orgs");
       expect(mockSetDoc).not.toHaveBeenCalled();
     });
   });
 
   describe("OAuth verifyAccessOrGate logic via loginWithGoogle", () => {
-    it("allows invited new OAuth user and creates user profile", async () => {
+    it("allows invited new OAuth user, forwards pendingInviteContext, and creates user profile", async () => {
+      authStore.setPendingInviteContext({
+        orgId: "org-9",
+        invitationId: "inv-9",
+        inviteToken: "oauth-tok"
+      });
       mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: true });
-      mockVerifyUserAccess.mockResolvedValueOnce({ allowed: true, hasInvite: true, isMember: false });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: true,
+        hasInvite: true,
+        isMember: false,
+        reason: "valid_invite_token"
+      });
 
       const oauthUser = {
         uid: "google-uid-1",
@@ -202,7 +382,11 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
       const user = await authStore.loginWithGoogle();
 
       expect(user).toBe(oauthUser);
-      expect(mockVerifyUserAccess).toHaveBeenCalledWith(oauthUser);
+      expect(mockVerifyUserAccess).toHaveBeenCalledWith(oauthUser, {
+        orgId: "org-9",
+        invitationId: "inv-9",
+        inviteToken: "oauth-tok"
+      });
       expect(mockSetDoc).toHaveBeenCalledWith(
         expect.objectContaining({ path: "users/google-uid-1" }),
         expect.objectContaining({
@@ -211,6 +395,8 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
         }),
         { merge: true }
       );
+      expect(authStore.registrationGateState).toBe("admitted");
+      expect(authStore.pendingInviteContext).toBeNull();
     });
 
     it("blocks uninvited new OAuth user and cleans up credential, redirecting to register", async () => {
@@ -223,7 +409,12 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
       };
 
       mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: true });
-      mockVerifyUserAccess.mockResolvedValueOnce({ allowed: false, hasInvite: false, isMember: false });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "not_invited"
+      });
 
       const { signInWithPopup } = await import("firebase/auth");
       vi.mocked(signInWithPopup).mockResolvedValueOnce({ user: strangerOauthUser });
@@ -232,10 +423,43 @@ describe("MIPA-18: store-auth registration & OAuth auth order", () => {
 
       expect(user).toBeNull();
       expect(deleteFn).toHaveBeenCalledTimes(1);
+      expect(authStore.registrationGateState).toBe("denied");
       expect(mockRouter.push).toHaveBeenCalledWith({
         path: "/auth",
         query: { tab: "register", email: "stranger.oauth@example.com" }
       });
+    });
+
+    it("rolls back new OAuth user on serviceUnavailable with retryable notice (no authAccessNotice)", async () => {
+      const deleteFn = vi.fn().mockResolvedValue(undefined);
+      const newOauthUser = {
+        uid: "outage-google-uid",
+        email: "invited.oauth@tzuchi.org.tw",
+        displayName: "Outage User",
+        delete: deleteFn
+      };
+
+      mockGetAdditionalUserInfo.mockReturnValueOnce({ isNewUser: true });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "service_unavailable",
+        serviceUnavailable: true
+      });
+
+      const { signInWithPopup } = await import("firebase/auth");
+      vi.mocked(signInWithPopup).mockResolvedValueOnce({ user: newOauthUser });
+
+      const user = await authStore.loginWithGoogle();
+
+      expect(user).toBeNull();
+      expect(deleteFn).toHaveBeenCalledTimes(1);
+      expect(authStore.registrationGateState).toBe("service_unavailable");
+      expect(mockNotifyCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "authValidationUnavailable", type: "warning" })
+      );
+      expect(mockRouter.push).not.toHaveBeenCalled();
     });
 
     it("bypasses gate for existing OAuth users", async () => {

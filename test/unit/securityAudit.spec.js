@@ -18,6 +18,14 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toMatch(/match \/ops\/\{document=\*\*\}\s*\{\s*allow read, write: if false;\s*\}/);
     });
 
+    it("explicitly denies client access to inviteValidationRateLimits and removes Firestore collectionGroup from earlyAccess.js (todo536)", () => {
+      expect(rulesContent).toMatch(/match \/inviteValidationRateLimits\/\{bucketId\}\s*\{\s*allow read, write: if false;\s*\}/);
+      const earlyAccessPath = path.resolve(process.cwd(), "src/utils/earlyAccess.js");
+      const earlyAccessSource = fs.readFileSync(earlyAccessPath, "utf8");
+      expect(earlyAccessSource).not.toContain("firebase/firestore");
+      expect(earlyAccessSource).not.toContain("collectionGroup");
+    });
+
     it("enforces authentication on userInOrg helper", () => {
       expect(rulesContent).toMatch(/function userInOrg\(orgId\) \{\s*return request\.auth != null/);
     });

@@ -12,7 +12,7 @@ const components = Object.fromEntries(
   Object.entries(All).filter(([, v]) => v && v.name && typeof v.setup === "function")
 );
 
-function mountLoginRegister(tab = "login") {
+function mountLoginRegister(tab = "login", inviteContext = {}) {
   const actions = {
     registerUser: vi.fn(),
     loginUser: vi.fn(),
@@ -22,7 +22,7 @@ function mountLoginRegister(tab = "login") {
   setActivePinia(store);
   Object.assign(useAuthStore(store), actions);
   const wrapper = mount(LoginRegister, {
-    props: { tab },
+    props: { tab, inviteContext },
     global: {
       plugins: [
         [Quasar, { components }],
@@ -57,5 +57,27 @@ describe("LoginRegister.vue", () => {
     const { wrapper } = mountLoginRegister();
     expect(wrapper.vm.isValidEmailAddress("a1@b2.cd")).toBe(true);
     expect(wrapper.vm.isValidEmailAddress("not-an-email")).toBe(false);
+  });
+
+  it("prefills email from inviteContext and forwards invite metadata on register submit (todo536)", async () => {
+    const { wrapper, actions } = mountLoginRegister("register", {
+      email: "invited@tzuchi.org",
+      orgId: "org-1",
+      invitationId: "inv-2",
+      inviteToken: "tok-3"
+    });
+    expect(wrapper.vm.formData.email).toBe("invited@tzuchi.org");
+    await wrapper.find("input[name=password]").setValue("StrongPass123!");
+    await wrapper.vm.$nextTick();
+    wrapper.vm.submitForm();
+    await wrapper.vm.$nextTick();
+
+    expect(actions.registerUser).toHaveBeenCalledWith({
+      email: "invited@tzuchi.org",
+      password: "StrongPass123!",
+      orgId: "org-1",
+      invitationId: "inv-2",
+      inviteToken: "tok-3"
+    });
   });
 });

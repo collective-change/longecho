@@ -144,6 +144,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Invite validation rate limits (todo536): server-only via Admin SDK.
+    match /inviteValidationRateLimits/{bucketId} {
+      allow read, write: if false;
+    }
+
     // First-party cookieless telemetry events: written strictly via Admin SDK in Cloud Functions.
     // Closed to all direct browser reads and writes.
     match /telemetryEvents/{docId} {

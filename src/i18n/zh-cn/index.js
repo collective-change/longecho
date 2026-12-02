@@ -1346,6 +1346,9 @@ export default {
 
   // Auth Access Notice
   authAccessNotice: "Longecho 尚未全面开放。待准备就绪时，将向所有人开放使用，无需申请亦无候补名单。若您的团队已收到邀请，可在下方登录或创建账号。",
+  authValidationUnavailable: "目前因系统暂时无法连接，无法验证您的邀请资格，请稍后再试。",
+  authValidationRateLimited: "邀请验证尝试次数过多，请稍候几分钟再试。",
+  authInviteInvalidOrExpired: "此邀请链接无效、已过期，或与输入的电子邮箱地址不符。请联系您的组织管理员重新发送邀请。",
 
   // Workspace Tier Governance & Multi-Seat Meter
   tierCommunity: "公益普及方案",

@@ -31,6 +31,7 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   aiDraftLinter: { enabled: true, default: true },
   billing_provider_paddle: { default: true },
   mfaTotp: { enabled: true, default: true },
+  controlledInviteValidation: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

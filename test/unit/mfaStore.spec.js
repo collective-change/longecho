@@ -88,6 +88,8 @@ vi.mock("@/boot/firebase", () => ({
 
 vi.mock("@/utils/earlyAccess", () => ({
   verifyUserAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  validateInviteAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  extractInviteContextFromQuery: vi.fn(() => ({})),
   checkEmailHasPendingInvitation: vi.fn()
 }));
 

@@ -102,14 +102,6 @@ export const UNBOUNDED_READ_EXCEPTIONS = [
     reason: "Bounded by construction to organization tier seatLimit (1..150) enforced server-side in functions/src/orgMembers.ts acceptInvitation."
   },
   {
-    id: "EARLY-ACCESS-INVITE-FALLBACK",
-    file: "src/utils/earlyAccess.js",
-    line: 19,
-    anchor: 'where("email", "==", normalized)',
-    date: "2026-11-20",
-    reason: "Client fallback when checkUserAccess callable is unavailable; scoped to single normalized email address."
-  },
-  {
     id: "WORKER-CHAINED-ACTIONS-IN-LIST",
     file: "src/workers/calcWorker.js",
     line: 37,

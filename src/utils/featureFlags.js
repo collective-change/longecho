@@ -21,7 +21,8 @@ export const FLAG_DEFINITIONS = {
   inAppPasswordReset: { enabled: true, default: true },
   mfaTotp: { enabled: true, default: true },
   strictDimensionalSafety: { enabled: true, default: true },
-  customUnitConversions: { enabled: true, default: true }
+  customUnitConversions: { enabled: true, default: true },
+  controlledInviteValidation: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

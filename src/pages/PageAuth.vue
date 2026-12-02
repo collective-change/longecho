@@ -52,10 +52,10 @@
 
           <q-tab-panels v-model="tab" animated>
             <q-tab-panel name="login">
-              <login-register tab="login" />
+              <login-register tab="login" :invite-context="inviteContext" />
             </q-tab-panel>
             <q-tab-panel name="register">
-              <login-register tab="register" />
+              <login-register tab="register" :invite-context="inviteContext" />
             </q-tab-panel>
           </q-tab-panels>
         </q-card>
@@ -70,6 +70,8 @@
 <script>
 import LoginRegister from "@/components/Auth/LoginRegister.vue";
 import { measure } from "@/utils/measure";
+import { extractInviteContextFromQuery } from "@/utils/earlyAccess";
+import { useAuthStore } from "@/store/store-auth";
 
 export default {
   components: {
@@ -98,6 +100,11 @@ export default {
       ]
     };
   },
+  computed: {
+    inviteContext() {
+      return extractInviteContextFromQuery(this.$route?.query);
+    }
+  },
   created() {
     if (
       this.$router &&
@@ -106,10 +113,23 @@ export default {
     ) {
       this.$router.replace({ path: "/auth/reset-password", query: this.$route.query });
     }
+    this.syncInviteContext();
   },
   mounted() {
     if (this.tab === "register") {
       measure("signup_started");
+    }
+  },
+  methods: {
+    syncInviteContext() {
+      try {
+        const authStore = this.$pinia ? useAuthStore(this.$pinia) : useAuthStore();
+        if (authStore && typeof authStore.setPendingInviteContext === "function") {
+          authStore.setPendingInviteContext(this.inviteContext);
+        }
+      } catch {
+        // Store may be absent in isolated unit mounts without Pinia
+      }
     }
   },
   watch: {
@@ -118,11 +138,16 @@ export default {
         measure("signup_started");
       }
     },
-    "$route.query.tab"(newTab) {
-      if (newTab === "register") {
-        this.tab = "register";
-      } else if (newTab === "login") {
-        this.tab = "login";
+    "$route.query": {
+      deep: true,
+      handler(query) {
+        const newTab = query?.tab;
+        if (newTab === "register") {
+          this.tab = "register";
+        } else if (newTab === "login") {
+          this.tab = "login";
+        }
+        this.syncInviteContext();
       }
     }
   }
