@@ -41,7 +41,7 @@
     </div>
 
     <!-- Preset Dilemma Selector -->
-    <div class="scenario-tabs row q-gutter-sm q-mb-md" role="tablist">
+    <div class="scenario-tabs row q-mb-md" role="tablist">
       <q-btn
         v-for="scenario in scenarios"
         :key="scenario.id"
@@ -161,7 +161,7 @@
                     </q-badge>
                     <q-badge
                       v-if="evaluation.optionA.isWinner"
-                      class="q-px-sm py-xs text-weight-bold winner-badge"
+                      class="q-px-sm q-py-xs text-weight-bold winner-badge"
                       data-testid="playground-winner-a"
                     >
                       {{ $t("playgroundHigherLeverageBadge") }}
@@ -238,7 +238,7 @@
                     </q-badge>
                     <q-badge
                       v-if="evaluation.optionB.isWinner"
-                      class="q-px-sm py-xs text-weight-bold winner-badge"
+                      class="q-px-sm q-py-xs text-weight-bold winner-badge"
                       data-testid="playground-winner-b"
                     >
                       {{ $t("playgroundHigherLeverageBadge") }}
@@ -312,7 +312,7 @@
       <div class="col-12 col-md-auto text-caption playground-muted">
         {{ $t("playgroundFooterNote") }}
       </div>
-      <div class="col-12 col-md-auto playground-cta-actions row items-center q-gutter-sm justify-end">
+      <div class="col-12 col-md-auto playground-cta-actions row items-center justify-end">
         <router-link
           v-if="showPlaygroundLink"
           to="/playground"
@@ -583,12 +583,18 @@ body.body--dark .leverage-playground {
 
 .scenario-tabs {
   flex-wrap: wrap;
+  gap: 8px;
 }
 
 .scenario-pill {
   border-radius: 999px;
   min-height: 38px;
   transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+
+.scenario-pill:focus-visible {
+  outline: 2px solid var(--pg-teal);
+  outline-offset: 2px;
 }
 
 .scenario-pill--active {
@@ -735,6 +741,7 @@ body.body--dark .leverage-playground .winner-badge {
 
 .playground-cta-actions {
   flex-wrap: wrap;
+  gap: 10px 14px;
 }
 
 .playground-inline-link {
@@ -745,6 +752,12 @@ body.body--dark .leverage-playground .winner-badge {
 
 .playground-inline-link:hover {
   text-decoration: underline;
+}
+
+.playground-inline-link:focus-visible {
+  outline: 2px solid var(--pg-teal);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .playground-create-btn {

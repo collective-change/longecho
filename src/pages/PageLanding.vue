@@ -35,7 +35,7 @@
           </p>
 
           <!-- Primary & Secondary Instant CTAs -->
-          <div class="hero-cta-row row items-center justify-center q-gutter-sm q-mb-md">
+          <div class="hero-cta-row row items-center justify-center q-mb-md">
             <q-btn
               to="/auth?tab=register"
               unelevated
@@ -116,7 +116,7 @@
         </div>
 
         <!-- Subtle Highlight Micro-Pills -->
-        <div class="hero-feature-pills row justify-center q-gutter-sm q-mt-lg">
+        <div class="hero-feature-pills row justify-center q-mt-lg">
           <div class="feature-pill">
             <q-icon name="memory" size="18px" class="feature-pill-icon q-mr-xs" />
             <span>{{ $t("landingFeatureBrowser") }}</span>
@@ -314,7 +314,7 @@
           <p class="section-subtitle cta-subtitle q-mt-md q-mb-lg">
             {{ $t("landingCtaSubtitle") }}
           </p>
-          <div class="hero-cta-row row justify-center q-gutter-sm">
+          <div class="hero-cta-row row justify-center">
             <q-btn
               to="/auth?tab=register"
               unelevated
@@ -612,6 +612,7 @@ body.body--dark .landing-hero {
 
 .hero-cta-row {
   flex-wrap: wrap;
+  gap: 12px;
 }
 
 .cta-btn {
@@ -664,6 +665,12 @@ body.body--dark .landing-page .cta-btn--primary {
   text-decoration: underline;
 }
 
+.quick-link:focus-visible {
+  outline: 2px solid var(--zen-teal);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 .quick-sep {
   color: var(--zen-ink-muted);
 }
@@ -682,6 +689,7 @@ body.body--dark .landing-page .cta-btn--primary {
 
 .hero-feature-pills {
   flex-wrap: wrap;
+  gap: 10px;
 }
 
 .feature-pill {
@@ -923,6 +931,12 @@ body.body--dark .landing-page .cta-btn--primary {
   text-decoration: underline;
 }
 
+.footer-link:focus-visible {
+  outline: 2px solid var(--zen-teal);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* Responsive Breakpoints: Mobile (390px) & Tablet (768px) */
 @media (max-width: 1023px) {
   .footer-links-wrap {
@@ -959,7 +973,31 @@ body.body--dark .landing-page .cta-btn--primary {
   }
 }
 
+@keyframes zenFadeLift {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.landing-page.landing-zen .hero-editorial {
+  animation: zenFadeLift 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.landing-page.landing-zen .hero-simulator-stage {
+  animation: zenFadeLift 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.08s both;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .landing-page.landing-zen .hero-editorial,
+  .landing-page.landing-zen .hero-simulator-stage {
+    animation: none;
+  }
+
   .cta-btn,
   .zen-card {
     transition: none;

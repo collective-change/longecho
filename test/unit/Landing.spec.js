@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
 import { mount } from "@vue/test-utils";
@@ -257,6 +257,23 @@ describe("PageLanding.vue", () => {
       expect(playgroundVue).toContain("prefers-reduced-motion: reduce");
       expect(playgroundVue).toContain("thumb-size=\"22px\"");
       expect(playgroundVue).toContain("body.body--dark .leverage-playground");
+      expect(playgroundVue).not.toContain(" py-xs ");
+      expect(playgroundVue).toContain("q-py-xs text-weight-bold winner-badge");
+      expect(playgroundVue).not.toContain("playground-cta-actions row items-center q-gutter-sm");
+      expect(landingVue).not.toContain("hero-cta-row row items-center justify-center q-gutter-sm");
+      expect(landingVue).toContain("gap: 12px;");
+      expect(landingVue).toContain("zenFadeLift");
+    });
+
+    it("localizes Spanish landingGetStarted CTA and scrolls smoothly to hero simulator on button click", async () => {
+      expect(messages.es.landingGetStarted).toBe("Comenzar gratis");
+
+      const { wrapper } = mountLanding("en-us");
+      const scrollSpy = vi.fn();
+      wrapper.vm.$refs.heroSimulator.scrollIntoView = scrollSpy;
+
+      await wrapper.find('[data-testid="landing-jump-demo-btn"]').trigger("click");
+      expect(scrollSpy).toHaveBeenCalledTimes(1);
     });
   });
 });

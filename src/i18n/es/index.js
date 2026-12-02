@@ -966,7 +966,7 @@ export default {
   "landingHeroBadge": "Longecho · Decisiones claras sin adivinar a ciegas",
   "landingHeroTitle": "Ve lo que tus decisiones realmente cambian — antes de gastar",
   "landingHeroSubtitle": "Decidir cuesta demasiado cuando los efectos en cadena permanecen ocultos. Longecho te ayuda a trazar cómo se conectan las cosas, probar opciones con calma y enfocar tu energía donde más ayuda.",
-  "landingGetStarted": "Get started free",
+  "landingGetStarted": "Comenzar gratis",
   "landingJumpToDemo": "Probar el simulador de 30 segundos",
   "landingSignIn": "Iniciar sesión",
   "landingViewSource": "Ver código abierto",
