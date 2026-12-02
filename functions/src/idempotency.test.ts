@@ -141,13 +141,24 @@ test("undefined results are cached as null", async () => {
 const req = (data: unknown, uid: string | null = "u1") =>
   ({ data, auth: uid ? { uid } : undefined }) as unknown as CallableRequest<Record<string, unknown>>;
 
-test("guardCallable rejects a missing idempotencyKey without running the handler", async () => {
+test("guardCallable rejects an invalid idempotencyKey without running the handler", async () => {
   const { store } = memoryStore();
   let runs = 0;
   const fn = guardCallable("op", async () => ++runs, { store });
-  await assert.rejects(fn(req({ orgId: "o" })), (e) => code(e) === "invalid-argument");
-  await assert.rejects(fn(req(undefined)), (e) => code(e) === "invalid-argument");
+  await assert.rejects(fn(req({ idempotencyKey: "short", orgId: "o" })), (e) => code(e) === "invalid-argument");
+  await assert.rejects(fn(req({ idempotencyKey: "invalid space key!!", orgId: "o" })), (e) => code(e) === "invalid-argument");
   assert.equal(runs, 0);
+});
+
+test("guardCallable falls back to randomUUID when idempotencyKey is omitted", async () => {
+  const { store } = memoryStore();
+  let runs = 0;
+  const fn = guardCallable("op", async () => ++runs, { store });
+  const a = await fn(req({ orgId: "o" }));
+  const b = await fn(req(undefined));
+  assert.equal(runs, 2);
+  assert.equal(a, 1);
+  assert.equal(b, 2);
 });
 
 test("guardCallable: double-submit runs handler once; payload key order and the key itself are ignored in fingerprint", async () => {
