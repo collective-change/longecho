@@ -309,8 +309,9 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
     const mockDb = createInMemoryAdminDb({
       "org-gate-unit": {
         name: "Teammates Unit",
-        users: [],
+        users: ["admin-1"],
         superAdmins: ["admin-1"],
+        roles: { "admin-1": "admin" },
         subscriptionTier: "community",
         seatLimit: 1
       }
@@ -334,7 +335,8 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
     try {
       const { createInvitation } = await import("../../functions/src/orgMembers?unit=1");
 
-      for (let i = 1; i <= 5; i++) {
+      // 1 active admin + 4 pending invites = 5 committed seats at seatLimit: 5
+      for (let i = 1; i <= 4; i++) {
         const res = await createInvitation.run({
           auth: { uid: "admin-1", token: { email: "admin@example.org", name: "Admin" } },
           data: { orgId: "org-gate-unit", email: `invite${i}@example.org`, role: "member", idempotencyKey: `gate-key-${i}-abcdef` }
@@ -345,7 +347,7 @@ describe("MIPA-67 Layer 1: Whitelist Test-Tier Grant & No-Bypass Guard", () => {
       await expect(
         createInvitation.run({
           auth: { uid: "admin-1", token: { email: "admin@example.org", name: "Admin" } },
-          data: { orgId: "org-gate-unit", email: "invite6@example.org", role: "member", idempotencyKey: "gate-key-6-abcdef" }
+          data: { orgId: "org-gate-unit", email: "invite5@example.org", role: "member", idempotencyKey: "gate-key-5-abcdef" }
         })
       ).rejects.toMatchObject({
         code: "failed-precondition",
@@ -421,8 +423,9 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
       const db = context.firestore();
       await setDoc(doc(db, `orgs/${orgId}`), {
         name: "Teammates Persona Org",
-        users: [],
+        users: ["admin-1"],
         superAdmins: ["admin-1"],
+        roles: { "admin-1": "admin" },
         subscriptionTier: "community",
         seatLimit: 1
       });
@@ -449,7 +452,8 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     });
 
     const adminAuth = { uid: "admin-1", token: { email: "admin@example.org", name: "Admin" } };
-    for (let i = 1; i <= 5; i++) {
+    // 1 active admin + 4 pending invites = 5 committed seats
+    for (let i = 1; i <= 4; i++) {
       const res = await createInvitation.run({
         auth: adminAuth,
         data: { orgId, email: `invite${i}@example.org`, role: "member", idempotencyKey: `gate-key-${i}-abcdef` }
@@ -460,7 +464,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     await expect(
       createInvitation.run({
         auth: adminAuth,
-        data: { orgId, email: "invite6@example.org", role: "member", idempotencyKey: "gate-key-6-abcdef" }
+        data: { orgId, email: "invite5@example.org", role: "member", idempotencyKey: "gate-key-5-abcdef" }
       })
     ).rejects.toMatchObject({
       code: "failed-precondition",
@@ -470,7 +474,7 @@ describe("MIPA-67 Layer 2: Firestore Emulator 5-Seat Gate Verification", { timeo
     await testEnv.withSecurityRulesDisabled(async context => {
       const db = context.firestore();
       const invitesSnap = await getDocs(collection(db, `orgs/${orgId}/invitations`));
-      expect(invitesSnap.docs).toHaveLength(5);
+      expect(invitesSnap.docs).toHaveLength(4);
     });
   });
 

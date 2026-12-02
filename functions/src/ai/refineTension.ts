@@ -152,7 +152,8 @@ export const refineTension = onCall(
         uid,
         orgId,
         modelId,
-        permissionDeniedMessage: "You must be a member of this organization to refine tensions."
+        permissionDeniedMessage: "Your role cannot refine tensions in this organization.",
+        requiredCapability: "editTensions"
       });
 
       const context = await getModelContext(orgId, modelId);

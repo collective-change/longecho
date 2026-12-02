@@ -16,6 +16,7 @@ import { aiKeyEncryptionKey, seal, open } from "./keyBox";
 import { mayUseOwnKey, withinByoLimit, FREE_TIER_KEY_REFUSAL, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 import { adapterFor, isAllowedEndpoint, ProviderId, ProviderReplyError, ProviderSettings } from "./providers";
 import { withCorrelation } from "../utils/logger";
+import { hasOrgCapability } from "../rbac";
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openai-compatible"];
 
@@ -37,6 +38,7 @@ async function loadOrg(orgId: string, db: Firestore = getFirestore()) {
   return org.data() as {
     users?: string[];
     superAdmins?: string[];
+    roles?: Record<string, string>;
     subscriptionTier?: string;
     verifiedStatus?: string;
   };
@@ -48,10 +50,10 @@ export async function canManageAi(
   db: Firestore = getFirestore()
 ): Promise<boolean> {
   const org = await loadOrg(orgId, db);
-  if ((org.superAdmins || []).includes(uid)) return true;
+  if (hasOrgCapability(org, uid, "manageAiSettings")) return true;
   const settings = await db.doc(`orgAiSettings/${orgId}`).get();
   const managers: string[] = settings.get("managers") || [];
-  return managers.includes(uid) && (org.users || []).includes(uid);
+  return managers.includes(uid) && hasOrgCapability(org, uid, "editModels");
 }
 
 /** Forget the organization's provider and stored key. */
@@ -233,7 +235,7 @@ export const setAiManagers = onCall(withCorrelation("setAiManagers", guardCallab
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
   const org = await loadOrg(orgId);
-  if (!(org.superAdmins || []).includes(auth.uid)) {
+  if (!hasOrgCapability(org, auth.uid, "manageAiSettings")) {
     throw new HttpsError("permission-denied", "Only admins can do this.");
   }
   const managers = request.data?.managers;
@@ -241,7 +243,9 @@ export const setAiManagers = onCall(withCorrelation("setAiManagers", guardCallab
     throw new HttpsError("invalid-argument", "managers must be a list of members.");
   }
   const members = new Set(org.users || []);
-  const valid = [...new Set(managers as string[])].filter((m) => members.has(m));
+  const valid = [...new Set(managers as string[])].filter(
+    (m) => members.has(m) && hasOrgCapability(org, m, "editModels")
+  );
   await getFirestore().doc(`orgAiSettings/${orgId}`).set(
     { managers: valid, updatedBy: auth.uid, updateTime: FieldValue.serverTimestamp() },
     { merge: true }

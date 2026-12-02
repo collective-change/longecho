@@ -30,17 +30,21 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toMatch(/function userInOrg\(orgId\) \{\s*return request\.auth != null/);
     });
 
-    it("protects model subcollections and ensures authenticated edits", () => {
+    it("protects model subcollections and enforces granular RBAC helpers for edits", () => {
       expect(rulesContent).toContain("match /models/{model}");
-      expect(rulesContent).toContain("allow create: if request.auth != null;");
-      expect(rulesContent).toContain("request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users");
+      expect(rulesContent).toContain("allow create: if canCreateModel(request.resource.data);");
+      expect(rulesContent).toContain("function orgRoleFromData(orgData, uid)");
+      expect(rulesContent).toContain("function canEditModel(modelData)");
+      expect(rulesContent).toContain("request.auth.uid in modelData.editors.users");
     });
 
-    it("enforces tenant boundary checks on action creation, update, and deletion", () => {
+    it("enforces tenant boundary and RBAC role checks on action creation, update, and deletion", () => {
       expect(rulesContent).toContain("match /actions/{action}");
-      expect(rulesContent).toContain("allow create: if userInOrg(request.resource.data.orgId);");
-      expect(rulesContent).toContain("allow update: if userInOrg(resource.data.orgId) && userInOrg(request.resource.data.orgId);");
-      expect(rulesContent).toContain("allow delete: if userInOrg(resource.data.orgId);");
+      expect(rulesContent).toContain("allow create: if canCreateAction(request.resource.data);");
+      expect(rulesContent).toContain("allow update: if canUpdateAction(resource.data, request.resource.data);");
+      expect(rulesContent).toContain("allow delete: if canEditModelInOrg(resource.data.orgId);");
+      expect(rulesContent).toContain("match /tensions/{tension}");
+      expect(rulesContent).toContain("allow create: if canEditTensionsInOrg(request.resource.data.orgId);");
     });
   });
 
@@ -61,20 +65,20 @@ describe("Security Audit & Hardening", () => {
     });
 
     it("strictly forbids unauthenticated writes, updates, and deletes on public models", () => {
-      // Create requires authentication
-      expect(rulesContent).toContain("allow create: if request.auth != null;");
-      // Update requires authenticated editor
-      expect(rulesContent).toContain("allow update: if request.auth != null && request.auth.uid in resource.data.editors.users;");
-      // Delete requires authenticated owner
-      expect(rulesContent).toContain("allow delete: if request.auth != null && request.auth.uid in resource.data.owners.users;");
+      // Create requires authenticated creator with model edit rights when org-scoped
+      expect(rulesContent).toContain("allow create: if canCreateModel(request.resource.data);");
+      // Update requires authenticated model editor
+      expect(rulesContent).toContain("allow update: if canEditModel(resource.data)");
+      // Delete requires owner or org admin
+      expect(rulesContent).toContain("allow delete: if canDeleteModel(resource.data);");
     });
 
     it("keeps nodes off the public flag (todo357) and forbids unauthenticated writes", () => {
       // Public flag must NOT open nodes or snapshots; the callable is the public path
       expect(rulesContent).not.toMatch(/get\(\/databases\/\$\(database\)\/documents\/models\/\$\(model\)\)\.data\.isPublic == true/);
       expect(rulesContent).toContain("deliberately NO isPublic clause");
-      // Write must require authenticated editor
-      expect(rulesContent).toContain("allow write: if request.auth != null && request.auth.uid in get(/databases/$(database)/documents/models/$(model)).data.editors.users;");
+      // Write must require authenticated model editor
+      expect(rulesContent).toContain("allow write: if canEditModel(get(/databases/$(database)/documents/models/$(model)).data);");
       // Must not allow unauthenticated write
       expect(rulesContent).not.toMatch(/match \/nodes\/\{node\}\s*\{[^}]*allow write:[^;]*isPublic == true/);
     });
@@ -93,8 +97,8 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toMatch(/match \/members\/\{memberId\}\s*\{\s*allow read: if userInOrg\(org\);/);
       // user profiles require matching UID
       expect(rulesContent).toMatch(/match \/users\/\{userId\}\s*\{\s*allow read, write: if request\.auth\.uid == userId;\s*\}/);
-      // actions require org membership
-      expect(rulesContent).toMatch(/match \/actions\/\{action\}\s*\{\s*allow create: if userInOrg\(request\.resource\.data\.orgId\);/);
+      // actions enforce RBAC create and org-bounded read
+      expect(rulesContent).toMatch(/match \/actions\/\{action\}\s*\{\s*allow create: if canCreateAction\(request\.resource\.data\);/);
       expect(rulesContent).toMatch(/allow read: if userInOrg\(resource\.data\.orgId\);/);
     });
 

@@ -28,6 +28,7 @@ import {
 } from "./draftLinter";
 import { isFeatureEnabled } from "../utils/featureFlags";
 import { logger } from "../utils/logger";
+import { hasOrgCapability, resolveOrgRole } from "../rbac";
 
 export {
   lintAndRepairDraft,
@@ -232,13 +233,19 @@ export const draftModel = onCall(
     }
 
     const db = getFirestore();
-    const model = await db.doc(`models/${modelId}`).get();
+    const [model, orgDoc] = await Promise.all([
+      db.doc(`models/${modelId}`).get(),
+      db.doc(`orgs/${orgId}`).get()
+    ]);
     if (!model.exists) throw new HttpsError("not-found", "Model not found.");
     const editors: string[] = model.get("editors.users") || [];
     const viewerOrgs: string[] = model.get("viewers.org") || [];
     const modelOrgId = model.get("orgId");
     const isOrgMatch = modelOrgId === orgId || modelId === orgId || viewerOrgs.includes(orgId);
-    if (!editors.includes(uid) || !isOrgMatch) {
+    const orgData = orgDoc.exists ? orgDoc.data() : null;
+    const orgRole = resolveOrgRole(orgData, uid);
+    const allowedByOrg = orgRole !== null ? hasOrgCapability(orgData, uid, "editModels") : true;
+    if (!editors.includes(uid) || !isOrgMatch || !allowedByOrg) {
       throw new HttpsError("permission-denied", "Only the model's editors can draft it.");
     }
 

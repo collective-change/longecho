@@ -36,6 +36,7 @@ import {
   SendEmailOptions
 } from "./notifications/transactionalEmail";
 import { withCorrelation } from "./utils/logger";
+import { hasOrgCapability, resolveOrgRole } from "./rbac";
 
 /** 24 random bytes = 192 bits of entropy from Node's CSPRNG (>= 120 bits required). */
 export const DECISION_TOKEN_BYTES = 24;
@@ -147,6 +148,25 @@ function isModelEditorOrOwner(modelData: Record<string, unknown>, uid: string): 
   const editorList = Array.isArray(editors) ? editors : [];
   const ownerList = Array.isArray(owners) ? owners : [];
   return editorList.includes(uid) || ownerList.includes(uid);
+}
+
+async function canManageModelReaderLinks(
+  db: Firestore,
+  modelData: Record<string, unknown>,
+  uid: string
+): Promise<boolean> {
+  if (!isModelEditorOrOwner(modelData, uid)) return false;
+  if (typeof modelData.orgId === "string" && modelData.orgId.trim()) {
+    const orgSnap = await db.collection("orgs").doc(modelData.orgId.trim()).get();
+    if (orgSnap.exists) {
+      const orgData = orgSnap.data() as Record<string, unknown> | undefined;
+      const orgRole = resolveOrgRole(orgData, uid);
+      if (orgRole !== null && !hasOrgCapability(orgData, uid, "editModels")) {
+        return false;
+      }
+    }
+  }
+  return true;
 }
 
 function extractViewerEmails(modelData: Record<string, unknown>): string[] {
@@ -477,7 +497,7 @@ export async function executeCreateDecisionShare(
     throw new HttpsError("not-found", "Model does not exist.");
   }
   const modelData = (modelSnap.data() || {}) as Record<string, unknown>;
-  if (!isModelEditorOrOwner(modelData, input.uid)) {
+  if (!(await canManageModelReaderLinks(db, modelData, input.uid))) {
     throw new HttpsError("permission-denied", "Only model editors can create decision links.");
   }
 
@@ -559,7 +579,7 @@ export async function executeListDecisionShares(
     throw new HttpsError("not-found", "Model does not exist.");
   }
   const modelData = (modelSnap.data() || {}) as Record<string, unknown>;
-  if (!isModelEditorOrOwner(modelData, input.uid)) {
+  if (!(await canManageModelReaderLinks(db, modelData, input.uid))) {
     throw new HttpsError("permission-denied", "Only model editors can view decision links.");
   }
 
@@ -611,7 +631,7 @@ export async function executeRevokeDecisionShare(
     throw new HttpsError("not-found", "Model does not exist.");
   }
   const modelData = (modelSnap.data() || {}) as Record<string, unknown>;
-  if (!isModelEditorOrOwner(modelData, input.uid)) {
+  if (!(await canManageModelReaderLinks(db, modelData, input.uid))) {
     throw new HttpsError("permission-denied", "Only model editors can revoke decision links.");
   }
 
@@ -838,7 +858,7 @@ export async function executeSendModelViewerInvite(
     throw new HttpsError("not-found", "Model does not exist.");
   }
   const modelData = (modelSnap.data() || {}) as Record<string, unknown>;
-  if (!isModelEditorOrOwner(modelData, input.uid)) {
+  if (!(await canManageModelReaderLinks(db, modelData, input.uid))) {
     throw new HttpsError("permission-denied", "Only model editors can invite stakeholder viewers.");
   }
 

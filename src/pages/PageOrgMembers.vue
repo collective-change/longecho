@@ -124,7 +124,7 @@
               <template v-slot:append>
                 <q-icon name="info_outline" class="cursor-pointer" size="18px">
                   <q-tooltip max-width="280px">
-                    {{ inviteRole === 'admin' ? $t('roleAdminDesc') : $t('roleMemberDesc') }}
+                    {{ $t(roleMeta(inviteRole).descKey) }}
                   </q-tooltip>
                 </q-icon>
               </template>
@@ -156,12 +156,13 @@
                   <q-chip
                     dense
                     size="xs"
-                    :color="invitation.role === 'admin' ? 'primary' : 'grey-7'"
-                    text-color="white"
+                    :outline="roleMeta(invitation.role).outline"
+                    :color="roleMeta(invitation.role).color"
+                    :text-color="roleMeta(invitation.role).outline ? undefined : 'white'"
                   >
                     {{ $t(roleLabel(invitation.role)) }}
                     <q-tooltip max-width="280px">
-                      {{ invitation.role === 'admin' ? $t('roleAdminTooltip') : $t('roleMemberTooltip') }}
+                      {{ $t(roleMeta(invitation.role).tooltipKey) }}
                     </q-tooltip>
                   </q-chip>
                 </div>
@@ -211,35 +212,34 @@
           <q-item-section side>
             <div class="row items-center q-gutter-sm no-wrap">
               <q-chip
-                v-if="adminIds.includes(member.id)"
                 dense
-                color="primary"
-                text-color="white"
+                :outline="roleMeta(memberRole(member)).outline"
+                :color="roleMeta(memberRole(member)).color"
+                :text-color="roleMeta(memberRole(member)).outline ? undefined : 'white'"
                 class="cursor-pointer"
+                data-test="member-role-chip"
               >
-                {{ $t("Admin") }}
-                <q-tooltip max-width="280px">{{ $t("roleAdminTooltip") }}</q-tooltip>
-              </q-chip>
-              <q-chip
-                v-else
-                dense
-                outline
-                color="grey-7"
-                class="cursor-pointer"
-              >
-                {{ $t("Member") }}
-                <q-tooltip max-width="280px">{{ $t("roleMemberTooltip") }}</q-tooltip>
+                {{ $t(roleLabel(memberRole(member))) }}
+                <q-tooltip max-width="280px">{{ $t(roleMeta(memberRole(member)).tooltipKey) }}</q-tooltip>
               </q-chip>
               <q-btn v-if="isAdmin || member.id == userId" flat round dense icon="more_vert" :aria-label="$t('Member options')">
                 <q-menu auto-close>
-                  <q-list style="min-width: 200px">
+                  <q-list style="min-width: 220px">
                     <template v-if="isAdmin">
-                      <q-item v-if="!adminIds.includes(member.id)" clickable @click="setRole(member, 'admin')">
-                        <q-item-section>{{ $t("Make admin") }}</q-item-section>
+                      <q-item-label header class="text-caption q-py-xs">{{ $t("changeRoleHeader") }}</q-item-label>
+                      <q-item
+                        v-for="opt in roleOptions"
+                        :key="opt.value"
+                        :disable="memberRole(member) === opt.value"
+                        clickable
+                        @click="setRole(member, opt.value)"
+                      >
+                        <q-item-section>{{ opt.label }}</q-item-section>
+                        <q-item-section v-if="memberRole(member) === opt.value" side>
+                          <q-icon name="check" color="primary" size="16px" />
+                        </q-item-section>
                       </q-item>
-                      <q-item v-else clickable @click="setRole(member, 'member')">
-                        <q-item-section>{{ $t("Remove admin role") }}</q-item-section>
-                      </q-item>
+                      <q-separator />
                     </template>
                     <q-item clickable @click="remove(member)">
                       <q-item-section class="text-negative">
@@ -271,6 +271,7 @@ import { useOrgsStore } from "@/store/store-orgs";
 import { useMembersStore } from "@/store/store-members";
 import { useUsersStore } from "@/store/store-users";
 import { logger } from "@/utils/logger";
+import { ORG_ROLES, getOrgRoleMeta, normalizeOrgRole, resolveOrgRole } from "@/utils/rbac";
 import PaddleCheckout from "@/components/Billing/PaddleCheckout.vue";
 
 export default {
@@ -280,7 +281,7 @@ export default {
   data() {
     return {
       inviteEmail: "",
-      inviteRole: "member",
+      inviteRole: "editor",
       inviting: false,
       showUpgradeModal: false,
       resendingId: null
@@ -298,7 +299,7 @@ export default {
       return this.currentOrg ? this.currentOrg.superAdmins || [] : [];
     },
     isAdmin() {
-      return this.adminIds.includes(this.userId);
+      return this.memberRoleForUid(this.userId) === "admin";
     },
     billingPortalUrl() {
       if (!this.currentOrg) return "";
@@ -345,10 +346,10 @@ export default {
       return this.totalCommittedSeats >= this.seatLimit;
     },
     roleOptions() {
-      return [
-        { value: "member", label: this.$t("Member") },
-        { value: "admin", label: this.$t("Admin") }
-      ];
+      return ORG_ROLES.map((role) => ({
+        value: role,
+        label: this.$t(getOrgRoleMeta(role).labelKey)
+      }));
     },
     sortedMembers() {
       return [...this.currentOrgUsers].sort((a, b) =>
@@ -386,8 +387,30 @@ export default {
       });
       this.resendingId = null;
     },
+    roleMeta(role) {
+      return getOrgRoleMeta(role);
+    },
+    memberRoleForUid(uid) {
+      if (!uid) return "editor";
+      if (this.currentOrg && Array.isArray(this.currentOrg.users)) {
+        return resolveOrgRole(this.currentOrg, uid) || "editor";
+      }
+      const explicit = this.currentOrg && this.currentOrg.roles && normalizeOrgRole(this.currentOrg.roles[uid]);
+      if (explicit) return explicit;
+      return this.adminIds.includes(uid) ? "admin" : "editor";
+    },
+    memberRole(member) {
+      if (this.currentOrg && Array.isArray(this.currentOrg.users)) {
+        return resolveOrgRole(this.currentOrg, member.id) || normalizeOrgRole(member.role) || "editor";
+      }
+      return (
+        (this.currentOrg && this.currentOrg.roles && normalizeOrgRole(this.currentOrg.roles[member.id])) ||
+        normalizeOrgRole(member.role) ||
+        (this.adminIds.includes(member.id) ? "admin" : "editor")
+      );
+    },
     roleLabel(role) {
-      return role == "admin" ? "Admin" : "Member";
+      return getOrgRoleMeta(role).labelKey;
     },
     initial(member) {
       return (member.displayName || member.email || "?").charAt(0).toUpperCase();

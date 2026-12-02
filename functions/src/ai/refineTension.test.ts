@@ -20,7 +20,8 @@ import {
 } from "./refineTension";
 import {
   sanitizeTensionActionCandidatesReply,
-  proposeTensionActionsWithCreditProtection
+  proposeTensionActionsWithCreditProtection,
+  resolveAuthorizedModelAndProvider
 } from "./draftAction";
 import { initFeatureFlags, resetFeatureFlags, isFeatureEnabled } from "../utils/featureFlags";
 import { RefineTensionReply, TensionActionCandidatesReply } from "./schema";
@@ -538,4 +539,114 @@ test("todo547: aiTensionCoach feature flag defaults to enabled and respects disa
   initFeatureFlags({ flags: { aiTensionCoach: { enabled: false } } });
   assert.equal(isFeatureEnabled("aiTensionCoach", { orgId: "org-1", userId: "u-1" }), false);
   resetFeatureFlags();
+});
+
+test("todo551: resolveAuthorizedModelAndProvider enforces capability matrix and cross-tenant org match", async () => {
+  const docs: Record<string, Record<string, unknown>> = {
+    "orgs/org-a": {
+      name: "Org A",
+      users: ["admin-a", "editor-a", "prop-a", "exec-a", "view-a"],
+      superAdmins: ["admin-a"],
+      roles: {
+        "admin-a": "admin",
+        "editor-a": "editor",
+        "prop-a": "proposer",
+        "exec-a": "executor",
+        "view-a": "viewer"
+      }
+    },
+    "orgs/org-b": {
+      name: "Org B",
+      users: ["admin-b"],
+      superAdmins: ["admin-b"],
+      roles: { "admin-b": "admin" }
+    },
+    "models/model-a": {
+      orgId: "org-a",
+      editors: { users: ["admin-a", "editor-a"] },
+      viewers: { org: ["org-a"] }
+    },
+    "models/model-b": {
+      orgId: "org-b",
+      editors: { users: ["admin-b"] },
+      viewers: { org: ["org-b"] }
+    }
+  };
+  const mockDb = {
+    doc: (p: string) => ({
+      get: async () => {
+        const d = docs[p];
+        return {
+          exists: Boolean(d),
+          data: () => (d ? { ...d } : undefined),
+          get: (field: string) => (d ? getMockField(d, field) : undefined)
+        };
+      }
+    })
+  } as unknown as Firestore;
+
+  const prevSysKey = process.env.SYSTEM_AI_PROVIDER_KEY;
+  delete process.env.SYSTEM_AI_PROVIDER_KEY;
+  try {
+    // Authorized roles pass the RBAC + tenant gate and reach provider lookup ("no-provider")
+    for (const [uid, cap] of [
+      ["admin-a", "proposeActions"],
+      ["editor-a", "proposeActions"],
+      ["prop-a", "proposeActions"],
+      ["admin-a", "editTensions"],
+      ["editor-a", "editTensions"]
+    ] as const) {
+      await assert.rejects(
+        () =>
+          resolveAuthorizedModelAndProvider({
+            db: mockDb,
+            uid,
+            orgId: "org-a",
+            modelId: "model-a",
+            permissionDeniedMessage: "Denied",
+            requiredCapability: cap
+          }),
+        (err: unknown) => (err as { code?: string }).code === "failed-precondition"
+      );
+    }
+
+    // Unauthorized roles are rejected with permission-denied before touching provider
+    for (const [uid, cap] of [
+      ["exec-a", "proposeActions"],
+      ["view-a", "proposeActions"],
+      ["stranger", "proposeActions"],
+      ["prop-a", "editTensions"],
+      ["exec-a", "editTensions"],
+      ["view-a", "editTensions"]
+    ] as const) {
+      await assert.rejects(
+        () =>
+          resolveAuthorizedModelAndProvider({
+            db: mockDb,
+            uid,
+            orgId: "org-a",
+            modelId: "model-a",
+            permissionDeniedMessage: "Denied",
+            requiredCapability: cap
+          }),
+        (err: unknown) => (err as { code?: string }).code === "permission-denied"
+      );
+    }
+
+    // Cross-tenant model mismatch: admin of org-a cannot invoke AI on org-b's model
+    await assert.rejects(
+      () =>
+        resolveAuthorizedModelAndProvider({
+          db: mockDb,
+          uid: "admin-a",
+          orgId: "org-a",
+          modelId: "model-b",
+          permissionDeniedMessage: "Denied",
+          requiredCapability: "proposeActions"
+        }),
+      (err: unknown) => (err as { code?: string }).code === "permission-denied"
+    );
+  } finally {
+    if (prevSysKey !== undefined) process.env.SYSTEM_AI_PROVIDER_KEY = prevSysKey;
+  }
 });

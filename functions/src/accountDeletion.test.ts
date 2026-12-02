@@ -156,7 +156,7 @@ test("executeOrgDeletion: cleans up org actions, chats, settings, secrets and or
           }
         };
       }
-      if (name === "actions" || name === "chats") {
+      if (name === "actions" || name === "tensions" || name === "chats") {
         return {
           where(field: string, op: string, val: string) {
             assert.equal(field, "orgId");
@@ -210,6 +210,7 @@ test("executeOrgDeletion: cleans up org actions, chats, settings, secrets and or
 
   // Check that batch deletions occurred for actions, chats, members, invitations
   assert.ok(batchDeletedDocPaths.includes("actions/item-1"));
+  assert.ok(batchDeletedDocPaths.includes("tensions/item-1"));
   assert.ok(batchDeletedDocPaths.includes("chats/item-1"));
   assert.ok(batchDeletedDocPaths.includes("orgs/test-org/members/doc-1"));
   assert.ok(batchDeletedDocPaths.includes("orgs/test-org/invitations/doc-1"));

@@ -438,6 +438,7 @@ import OnboardingTourModal from "@/components/Model/Modals/OnboardingTourModal.v
 import CustomVariablesModal from "@/components/Model/Modals/CustomVariablesModal.vue";
 import CustomUnitConversionsModal from "@/components/Model/Modals/CustomUnitConversionsModal.vue";
 import { isFeatureEnabled } from "@/utils/featureFlags";
+import { resolveOrgRole, roleGrantsModelEdit } from "@/utils/rbac";
 import { planDraftRemoval, removeDraft } from "@/utils/util-aiDraft";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 //import ExportCalcResults from "../components/Calc/ExportCalcResults.vue";
@@ -538,12 +539,36 @@ export default {
       if (!uid || !this.currentModel) return false;
       const editors = this.currentModel.editors?.users || [];
       const owners = this.currentModel.owners?.users || [];
-      return editors.includes(uid) || owners.includes(uid);
+      if (!editors.includes(uid) && !owners.includes(uid)) return false;
+      const modelOrgId = this.currentModel.orgId;
+      if (
+        modelOrgId &&
+        this.currentOrg &&
+        this.currentOrg.id === modelOrgId &&
+        Array.isArray(this.currentOrg.users)
+      ) {
+        const role = resolveOrgRole(this.currentOrg, uid);
+        if (role !== null && !roleGrantsModelEdit(role)) {
+          return false;
+        }
+      }
+      return true;
     },
     isViewer() {
       const user = firebaseAuth.currentUser;
       if (!user || !this.currentModel) return false;
       if (this.isEditor) return false;
+
+      // 0. Organization member reading a model owned by their org
+      if (
+        this.currentModel.orgId &&
+        this.currentOrg &&
+        this.currentOrg.id === this.currentModel.orgId &&
+        Array.isArray(this.currentOrg.users) &&
+        this.currentOrg.users.includes(user.uid)
+      ) {
+        return true;
+      }
 
       // 1. Direct user UID or email viewer
       const viewerUsers = this.currentModel.viewers?.users || [];

@@ -47,6 +47,7 @@
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useMembersStore } from "@/store/store-members";
 import { firebaseAuth } from "@/boot/firebase";
+import { getOrgRoleMeta } from "@/utils/rbac";
 
 export default {
   data() {
@@ -68,7 +69,7 @@ export default {
       "unbindMyInvitations"
     ]),
     roleLabel(role) {
-      return role == "admin" ? "Admin" : "Member";
+      return getOrgRoleMeta(role).labelKey;
     },
     async checkVerified() {
       this.emailVerified = await this.refreshEmailVerified();

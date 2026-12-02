@@ -7,6 +7,9 @@ import {
   evaluateInviteAccess,
   enforceInviteValidationRateLimit,
   executeCreateInvitation,
+  executeAcceptInvitation,
+  executeSetMemberRole,
+  executeRemoveMember,
   generateInviteToken,
   hashInviteToken,
   INVITE_RATE_LIMIT_MAX_ATTEMPTS
@@ -187,29 +190,40 @@ function createInviteTestDb(initialDocs: Record<string, Record<string, unknown>>
         }))
       };
     },
-    where: (field: string, op: string, val: unknown) => ({
-      limit: (n: number) => ({
-        get: async () => {
-          const matched = Array.from(docs.entries())
-            .filter(([p, d]) => {
-              if (!p.startsWith(`${colPath}/`) || p.slice(colPath.length + 1).includes("/")) {
-                return false;
-              }
-              const cur = d[field];
-              if (op === "array-contains") return Array.isArray(cur) && cur.includes(val);
-              return cur === val;
-            })
-            .slice(0, n);
-          return {
-            empty: matched.length === 0,
-            docs: matched.map(([p, d]) => ({
-              id: p.slice(colPath.length + 1),
+    where: (field: string, op: string, val: unknown) => {
+      const runQuery = async (lim?: number) => {
+        const matched = Array.from(docs.entries()).filter(([p, d]) => {
+          if (!p.startsWith(`${colPath}/`) || p.slice(colPath.length + 1).includes("/")) {
+            return false;
+          }
+          const parts = field.split(".");
+          let cur: unknown = d;
+          for (const part of parts) {
+            cur = cur && typeof cur === "object" ? (cur as Record<string, unknown>)[part] : undefined;
+          }
+          if (op === "array-contains") return Array.isArray(cur) && cur.includes(val);
+          return cur === val;
+        });
+        const sliced = typeof lim === "number" ? matched.slice(0, lim) : matched;
+        return {
+          empty: sliced.length === 0,
+          docs: sliced.map(([p, d]) => {
+            const id = p.slice(colPath.length + 1);
+            return {
+              id,
+              ref: makeDocRef(p, id),
               data: () => ({ ...d })
-            }))
-          };
-        }
-      })
-    })
+            };
+          })
+        };
+      };
+      return {
+        get: () => runQuery(),
+        limit: (n: number) => ({
+          get: () => runQuery(n)
+        })
+      };
+    }
   });
 
   const db = {
@@ -259,14 +273,50 @@ function createInviteTestDb(initialDocs: Record<string, Record<string, unknown>>
       })
     }),
     runTransaction: async <T>(fn: (tx: unknown) => Promise<T>): Promise<T> => {
+      const applyFieldUpdate = (target: Record<string, unknown>, keyPath: string, value: unknown) => {
+        const parts = keyPath.split(".");
+        let cur: Record<string, unknown> = target;
+        for (let i = 0; i < parts.length - 1; i++) {
+          const part = parts[i];
+          if (!cur[part] || typeof cur[part] !== "object" || Array.isArray(cur[part])) {
+            cur[part] = {};
+          } else {
+            cur[part] = { ...(cur[part] as Record<string, unknown>) };
+          }
+          cur = cur[part] as Record<string, unknown>;
+        }
+        const leaf = parts[parts.length - 1];
+        const ctorName = value && typeof value === "object" ? value.constructor?.name : "";
+        if (ctorName === "ArrayUnionTransform") {
+          const existing = Array.isArray(cur[leaf]) ? [...(cur[leaf] as unknown[])] : [];
+          const elems = (value as { elements?: unknown[] }).elements || [];
+          for (const el of elems) {
+            if (!existing.includes(el)) existing.push(el);
+          }
+          cur[leaf] = existing;
+        } else if (ctorName === "ArrayRemoveTransform") {
+          const existing = Array.isArray(cur[leaf]) ? (cur[leaf] as unknown[]) : [];
+          const elems = new Set((value as { elements?: unknown[] }).elements || []);
+          cur[leaf] = existing.filter((el) => !elems.has(el));
+        } else if (ctorName === "DeleteTransform") {
+          delete cur[leaf];
+        } else {
+          cur[leaf] = value;
+        }
+      };
+
       const tx = {
         get: async (target: { get: () => Promise<unknown> }) => target.get(),
-        set: (ref: { path: string }, data: Record<string, unknown>) => {
-          docs.set(ref.path, { ...data });
+        set: (ref: { path: string }, data: Record<string, unknown>, opts?: { merge?: boolean }) => {
+          const prev = opts?.merge ? docs.get(ref.path) || {} : {};
+          docs.set(ref.path, { ...prev, ...data });
         },
         update: (ref: { path: string }, data: Record<string, unknown>) => {
-          const prev = docs.get(ref.path) || {};
-          docs.set(ref.path, { ...prev, ...data });
+          const prev = { ...(docs.get(ref.path) || {}) };
+          for (const [k, v] of Object.entries(data)) {
+            applyFieldUpdate(prev, k, v);
+          }
+          docs.set(ref.path, prev);
         },
         delete: (ref: { path: string }) => {
           docs.delete(ref.path);
@@ -445,4 +495,144 @@ test("executeCreateInvitation stores inviteTokenHash (never raw token) and inclu
   const rawToken = decodeURIComponent(tokenMatch[1]);
   assert.equal(hashInviteToken(rawToken), savedDoc.inviteTokenHash);
   clearEmulatorOutbox();
+});
+
+test("executeCreateInvitation normalizes legacy member role and accepts all 5 canonical RBAC roles", async () => {
+  clearEmulatorOutbox();
+  const { db, docs } = createInviteTestDb({
+    "orgs/org-roles": {
+      name: "Role Test Org",
+      users: ["admin-1"],
+      superAdmins: ["admin-1"],
+      roles: { "admin-1": "admin" },
+      seatLimit: 20
+    }
+  });
+
+  const cases: Array<[Parameters<typeof executeCreateInvitation>[1]["role"], string]> = [
+    ["member", "editor"],
+    ["editor", "editor"],
+    ["proposer", "proposer"],
+    ["executor", "executor"],
+    ["viewer", "viewer"],
+    ["admin", "admin"]
+  ];
+
+  for (let i = 0; i < cases.length; i++) {
+    const [inputRole, expectedRole] = cases[i];
+    const res = await executeCreateInvitation(db, {
+      uid: "admin-1",
+      callerEmail: "admin@tzuchi.org.tw",
+      orgId: "org-roles",
+      email: `user${i}@tzuchi.org.tw`,
+      role: inputRole,
+      locale: "en-us"
+    });
+    const inv = docs.get(`orgs/org-roles/invitations/${res.invitationId}`);
+    assert.ok(inv);
+    assert.equal(inv.role, expectedRole);
+  }
+  clearEmulatorOutbox();
+});
+
+test("executeAcceptInvitation, executeSetMemberRole, and executeRemoveMember atomically reconcile org, members, and models", async () => {
+  const { db, docs } = createInviteTestDb({
+    "orgs/org-sync": {
+      name: "Sync Org",
+      users: ["admin-1"],
+      superAdmins: ["admin-1"],
+      roles: { "admin-1": "admin" },
+      seatLimit: 10
+    },
+    "orgs/org-sync/members/admin-1": {
+      email: "admin@tzuchi.org.tw",
+      displayName: "Admin One",
+      role: "admin"
+    },
+    "models/model-sync": {
+      name: "Main Model",
+      orgId: "org-sync",
+      owners: { users: ["admin-1"] },
+      editors: { users: ["admin-1"] },
+      viewers: { org: ["org-sync"], users: [], emails: [] }
+    },
+    "orgs/org-sync/invitations/inv-proposer": {
+      email: "proposer@tzuchi.org.tw",
+      role: "proposer",
+      orgId: "org-sync",
+      invitedBy: "admin-1"
+    }
+  });
+
+  // 1. Accept invitation as proposer -> added to org.roles as proposer, member.role=proposer, model viewers.users (NOT editors.users)
+  const acceptRes = await executeAcceptInvitation(db, {
+    uid: "prop-1",
+    email: "proposer@tzuchi.org.tw",
+    emailVerified: true,
+    displayName: "Proposer One",
+    orgId: "org-sync",
+    invitationId: "inv-proposer"
+  });
+  assert.equal(acceptRes.role, "proposer");
+
+  const orgAfterAccept = docs.get("orgs/org-sync")!;
+  assert.deepEqual(orgAfterAccept.users, ["admin-1", "prop-1"]);
+  assert.deepEqual(orgAfterAccept.superAdmins, ["admin-1"]);
+  assert.deepEqual(orgAfterAccept.roles, { "admin-1": "admin", "prop-1": "proposer" });
+
+  const memberAfterAccept = docs.get("orgs/org-sync/members/prop-1")!;
+  assert.equal(memberAfterAccept.role, "proposer");
+
+  const modelAfterAccept = docs.get("models/model-sync")!;
+  assert.deepEqual((modelAfterAccept.editors as { users: string[] }).users, ["admin-1"]);
+  assert.deepEqual((modelAfterAccept.viewers as { users: string[] }).users, ["prop-1"]);
+  assert.equal(docs.get("orgs/org-sync/invitations/inv-proposer"), undefined);
+
+  // 2. Non-admin cannot change roles
+  await assert.rejects(
+    () => executeSetMemberRole(db, { uid: "prop-1", orgId: "org-sync", memberId: "prop-1", role: "admin" }),
+    (err: unknown) => err instanceof HttpsError && err.code === "permission-denied"
+  );
+
+  // 3. Admin promotes prop-1 -> editor: gains editors.users
+  const promoteToEditor = await executeSetMemberRole(db, {
+    uid: "admin-1",
+    orgId: "org-sync",
+    memberId: "prop-1",
+    role: "editor"
+  });
+  assert.equal(promoteToEditor.previousRole, "proposer");
+  assert.equal(promoteToEditor.nextRole, "editor");
+  assert.equal(docs.get("orgs/org-sync/members/prop-1")!.role, "editor");
+  assert.deepEqual((docs.get("models/model-sync")!.editors as { users: string[] }).users, ["admin-1", "prop-1"]);
+
+  // 4. Admin switches prop-1 -> executor: removed from editors.users, added to viewers.users
+  const switchToExecutor = await executeSetMemberRole(db, {
+    uid: "admin-1",
+    orgId: "org-sync",
+    memberId: "prop-1",
+    role: "executor"
+  });
+  assert.equal(switchToExecutor.nextRole, "executor");
+  assert.equal(docs.get("orgs/org-sync/members/prop-1")!.role, "executor");
+  assert.deepEqual((docs.get("models/model-sync")!.editors as { users: string[] }).users, ["admin-1"]);
+  assert.deepEqual((docs.get("models/model-sync")!.viewers as { users: string[] }).users, ["prop-1"]);
+
+  // 5. Last admin cannot demote or remove themselves
+  await assert.rejects(
+    () => executeSetMemberRole(db, { uid: "admin-1", orgId: "org-sync", memberId: "admin-1", role: "viewer" }),
+    (err: unknown) => err instanceof HttpsError && err.code === "failed-precondition"
+  );
+  await assert.rejects(
+    () => executeRemoveMember(db, { uid: "admin-1", orgId: "org-sync", memberId: "admin-1" }),
+    (err: unknown) => err instanceof HttpsError && err.code === "failed-precondition"
+  );
+
+  // 6. Removing prop-1 revokes org membership, member doc, and all model access arrays
+  await executeRemoveMember(db, { uid: "admin-1", orgId: "org-sync", memberId: "prop-1" });
+  assert.deepEqual(docs.get("orgs/org-sync")!.users, ["admin-1"]);
+  assert.deepEqual(docs.get("orgs/org-sync")!.roles, { "admin-1": "admin" });
+  assert.equal(docs.get("orgs/org-sync/members/prop-1"), undefined);
+  assert.deepEqual((docs.get("models/model-sync")!.editors as { users: string[] }).users, ["admin-1"]);
+  assert.deepEqual((docs.get("models/model-sync")!.viewers as { users: string[] }).users, []);
 });

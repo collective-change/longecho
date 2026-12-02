@@ -3,6 +3,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
 import { withCorrelation } from "./utils/logger";
 import { logger } from "./utils/logger";
+import { hasOrgCapability, reconcileOrgMembershipState } from "./rbac";
 
 function requireAuth(request: CallableRequest) {
   if (!request.auth) {
@@ -97,6 +98,14 @@ export async function executeOrgDeletion(
     await batch.commit();
   }
 
+  // 2b. Delete tensions belonging to the org
+  const tensionsSnap = await db.collection("tensions").where("orgId", "==", orgId).get();
+  if (!tensionsSnap.empty) {
+    const batch = db.batch();
+    tensionsSnap.docs.forEach((doc) => batch.delete(doc.ref));
+    await batch.commit();
+  }
+
   // 3. Delete chats belonging to the org
   const chatsSnap = await db.collection("chats").where("orgId", "==", orgId).get();
   if (!chatsSnap.empty) {
@@ -138,8 +147,7 @@ export const deleteOrganization = onCall(withCorrelation("deleteOrganization", a
     throw new HttpsError("not-found", "Organization not found.");
   }
 
-  const superAdmins = (orgDoc.get("superAdmins") as string[]) || [];
-  if (!superAdmins.includes(auth.uid)) {
+  if (!hasOrgCapability(orgDoc.data(), auth.uid, "manageOrgSettings")) {
     throw new HttpsError(
       "permission-denied",
       "Only organization administrators can delete an organization."
@@ -170,25 +178,47 @@ export const deleteUserAccount = onCall(withCorrelation("deleteUserAccount", asy
   for (const orgDoc of orgsSnap.docs) {
     const orgData = orgDoc.data();
     const users: string[] = orgData.users || [];
-    const superAdmins: string[] = orgData.superAdmins || [];
 
     if (users.length <= 1) {
       // Sole member: execute complete organization deletion
       await executeOrgDeletion(db, orgDoc.id, uid);
       deletedOrgs.push(orgDoc.id);
     } else {
-      // Multiple members: remove this user from membership and admin arrays
-      const remainingUsers = users.filter((u) => u !== uid);
-      let remainingAdmins = superAdmins.filter((u) => u !== uid);
+      // Multiple members: remove this user from membership, roles, and admin arrays
+      const currentState = reconcileOrgMembershipState(orgData);
+      const remainingUsers = currentState.users.filter((u) => u !== uid);
+      const remainingRoles: Record<string, string> = {};
+      for (const u of remainingUsers) {
+        remainingRoles[u] = currentState.roles[u];
+      }
+      let remainingAdmins = remainingUsers.filter((u) => remainingRoles[u] === "admin");
       if (remainingAdmins.length === 0 && remainingUsers.length > 0) {
         // Transfer admin role to first remaining user to avoid orphaned org
+        remainingRoles[remainingUsers[0]] = "admin";
         remainingAdmins = [remainingUsers[0]];
       }
       await orgDoc.ref.update({
         users: remainingUsers,
+        roles: remainingRoles,
         superAdmins: remainingAdmins
       });
       await db.doc(`orgs/${orgDoc.id}/members/${uid}`).delete().catch(() => {});
+      const orgModels = await db.collection("models").where("orgId", "==", orgDoc.id).get().catch(() => null);
+      if (orgModels && !orgModels.empty) {
+        for (const modelDoc of orgModels.docs) {
+          const data = modelDoc.data() || {};
+          const editors = Array.isArray(data.editors?.users) ? data.editors.users.filter((u: string) => u !== uid) : undefined;
+          const owners = Array.isArray(data.owners?.users) ? data.owners.users.filter((u: string) => u !== uid) : undefined;
+          const viewers = Array.isArray(data.viewers?.users) ? data.viewers.users.filter((u: string) => u !== uid) : undefined;
+          const patch: Record<string, unknown> = {};
+          if (editors) patch["editors.users"] = editors;
+          if (owners) patch["owners.users"] = owners;
+          if (viewers) patch["viewers.users"] = viewers;
+          if (Object.keys(patch).length > 0) {
+            await modelDoc.ref.update(patch).catch(() => {});
+          }
+        }
+      }
       disaffiliatedOrgs.push(orgDoc.id);
     }
   }

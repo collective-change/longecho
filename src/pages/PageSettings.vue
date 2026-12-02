@@ -83,6 +83,7 @@
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useAuthStore } from "@/store/store-auth";
 import { useOrgsStore } from "@/store/store-orgs";
+import { resolveOrgRole } from "@/utils/rbac";
 import { WEBSITE_URL, FEEDBACK_URL } from "@/utils/util-links";
 import MfaSecurityCard from "@/components/Settings/MfaSecurityCard.vue";
 
@@ -117,7 +118,11 @@ export default {
           id: org.id,
           name: org.name,
           currency: org.currency,
-          role: (org.superAdmins || []).includes(this.userId) ? "admin" : "member"
+          role: Array.isArray(org.users)
+            ? resolveOrgRole(org, this.userId) || "viewer"
+            : (org.superAdmins || []).includes(this.userId)
+              ? "admin"
+              : "editor"
         }))
       };
 
