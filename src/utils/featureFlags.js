@@ -36,7 +36,8 @@ export const FLAG_DEFINITIONS = {
   publicApiRateLimit: { enabled: true, default: true },
   dependencyGraphRedesign: { enabled: true, default: true },
   landingPageZenRedesign: { enabled: true, default: true },
-  actionsMatrixRedesign: { enabled: true, default: true }
+  actionsMatrixRedesign: { enabled: true, default: true },
+  globalDesignSystemZen: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

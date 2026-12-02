@@ -1,6 +1,22 @@
 <template>
-  <q-layout view="hHh lpR fFf">
-    <q-header elevated class="bg-white text-grey-8 q-py-none print-hide">
+  <q-layout
+    view="hHh lpR fFf"
+    :class="{ 'le-layout-zen': zenDesignEnabled, 'is-dark': isDarkMode }"
+  >
+    <q-header
+      :elevated="!zenDesignEnabled"
+      :class="
+        zenDesignEnabled
+          ? [
+              'le-header-glass',
+              'q-py-none',
+              'print-hide',
+              isDarkMode ? 'le-header-glass--dark' : 'le-header-glass--light',
+            ]
+          : ['bg-white', 'text-grey-8', 'q-py-none', 'print-hide']
+      "
+      data-testid="app-header"
+    >
       <q-toolbar>
         <div
           v-if="$q.screen.gt.xs && orgName"
@@ -22,7 +38,7 @@
           <span class="text-weight-bold text-grey-9 q-mr-sm header-org-identity">Collective Change</span>
           <span class="text-grey-5 q-mr-sm header-org-separator" aria-hidden="true">·</span>
           <img
-            :src="'/longecho/longecho-wordmark.svg'"
+            :src="headerWordmarkSrc"
             alt="Longecho"
             class="header-wordmark vertical-middle"
             style="height: 24px; max-width: 140px;"
@@ -83,6 +99,8 @@
         <q-tabs
           v-if="loggedIn && $q.screen.gt.xs && visibleLinkGroups[currentLinkGroup]"
           align="left"
+          active-color="primary"
+          indicator-color="primary"
           no-caps
         >
           <q-route-tab
@@ -102,7 +120,7 @@
             round
             dense
             flat
-            color="grey-8"
+            :color="isDarkMode ? 'grey-3' : 'grey-8'"
             icon="notifications"
           >
             <!-- <q-badge color="red" text-color="white" floating>0</q-badge> -->
@@ -117,11 +135,24 @@
             :label="$t('Login')"
           />
           <q-btn
+            round
+            dense
+            flat
+            :color="isDarkMode ? 'amber-4' : 'grey-8'"
+            :icon="isDarkMode ? 'light_mode' : 'dark_mode'"
+            data-testid="header-theme-toggle-btn"
+            :aria-label="themeToggleLabel"
+            :aria-pressed="String(isDarkMode)"
+            @click="onToggleTheme('header_button')"
+          >
+            <q-tooltip>{{ themeToggleLabel }}</q-tooltip>
+          </q-btn>
+          <q-btn
             v-if="glossaryDrawerEnabled"
             round
             dense
             flat
-            color="grey-8"
+            :color="isDarkMode ? 'grey-3' : 'grey-8'"
             icon="help_outline"
             data-testid="header-glossary-btn"
             :aria-label="$t('glossaryDrawer.toggleAria')"
@@ -134,6 +165,7 @@
             flat
             round
             dense
+            :color="isDarkMode ? 'grey-3' : 'grey-8'"
             :icon="loggedIn ? 'account_circle' : 'menu'"
             @click="rightDrawerOpen = !rightDrawerOpen"
           >
@@ -163,7 +195,7 @@
       side="right"
       v-model="rightDrawerOpen"
       bordered
-      class="bg-grey-2 print-hide"
+      :class="['print-hide', zenDesignEnabled ? 'le-drawer-surface' : 'bg-grey-2']"
       :width="240"
     >
       <q-scroll-area class="fit">
@@ -312,6 +344,7 @@ import GlossaryDrawer from "@/components/Help/GlossaryDrawer.vue";
 import { FEEDBACK_URL } from "@/utils/util-links";
 import { isFeatureEnabled } from "@/utils/featureFlags";
 import { isGlossaryToggleEvent, isDrawerEscapeEvent } from "@/utils/glossaryShortcuts";
+import { toggleThemeMode } from "@/utils/themeManager";
 import { logger } from "@/utils/logger";
 //import { version } from "../../package.json";
 
@@ -336,6 +369,7 @@ export default {
 
       rightDrawerOpen: false, //this.$q.platform.is.desktop,
       glossaryDrawerOpen: false,
+      localThemeMode: null,
 
       links1: [{ icon: "home", text: "Home", to: "/orgs" }],
       links2: [
@@ -372,6 +406,30 @@ export default {
         orgId: this.currentOrg ? this.currentOrg.id : null,
         userId: this.userId || null,
       });
+    },
+
+    zenDesignEnabled() {
+      return isFeatureEnabled("globalDesignSystemZen", {
+        orgId: this.currentOrg ? this.currentOrg.id : null,
+        userId: this.userId || null,
+      });
+    },
+
+    isDarkMode() {
+      if (this.localThemeMode !== null) {
+        return this.localThemeMode === "dark";
+      }
+      return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
+    },
+
+    headerWordmarkSrc() {
+      return this.isDarkMode
+        ? "/longecho/longecho-wordmark-dark.svg"
+        : "/longecho/longecho-wordmark.svg";
+    },
+
+    themeToggleLabel() {
+      return this.isDarkMode ? this.$t("themeToggleLight") : this.$t("themeToggleDark");
     },
 
     currentRoute() {
@@ -644,6 +702,13 @@ export default {
         route: this.$route?.path || null,
       });
     },
+    onToggleTheme(source = "header_button") {
+      const nextMode = toggleThemeMode(this.$q, {
+        currentIsDark: this.isDarkMode,
+        source,
+      });
+      this.localThemeMode = nextMode;
+    },
     onGlobalKeydown(event) {
       if (!this.glossaryDrawerEnabled) return;
       if (isGlossaryToggleEvent(event)) {
@@ -706,6 +771,11 @@ export default {
     useUsersStore(this.$pinia).unbindCurrentUser();
   },
   watch: {
+    "$q.dark.isActive"(val) {
+      if (typeof val === "boolean") {
+        this.localThemeMode = val ? "dark" : "light";
+      }
+    },
     loggedIn(isLoggedIn) {
       if (isLoggedIn) {
         this.bindPublicData();
@@ -802,11 +872,50 @@ export default {
 
 <style lang="scss">
 .q-toolbar {
-  min-height: 48px;
+  min-height: 52px;
 }
+
+.le-header-glass {
+  background: var(--le-glass-bg, rgba(255, 255, 255, 0.78)) !important;
+  backdrop-filter: blur(var(--le-glass-blur, 14px)) saturate(var(--le-glass-saturate, 160%));
+  -webkit-backdrop-filter: blur(var(--le-glass-blur, 14px)) saturate(var(--le-glass-saturate, 160%));
+  border-bottom: 1px solid var(--le-glass-border, rgba(15, 23, 42, 0.08));
+  color: var(--le-text-primary, #0f172a);
+  box-shadow: var(--le-shadow-xs, 0 1px 2px rgba(15, 23, 42, 0.04));
+  transition: background-color 0.22s ease, border-color 0.22s ease, color 0.22s ease;
+
+  .header-org-identity {
+    color: var(--le-text-primary, #0f172a);
+    letter-spacing: -0.015em;
+  }
+
+  .header-org-separator {
+    color: var(--le-text-muted, #64748b);
+  }
+
+  .org-name {
+    color: var(--le-text-primary, #0f172a);
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+
+  .q-tab {
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    border-radius: 8px;
+  }
+}
+
+.le-drawer-surface {
+  background: var(--le-surface-muted, #f1f5f9) !important;
+  color: var(--le-text-primary, #0f172a);
+  border-left: 1px solid var(--le-border-subtle, rgba(15, 23, 42, 0.09));
+}
+
 .q-btn-dropdown {
   .q-router-link--exact-active {
-    color: blue !important;
+    color: var(--le-primary, #0f766e) !important;
+    font-weight: 600;
   }
 }
 
@@ -815,9 +924,10 @@ export default {
   text-decoration: none;
   font-weight: 500;
   font-size: 0.75rem;
+  transition: color 0.16s ease;
 
   &:hover {
-    color: #000;
+    color: var(--le-primary, #0f766e);
   }
 }
 .org-name {

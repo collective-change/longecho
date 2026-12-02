@@ -357,13 +357,13 @@ export default {
   max-width: 100vw;
 }
 .glossary-drawer-border-bottom {
-  border-bottom: 1px solid #e0e0e0;
+  border-bottom: 1px solid var(--le-border-subtle, #e0e0e0);
 }
 .glossary-drawer-border-top {
-  border-top: 1px solid #e0e0e0;
+  border-top: 1px solid var(--le-border-subtle, #e0e0e0);
 }
 .glossary-category-inactive {
-  border: 1px solid #d0d7de;
+  border: 1px solid var(--le-border-strong, #d0d7de);
 }
 .glossary-term-text {
   line-height: 1.45;
@@ -380,9 +380,9 @@ export default {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.75rem;
   font-weight: 600;
-  color: #24292f;
-  background-color: #f6f8fa;
-  border: 1px solid #d0d7de;
+  color: var(--le-text-primary, #24292f);
+  background-color: var(--le-surface-muted, #f6f8fa);
+  border: 1px solid var(--le-border-strong, #d0d7de);
   border-bottom-width: 2px;
   border-radius: 4px;
   white-space: nowrap;
@@ -392,9 +392,9 @@ export default {
   padding: 0 5px;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.75rem;
-  color: #57606a;
-  background-color: #f6f8fa;
-  border: 1px solid #d0d7de;
+  color: var(--le-text-secondary, #57606a);
+  background-color: var(--le-surface-muted, #f6f8fa);
+  border: 1px solid var(--le-border-strong, #d0d7de);
   border-radius: 3px;
 }
 </style>

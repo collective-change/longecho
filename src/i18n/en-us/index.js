@@ -2108,5 +2108,11 @@ export default {
   actionsMatrixHoursUnit: "hrs",
   actionsMatrixSroi: "SROI",
   actionsMatrixBlocksCount: "Blocks {count}",
-  actionsMatrixBlockedByCount: "Blocked by {count}"
+  actionsMatrixBlockedByCount: "Blocked by {count}",
+
+  // Global Design System & Theme Toggle (todo572)
+  themeToggleLight: "Switch to light mode",
+  themeToggleDark: "Switch to dark mode",
+  themeLightLabel: "Light",
+  themeDarkLabel: "Dark"
 };

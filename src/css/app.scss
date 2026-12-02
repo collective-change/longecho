@@ -1,80 +1,327 @@
-// Global Modern Design System & Styling Tokens for Mipa
+// Global Zen Precision & Glassmorphic Design System for Longecho / Mipa
 // ==============================================================================
 
-// 1. Typography & Font Hierarchy
+// 1. Unified Theme Tokens (Light Mode Default)
+:root {
+  // Brand & Accent Tokens
+  --le-primary: #0f766e;
+  --le-primary-hover: #0b5e58;
+  --le-primary-rgb: 15, 118, 110;
+  --le-primary-soft: rgba(15, 118, 110, 0.1);
+  --le-secondary: #335c67;
+  --le-accent: #d98a2b;
+  --le-focus-ring: #0f766e;
+
+  // Surface Tokens
+  --le-bg-canvas: #f8fafc;
+  --le-surface: #ffffff;
+  --le-surface-elevated: #ffffff;
+  --le-surface-muted: #f1f5f9;
+
+  // Glassmorphism Tokens
+  --le-glass-bg: rgba(255, 255, 255, 0.78);
+  --le-glass-bg-strong: rgba(255, 255, 255, 0.9);
+  --le-glass-border: rgba(15, 23, 42, 0.08);
+  --le-glass-blur: 14px;
+  --le-glass-saturate: 160%;
+
+  // Typography Tokens
+  --le-text-primary: #0f172a;
+  --le-text-secondary: #475569;
+  --le-text-muted: #64748b;
+
+  // Border & Radius Tokens
+  --le-border-subtle: rgba(15, 23, 42, 0.09);
+  --le-border-strong: rgba(15, 23, 42, 0.18);
+  --le-radius-sm: 8px;
+  --le-radius-md: 10px;
+  --le-radius-lg: 12px;
+
+  // Ambient Elevation Shadows
+  --le-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --le-shadow-sm: 0 4px 12px -2px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --le-shadow-md: 0 12px 28px -6px rgba(15, 23, 42, 0.1), 0 4px 10px -4px rgba(15, 23, 42, 0.05);
+  --le-shadow-lg: 0 22px 48px -12px rgba(15, 23, 42, 0.18), 0 6px 16px -4px rgba(15, 23, 42, 0.08);
+  --le-shadow-glass: 0 8px 24px -4px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.65);
+
+  // Motion Tokens
+  --le-ease-zen: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+// Dark Mode Tokens (Quasar Dark Plugin sets body.body--dark; themeManager sets data-theme="dark")
+:root[data-theme="dark"],
+body.body--dark {
+  --le-primary: #2dd4bf;
+  --le-primary-hover: #5eead4;
+  --le-primary-rgb: 45, 212, 191;
+  --le-primary-soft: rgba(45, 212, 191, 0.16);
+  --le-secondary: #7fb3bf;
+  --le-accent: #f2a63b;
+  --le-focus-ring: #2dd4bf;
+
+  --le-bg-canvas: #0b1219;
+  --le-surface: #111c26;
+  --le-surface-elevated: #162432;
+  --le-surface-muted: #182635;
+
+  --le-glass-bg: rgba(15, 23, 36, 0.78);
+  --le-glass-bg-strong: rgba(17, 28, 38, 0.92);
+  --le-glass-border: rgba(148, 163, 184, 0.18);
+
+  --le-text-primary: #f1f5f9;
+  --le-text-secondary: #cbd5e1;
+  --le-text-muted: #94a3b8;
+
+  --le-border-subtle: rgba(148, 163, 184, 0.16);
+  --le-border-strong: rgba(148, 163, 184, 0.28);
+
+  --le-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --le-shadow-sm: 0 4px 14px -2px rgba(0, 0, 0, 0.36), 0 1px 3px rgba(0, 0, 0, 0.24);
+  --le-shadow-md: 0 14px 32px -6px rgba(0, 0, 0, 0.48), 0 4px 12px -4px rgba(0, 0, 0, 0.32);
+  --le-shadow-lg: 0 24px 56px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --le-shadow-glass: 0 8px 28px -4px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+// 2. Typography & Base Canvas
 body {
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
     Arial, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  color: #1f2937; // Modern slate-800
+  background-color: var(--le-bg-canvas);
+  color: var(--le-text-primary);
   letter-spacing: -0.01em;
+  transition: background-color 0.22s ease, color 0.22s ease;
 }
 
-// 2. Refined Elevation & Card Shadows
+// 3. Refined Elevation, Cards & Glassmorphic Surfaces
 .mipa-card,
-.q-card:not(.q-dialog .q-card) {
-  border-radius: 10px;
-  transition: box-shadow 0.2s ease, border-color 0.2s ease;
+.q-card {
+  border-radius: var(--le-radius-lg);
+  border: 1px solid var(--le-border-subtle);
+  box-shadow: var(--le-shadow-sm);
+  transition: box-shadow 0.22s var(--le-ease-zen), border-color 0.22s ease, background-color 0.22s ease;
+}
+
+.q-dialog .q-card {
+  border-radius: var(--le-radius-lg);
+  border: 1px solid var(--le-border-subtle);
+  box-shadow: var(--le-shadow-lg);
+}
+
+.q-dialog__backdrop {
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
 }
 
 .mipa-card-hover {
-  transition: transform 0.2s cubic-bezier(0.4, 0, 0.2, 1), box-shadow 0.2s ease;
+  transition: transform 0.22s var(--le-ease-zen), box-shadow 0.22s var(--le-ease-zen), border-color 0.22s ease;
+
   &:hover {
     transform: translateY(-2px);
-    box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.08), 0 8px 10px -6px rgba(0, 0, 0, 0.04) !important;
+    box-shadow: var(--le-shadow-md) !important;
+    border-color: var(--le-border-strong);
   }
 }
 
 .subtle-border {
-  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border: 1px solid var(--le-border-subtle) !important;
 }
 
-.glass-panel {
-  background: rgba(255, 255, 255, 0.88) !important;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.06);
+.glass-panel,
+.le-glass-surface {
+  background: var(--le-glass-bg) !important;
+  backdrop-filter: blur(var(--le-glass-blur)) saturate(var(--le-glass-saturate));
+  -webkit-backdrop-filter: blur(var(--le-glass-blur)) saturate(var(--le-glass-saturate));
+  border: 1px solid var(--le-glass-border);
+  box-shadow: var(--le-shadow-glass);
 }
 
-// 3. Tactile Button & Chip States
+// 4. Dropdowns, Menus & Popovers
+.q-menu {
+  border-radius: var(--le-radius-md);
+  background: var(--le-glass-bg-strong);
+  backdrop-filter: blur(12px) saturate(var(--le-glass-saturate));
+  -webkit-backdrop-filter: blur(12px) saturate(var(--le-glass-saturate));
+  border: 1px solid var(--le-border-subtle);
+  box-shadow: var(--le-shadow-md);
+  color: var(--le-text-primary);
+
+  .q-item {
+    border-radius: 6px;
+    transition: background-color 0.16s ease, color 0.16s ease;
+
+    &:hover {
+      background-color: rgba(var(--le-primary-rgb), 0.08);
+    }
+  }
+}
+
+// 5. Tactile Buttons, Chips & Inputs
 .q-btn {
   letter-spacing: -0.01em;
   font-weight: 500;
-  border-radius: 6px;
-  transition: all 0.18s cubic-bezier(0.4, 0, 0.2, 1);
+  border-radius: var(--le-radius-sm);
+  transition: transform 0.18s var(--le-ease-zen), box-shadow 0.18s var(--le-ease-zen),
+    background-color 0.18s ease, border-color 0.18s ease, color 0.18s ease;
 
   &.q-btn--rectangle {
-    border-radius: 6px;
+    border-radius: var(--le-radius-sm);
+  }
+
+  &.q-btn--rounded {
+    border-radius: 9999px;
+  }
+
+  &.q-btn--round {
+    border-radius: 50%;
+  }
+
+  &:not(:disabled):not(.q-btn--flat):not(.q-btn--round):hover {
+    transform: translateY(-1px);
+  }
+
+  &:not(:disabled):active {
+    transform: translateY(0);
   }
 }
 
 .q-chip {
   font-weight: 500;
   letter-spacing: 0;
-  border-radius: 6px;
+  border-radius: var(--le-radius-sm);
 }
 
-// 4. Modern Table Styling
+.q-field--outlined .q-field__control {
+  border-radius: var(--le-radius-sm);
+}
+
+// 6. Modern Table Styling
+.q-table__card {
+  border-radius: var(--le-radius-lg);
+  border: 1px solid var(--le-border-subtle);
+  box-shadow: var(--le-shadow-sm);
+}
+
 .q-table {
   thead tr th {
     font-weight: 600;
-    color: #4b5563;
-    font-size: 0.8rem;
-    letter-spacing: 0.02em;
+    color: var(--le-text-secondary);
+    font-size: 0.78rem;
+    letter-spacing: 0.03em;
     text-transform: uppercase;
   }
 
   tbody tr {
     transition: background-color 0.15s ease;
+
     &:hover {
-      background-color: rgba(70, 130, 180, 0.04) !important;
+      background-color: rgba(var(--le-primary-rgb), 0.05) !important;
     }
   }
 }
 
-// 5. Smooth Transitions & Micro-Interactions
+// 7. Dark Mode Compatibility Layer for Quasar & Legacy Light Surfaces
+body.body--dark {
+  .q-page {
+    background-color: var(--le-bg-canvas);
+    color: var(--le-text-primary);
+  }
+
+  .q-card,
+  .q-table__card,
+  .q-dialog .q-card,
+  .q-list--bordered {
+    background-color: var(--le-surface);
+    color: var(--le-text-primary);
+    border-color: var(--le-border-subtle);
+  }
+
+  .q-card .q-tab-panels {
+    background: transparent;
+    color: var(--le-text-primary);
+  }
+
+  .q-separator {
+    background: var(--le-border-subtle);
+  }
+
+  .text-primary {
+    color: var(--le-primary) !important;
+  }
+
+  .q-btn.bg-primary,
+  .q-btn.bg-primary .q-icon {
+    color: #ffffff !important;
+  }
+
+  .bg-white {
+    background-color: var(--le-surface) !important;
+  }
+
+  .bg-grey-1 {
+    background-color: var(--le-surface-elevated) !important;
+  }
+
+  .bg-grey-2,
+  .bg-grey-3 {
+    background-color: var(--le-surface-muted) !important;
+  }
+
+  .bg-blue-1,
+  .bg-teal-1 {
+    background-color: rgba(45, 212, 191, 0.14) !important;
+    border: 1px solid rgba(45, 212, 191, 0.26);
+  }
+
+  .bg-green-1 {
+    background-color: rgba(34, 197, 94, 0.14) !important;
+    border: 1px solid rgba(34, 197, 94, 0.28);
+  }
+
+  .bg-amber-1,
+  .bg-orange-1 {
+    background-color: rgba(245, 158, 11, 0.14) !important;
+    border: 1px solid rgba(245, 158, 11, 0.28);
+  }
+
+  .bg-red-1 {
+    background-color: rgba(239, 68, 68, 0.14) !important;
+    border: 1px solid rgba(239, 68, 68, 0.28);
+  }
+
+  .text-blue-10,
+  .text-teal-9 {
+    color: #99f6e4 !important;
+  }
+
+  .text-amber-10,
+  .text-orange-10,
+  .text-brown-9 {
+    color: #fde68a !important;
+  }
+
+  .text-dark,
+  .text-grey-9 {
+    color: var(--le-text-primary) !important;
+  }
+
+  .text-grey-8,
+  .text-grey-7 {
+    color: var(--le-text-secondary) !important;
+  }
+
+  .text-grey-6,
+  .text-grey-5 {
+    color: var(--le-text-muted) !important;
+  }
+
+  .q-field--outlined .q-field__control {
+    background-color: var(--le-surface-elevated);
+  }
+}
+
+// 8. Smooth Transitions & Micro-Interactions
 .fade-enter-active,
 .fade-leave-active {
   transition: opacity 0.25s ease;
@@ -87,7 +334,7 @@ body {
 
 .slide-up-enter-active,
 .slide-up-leave-active {
-  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: all 0.25s var(--le-ease-zen);
 }
 
 .slide-up-enter-from {
@@ -99,7 +346,7 @@ body {
   transform: translateY(-8px);
 }
 
-// 6. Graph Canvas Controls
+// 9. Graph Canvas Controls
 .graph-floating-toolbar {
   position: absolute;
   z-index: 10;
@@ -109,12 +356,12 @@ body {
   gap: 8px;
   max-width: calc(100% - 24px);
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--le-radius-sm);
 }
 
-// 7. Accessibility Focus Rings & Screen Reader Utilities
+// 10. Accessibility Focus Rings & Screen Reader Utilities
 :focus-visible {
-  outline: 2px solid #4682b4;
+  outline: 2px solid var(--le-focus-ring);
   outline-offset: 2px;
 }
 
@@ -128,4 +375,22 @@ body {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border-width: 0;
+}
+
+// 11. Reduced Motion Guardrail
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .mipa-card,
+  .q-card,
+  .mipa-card-hover,
+  .q-btn,
+  .q-menu .q-item,
+  .q-table tbody tr {
+    transition: none !important;
+  }
+
+  .mipa-card-hover:hover,
+  .q-btn:not(:disabled):not(.q-btn--flat):not(.q-btn--round):hover {
+    transform: none !important;
+  }
 }

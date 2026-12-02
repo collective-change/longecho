@@ -1,20 +1,16 @@
-// Quasar Sass Variables
+// Quasar Sass Variables — Zen Precision & Coastal Slate / Deep Teal Theme
 // --------------------------------------------------
 // To customize the look and feel of this app, you can override
 // the Sass variables found in Quasar's source Sass files.
 
-// Check documentation for full list of Quasar variables
+$primary   : #0F766E;
+$secondary : #335C67;
+$accent    : #D98A2B;
 
-// It's highly recommended to change the default colors
-// to match your app's branding.
-// Tip: Use the "Theme Builder" on Quasar's documentation website.
+$dark      : #0F172A;
+$dark-page : #0B1219;
 
-
-$primary : #4682b4;
-$secondary : #26A69A;
-$accent : #9C27B0;
-
-$positive : #21BA45;
-$negative : #C10015;
-$info : #31CCEC;
-$warning : #F2C037;
+$positive  : #16A34A;
+$negative  : #DC2626;
+$info      : #0284C7;
+$warning   : #D97706;
