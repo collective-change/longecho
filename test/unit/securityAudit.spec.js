@@ -26,6 +26,10 @@ describe("Security Audit & Hardening", () => {
       expect(earlyAccessSource).not.toContain("collectionGroup");
     });
 
+    it("explicitly denies client access to apiRateLimits (todo567)", () => {
+      expect(rulesContent).toMatch(/match \/apiRateLimits\/\{bucketId\}\s*\{\s*allow read, write: if false;\s*\}/);
+    });
+
     it("enforces authentication on userInOrg helper", () => {
       expect(rulesContent).toMatch(/function userInOrg\(orgId\) \{\s*return request\.auth != null/);
     });

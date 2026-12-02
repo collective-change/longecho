@@ -1,6 +1,7 @@
-import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
+import { CallableRequest, onCall, HttpsError } from "firebase-functions/v2/https";
+import { Firestore, getFirestore } from "firebase-admin/firestore";
 import { withCorrelation } from "./utils/logger";
+import { RATE_LIMIT_POLICIES, RateLimitStore, withRateLimit } from "./middleware/rateLimit";
 
 /** Hard cap on rows returned to an unauthenticated caller. */
 export const PUBLIC_DOSSIER_ACTIONS_LIMIT = 100;
@@ -36,15 +37,15 @@ export function projectPublicActions(
 }
 
 /**
- * Returns title + leverage of the actions of a PUBLIC model's organisation.
- * Callable without sign-in, but refuses unless the model has isPublic === true.
+ * Core execution logic for `getPublicDossierActions` (separated for unit testing).
  */
-export const getPublicDossierActions = onCall(withCorrelation("getPublicDossierActions", async (request) => {
-  const { modelId } = request.data || {};
+export async function executeGetPublicDossierActions(
+  db: Firestore,
+  modelId: unknown
+): Promise<{ actions: PublicDossierAction[] }> {
   if (typeof modelId !== "string" || !modelId || modelId.includes("/")) {
     throw new HttpsError("invalid-argument", "modelId is required.");
   }
-  const db = getFirestore();
   const modelSnap = await db.collection("models").doc(modelId).get();
   const model = modelSnap.data();
   if (!modelSnap.exists || !model || model.isPublic !== true) {
@@ -61,4 +62,43 @@ export const getPublicDossierActions = onCall(withCorrelation("getPublicDossierA
     .get();
   const raw = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   return { actions: projectPublicActions(raw) };
-}));
+}
+
+/**
+ * Creates the correlated, sliding-window rate-limited handler for `getPublicDossierActions`.
+ */
+export function createGetPublicDossierActionsHandler(deps?: {
+  db?: () => Firestore;
+  rateLimitStore?: RateLimitStore;
+  now?: () => number;
+}): (request: CallableRequest) => Promise<{ actions: PublicDossierAction[] }> {
+  return withCorrelation(
+    "getPublicDossierActions",
+    withRateLimit(
+      {
+        endpoint: "getPublicDossierActions",
+        policy: RATE_LIMIT_POLICIES.publicDossier.ip,
+        dimensions: [
+          {
+            name: "model",
+            policy: RATE_LIMIT_POLICIES.publicDossier.target,
+            key: (req: CallableRequest) =>
+              typeof req.data?.modelId === "string" && req.data.modelId.trim()
+                ? req.data.modelId.trim()
+                : null
+          }
+        ],
+        store: deps?.rateLimitStore,
+        now: deps?.now
+      },
+      async (request: CallableRequest) =>
+        executeGetPublicDossierActions((deps?.db ?? getFirestore)(), request.data?.modelId)
+    )
+  );
+}
+
+/**
+ * Returns title + leverage of the actions of a PUBLIC model's organisation.
+ * Callable without sign-in, but refuses unless the model has isPublic === true.
+ */
+export const getPublicDossierActions = onCall(createGetPublicDossierActionsHandler());

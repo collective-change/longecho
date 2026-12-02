@@ -14,6 +14,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { withCorrelation } from "../utils/logger";
+import { RATE_LIMIT_POLICIES, withRateLimit } from "../middleware/rateLimit";
 
 export const COMPLAINTS_COLLECTION = "complaints";
 export const COMPLAINT_RATE_COLLECTION = "complaintRateLimits";
@@ -171,44 +172,76 @@ export const submitComplaint = onCall(withCorrelation("submitComplaint", async (
   return { success: true, ref, secret, permalink: `/complaints/receipt/${ref}?k=${secret}` };
 }));
 
-export const getComplaintReceipt = onCall(withCorrelation("getComplaintReceipt", async (request: CallableRequest) => {
-  const ref = request.data?.ref;
-  const secret = request.data?.secret;
-  if (!isValidReference(ref) || typeof secret !== "string") {
-    throw new HttpsError("not-found", "Receipt not found.");
-  }
-  const snap = await getFirestore().collection(COMPLAINTS_COLLECTION).doc(ref).get();
-  // Same error whether the reference or the secret is wrong.
-  if (!snap.exists || !secretMatches(secret, snap.get("secretHash"))) {
-    throw new HttpsError("not-found", "Receipt not found.");
-  }
-  const d = snap.data() as Record<string, unknown>;
-  const created = d.createdAt as Timestamp | undefined;
-  return {
-    ref,
-    receivedAt: created?.toDate ? created.toDate().toISOString() : null,
-    status: str(d.status) || "received",
-    outcome: str(d.outcome) || null,
-    who: d.who,
-    contact: d.contact,
-    record: d.record,
-    wrong: d.wrong,
-    harm: d.harm,
-    remedy: d.remedy,
-    language: d.language,
-    publishConsent: d.publishConsent === true
-  };
-}));
+export const getComplaintReceipt = onCall(
+  withCorrelation(
+    "getComplaintReceipt",
+    withRateLimit(
+      {
+        endpoint: "getComplaintReceipt",
+        policy: RATE_LIMIT_POLICIES.complaintReceipt.ip,
+        dimensions: [
+          {
+            name: "ref",
+            policy: RATE_LIMIT_POLICIES.complaintReceipt.target,
+            key: (req: CallableRequest) =>
+              typeof req.data?.ref === "string" && req.data.ref.trim()
+                ? req.data.ref.trim()
+                : null
+          }
+        ]
+      },
+      async (request: CallableRequest) => {
+        const ref = request.data?.ref;
+        const secret = request.data?.secret;
+        if (!isValidReference(ref) || typeof secret !== "string") {
+          throw new HttpsError("not-found", "Receipt not found.");
+        }
+        const snap = await getFirestore().collection(COMPLAINTS_COLLECTION).doc(ref).get();
+        // Same error whether the reference or the secret is wrong.
+        if (!snap.exists || !secretMatches(secret, snap.get("secretHash"))) {
+          throw new HttpsError("not-found", "Receipt not found.");
+        }
+        const d = snap.data() as Record<string, unknown>;
+        const created = d.createdAt as Timestamp | undefined;
+        return {
+          ref,
+          receivedAt: created?.toDate ? created.toDate().toISOString() : null,
+          status: str(d.status) || "received",
+          outcome: str(d.outcome) || null,
+          who: d.who,
+          contact: d.contact,
+          record: d.record,
+          wrong: d.wrong,
+          harm: d.harm,
+          remedy: d.remedy,
+          language: d.language,
+          publishConsent: d.publishConsent === true
+        };
+      }
+    )
+  )
+);
 
-export const getPublicComplaints = onCall(async () => {
-  const snap = await getFirestore()
-    .collection(COMPLAINTS_COLLECTION)
-    .where("publishConsent", "==", true)
-    .where("status", "==", "decided")
-    .limit(200)
-    .get();
-  const rows = snap.docs
-    .map(d => toPublicRow(d.id, d.data()))
-    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
-  return { rows };
-});
+export const getPublicComplaints = onCall(
+  withCorrelation(
+    "getPublicComplaints",
+    withRateLimit(
+      {
+        endpoint: "getPublicComplaints",
+        policy: RATE_LIMIT_POLICIES.publicComplaints.ip
+      },
+      async () => {
+        const snap = await getFirestore()
+          .collection(COMPLAINTS_COLLECTION)
+          .where("publishConsent", "==", true)
+          .where("status", "==", "decided")
+          .limit(200)
+          .get();
+        const rows = snap.docs
+          .map(d => toPublicRow(d.id, d.data()))
+          .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+        return { rows };
+      }
+    )
+  )
+);

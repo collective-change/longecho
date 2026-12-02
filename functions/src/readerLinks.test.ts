@@ -2,12 +2,14 @@ import { test, beforeEach, afterEach } from "node:test";
 import * as assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import type { Firestore } from "firebase-admin/firestore";
+import { CallableRequest, HttpsError } from "firebase-functions/v2/https";
 import {
   DECISION_TOKEN_BYTES,
   DEFAULT_MODEL_LINK_EXPIRY_HOURS,
   generateDecisionToken,
   hashDecisionToken,
   isValidDecisionTokenFormat,
+  createGetDecisionShareHandler,
   executeCreateDecisionShare,
   executeListDecisionShares,
   executeRevokeDecisionShare,
@@ -19,6 +21,7 @@ import {
   verifyModelReaderToken,
   ReaderAuthAdapter
 } from "./readerLinks";
+import { InMemoryRateLimitStore, RATE_LIMIT_POLICIES } from "./middleware/rateLimit";
 import { clearEmulatorOutbox, getEmulatorOutbox } from "./notifications/transactionalEmail";
 
 // ---------------------------------------------------------------------------
@@ -676,4 +679,52 @@ test("todo551: downgraded org roles (viewer/proposer/executor) cannot manage dec
       /Only model editors/
     );
   }
+});
+
+test("todo567: getDecisionShare enforces IP and hashed-token sliding-window rate limits without leaking tokens", async () => {
+  const db = new FakeDb();
+  seedModel(db);
+  const { token } = await executeCreateDecisionShare(asDb(db), { uid: EDITOR, modelId: MODEL });
+
+  const store = new InMemoryRateLimitStore();
+  let now = 1_700_000_000_000;
+  const handler = createGetDecisionShareHandler({
+    db: () => asDb(db),
+    rateLimitStore: store,
+    now: () => now
+  });
+
+  const makeReq = (ip: string) =>
+    ({
+      data: { token },
+      rawRequest: { headers: { "x-forwarded-for": ip } }
+    }) as unknown as CallableRequest;
+
+  const ipBurst = RATE_LIMIT_POLICIES.decisionShare.ip.burstCapacity ?? 20;
+  for (let i = 0; i < ipBurst; i++) {
+    const res = await handler(makeReq("203.0.113.77"));
+    assert.equal(res.title, "Relief Logistics");
+  }
+
+  let retryAfterMs = 0;
+  await assert.rejects(
+    () => handler(makeReq("203.0.113.77")),
+    (err: unknown) => {
+      assert.ok(err instanceof HttpsError);
+      assert.equal(err.code, "resource-exhausted");
+      const serialized = JSON.stringify({ message: err.message, details: err.details });
+      assert.equal(serialized.includes(token), false);
+      assert.equal(serialized.includes("203.0.113.77"), false);
+      retryAfterMs = Number((err.details as { retryAfterMs: number }).retryAfterMs);
+      return true;
+    }
+  );
+
+  // Confirm raw token does not appear in any InMemoryRateLimitStore key
+  assert.equal(store.getState(token), undefined);
+
+  // Advance clock by retryAfterMs and confirm progress
+  now += retryAfterMs;
+  const recovered = await handler(makeReq("203.0.113.77"));
+  assert.equal(recovered.accessLevel, "decision_projection");
 });

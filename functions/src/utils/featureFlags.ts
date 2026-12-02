@@ -39,6 +39,7 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   fxMarginGuard: { enabled: true, default: true },
   dailySpendCap: { enabled: true, default: true },
   immutableAuditLog: { enabled: true, default: true },
+  publicApiRateLimit: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
