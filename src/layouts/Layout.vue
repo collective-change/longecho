@@ -552,7 +552,7 @@ export default {
       adHocDocs.unbindExchangeRates();
     },
     bindMinimalOrgRelatedData(orgId) {
-      useOrgsStore(this.$pinia).bindCurrentOrg(orgId);
+      return Promise.resolve(useOrgsStore(this.$pinia).bindCurrentOrg(orgId)).catch(() => null);
     },
     unbindAllOrgRelatedData() {
       useOrgsStore(this.$pinia).unbindCurrentOrg();

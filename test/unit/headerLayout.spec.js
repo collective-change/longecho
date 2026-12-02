@@ -151,4 +151,12 @@ describe("Layout Header (MIPA-7)", () => {
     const orgNameEl = wrapper.find(".org-name");
     expect(orgNameEl.exists()).toBe(false);
   });
+
+  it("todo541: swallows permission-denied rejection in bindMinimalOrgRelatedData for external stakeholder viewers", async () => {
+    const wrapper = mountHeader(null, true);
+    const orgsStore = useOrgsStore();
+    orgsStore.bindCurrentOrg = () => Promise.reject(new Error("Missing or insufficient permissions"));
+
+    await expect(wrapper.vm.bindMinimalOrgRelatedData("org-external")).resolves.toBeNull();
+  });
 });
