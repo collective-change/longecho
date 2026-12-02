@@ -16,4 +16,9 @@ It must never load `mipa/service-account.json`. Check:
 `grep -rl "mipa/service-account.json" hermes/scripts` returns nothing.
 
 ## Deploy
-`firebase functions:secrets:set OPS_PROJECTION_WRITER_KEY`, then deploy (merge to master).
+`publishAiUsageDays` deploys safely without secret binding until `OPS_PROJECTION_WRITER_KEY`
+is provisioned in Secret Manager and `ENABLE_OPS_PROJECTION_SECRET=true` is set in
+`functions/.env` (or the `FUNCTIONS_ENV_FILE` repository variable in GitHub Actions).
+To enable publishing:
+1. `firebase functions:secrets:set OPS_PROJECTION_WRITER_KEY`
+2. Set `ENABLE_OPS_PROJECTION_SECRET=true` in `functions/.env` / `FUNCTIONS_ENV_FILE`, then deploy (merge to `master`).
