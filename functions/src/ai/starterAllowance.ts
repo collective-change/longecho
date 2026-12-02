@@ -23,8 +23,29 @@ import { AI_METER_TABLE, AiEntryPoint } from "./usageMetering";
 import { IdentityDocData, resolveIdentityPool } from "../eligibility/identityPool";
 import { getEligibilityConfig } from "../eligibility/config";
 import { mayUseOwnKey, withinByoLimit, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
-import { withCorrelation } from "../utils/logger";
-import { logger, getTraceId } from "../utils/logger";
+import { withCorrelation, logger, getTraceId } from "../utils/logger";
+import { isFeatureEnabled } from "../utils/featureFlags";
+import {
+  convertCurrencyWithBuffer,
+  EXCHANGE_RATES_COLLECTION,
+  EXCHANGE_RATES_DOC_ID,
+  getUtcDateKey,
+  normalizeMinorUnits,
+  ResolvedExchangeRates,
+  resolveRatesFromCachedDoc
+} from "../billing/exchangeRateCache";
+import {
+  computeDailySpendCap,
+  DAILY_SPEND_CAP_FLAG,
+  DAILY_SPEND_COLLECTION,
+  DAILY_SPEND_RESERVATIONS_SUBCOLLECTION,
+  parseDailySpendLedger,
+  planDailySpendRefund,
+  planDailySpendReservation,
+  planDailySpendSettlement,
+  roundUsd,
+  SpendReservationEntry
+} from "../billing/dailySpendCap";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -50,6 +71,8 @@ export interface AllowanceResult {
   auditKey?: string;
   yearMonth?: string;
   creditsCharged?: number;
+  utcDate?: string;
+  dailySpendUsd?: number;
 }
 
 export interface SystemProviderInfo {
@@ -191,16 +214,44 @@ export function computeMarginGuardCeiling(params: {
   };
 }
 
+async function readFxSnapshotSafely(db: Firestore, nowMs?: number): Promise<ResolvedExchangeRates> {
+  try {
+    if (db && typeof db.doc === "function") {
+      const snap = await db.doc(`${EXCHANGE_RATES_COLLECTION}/${EXCHANGE_RATES_DOC_ID}`).get();
+      if (snap && snap.exists && typeof snap.data === "function") {
+        return resolveRatesFromCachedDoc(snap.data() as Record<string, unknown>, nowMs);
+      }
+    } else if (db && typeof db.collection === "function") {
+      const snap = await db.collection(EXCHANGE_RATES_COLLECTION).doc(EXCHANGE_RATES_DOC_ID).get();
+      if (snap && snap.exists && typeof snap.data === "function") {
+        return resolveRatesFromCachedDoc(snap.data() as Record<string, unknown>, nowMs);
+      }
+    }
+  } catch (err) {
+    logger.warn(
+      "[AI Margin Guard] Failed to read cached exchange rates; using static fallback",
+      { action: "aiMarginGuard" },
+      err
+    );
+  }
+  return resolveRatesFromCachedDoc(null, nowMs);
+}
+
 /**
  * Reads active subscriptions from Firestore to determine current MRR (revenue basis).
- * If revenue read fails, fails closed to 0 MRR (which yields the floor ceiling).
+ * Converts non-USD subscriptions (e.g. TWD, EUR) to USD via the daily Fixer cache
+ * with a conservative FX margin buffer, failing closed on unknown currencies or read errors.
  */
-export async function computeCurrentMrr(db: Firestore): Promise<number> {
+export async function computeCurrentMrr(
+  db: Firestore,
+  options: { fxSnapshot?: ResolvedExchangeRates; nowMs?: number } = {}
+): Promise<number> {
   try {
     if (typeof db.collection !== "function") return 0;
     const orgsColl = db.collection("orgs");
     if (!("where" in orgsColl) || typeof orgsColl.where !== "function") return 0;
 
+    const fxSnapshot = options.fxSnapshot ?? (await readFxSnapshotSafely(db, options.nowMs));
     const snapshot = await orgsColl.where("subscriptionStatus", "==", "active").get();
     let totalMrr = 0;
 
@@ -213,13 +264,24 @@ export async function computeCurrentMrr(db: Firestore): Promise<number> {
         String(data.billingCycle || "monthly").toLowerCase() === "annual" ? "annual" : "monthly";
 
       const rawAmount = data.paidAmount ?? data.subscriptionPaidAmount ?? data.total ?? data.subtotal;
+      const currency =
+        String(data.subscriptionCurrency || data.currency || "USD").trim().toUpperCase() || "USD";
 
       if (typeof rawAmount === "number" && rawAmount > 0) {
-        // Lemon Squeezy amounts in cents (e.g. 2900 cents = $29, 29000 cents = $290).
-        // If rawAmount >= 1000, convert cents to dollars.
-        const dollars = rawAmount >= 1000 ? rawAmount / 100 : rawAmount;
-        const orgMrr = cycle === "annual" ? dollars / 12 : dollars;
-        totalMrr += orgMrr;
+        const isMinorUnits =
+          typeof data.billingSchemaVersion === "number" && data.billingSchemaVersion >= 2
+            ? true
+            : undefined;
+        const majorAmount = normalizeMinorUnits(rawAmount, currency, { isMinorUnits });
+        const orgMrrLocal = cycle === "annual" ? majorAmount / 12 : majorAmount;
+        const conversion = convertCurrencyWithBuffer({
+          amount: orgMrrLocal,
+          fromCurrency: currency,
+          toCurrency: "USD",
+          snapshot: fxSnapshot,
+          direction: "revenue_to_usd"
+        });
+        totalMrr += conversion.convertedAmount;
       } else {
         const fallbackTable = FALLBACK_TIER_PRICES[tier] || FALLBACK_TIER_PRICES.starter;
         const fallbackNominal = fallbackTable[cycle] ?? fallbackTable.monthly;
@@ -474,6 +536,8 @@ export interface SystemAuditLogData {
   refunded?: boolean;
   refundReason?: string;
   refundedAt?: unknown;
+  utcDate?: string;
+  dailySpendUsd?: number;
   traceId?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
@@ -559,6 +623,9 @@ export interface ConsumeAiCreditOptions {
   // Credits to reserve up front. Defaults to 1. withAiCreditProtection settles it to the measured weight
   // once the provider has replied.
   weight?: number;
+  utcDate?: string;
+  dailySpendCapUsd?: number;
+  fxSnapshot?: ResolvedExchangeRates;
 }
 
 function isPaidTier(tier: string): boolean {
@@ -579,9 +646,24 @@ export async function verifyAndConsumeAiCredit(
   options: ConsumeAiCreditOptions = {}
 ): Promise<AllowanceResult> {
   const yearMonth = options.yearMonth || getCurrentYearMonth();
+  const utcDate = options.utcDate || getUtcDateKey();
   const weight = options.weight !== undefined && options.weight >= 0 ? options.weight : 1;
-  const globalCeiling = options.globalMonthlyCeiling ?? (await resolveGlobalMonthlyCeiling(db, { revenueBasis: options.revenueBasis }));
+  const fxSnapshot = options.fxSnapshot ?? (await readFxSnapshotSafely(db));
+  const resolvedRevenueBasis =
+    options.revenueBasis ??
+    (options.globalMonthlyCeiling === undefined ? await computeCurrentMrr(db, { fxSnapshot }) : 0);
+  const globalCeiling =
+    options.globalMonthlyCeiling ??
+    (await resolveGlobalMonthlyCeiling(db, { revenueBasis: resolvedRevenueBasis }));
   const orgStarterCeiling = options.orgMonthlyCeiling ?? getOrgStarterMonthlyCeiling();
+  const dailyCapInfo = computeDailySpendCap({
+    hedgedMonthlyRevenueUsd: resolvedRevenueBasis,
+    marginPct: getMarginPct(),
+    fxSnapshot,
+    overrideCapUsd: options.dailySpendCapUsd
+  });
+  const estimatedCostUsd = roundUsd(weight * getUnitCostUsd());
+  const dailySpendCapEnabled = isFeatureEnabled(DAILY_SPEND_CAP_FLAG, { orgId, userId: uid }, true);
 
   // 1. Create audit record OUTSIDE transaction blast radius with outcome: 'unknown'
   const { ref: auditRef, auditKey } = await createAuditRecord(db, {
@@ -596,13 +678,19 @@ export async function verifyAndConsumeAiCredit(
   const userRef = db.doc(`users/${uid}`);
   const orgRef = db.doc(`orgs/${orgId}`);
   const globalUsageRef = db.doc(`systemUsage/${yearMonth}`);
+  const dailySpendRef = dailySpendCapEnabled ? db.doc(`${DAILY_SPEND_COLLECTION}/${utcDate}`) : null;
+  const dailyReservationRef = dailySpendCapEnabled
+    ? db.doc(`${DAILY_SPEND_COLLECTION}/${utcDate}/${DAILY_SPEND_RESERVATIONS_SUBCOLLECTION}/${auditKey}`)
+    : null;
 
   try {
     const { evaluation, pool } = await db.runTransaction(async (tx) => {
-      const [userDoc, orgDoc, globalDoc] = await Promise.all([
+      const [userDoc, orgDoc, globalDoc, dailySpendDoc, dailyResDoc] = await Promise.all([
         tx.get(userRef),
         tx.get(orgRef),
-        tx.get(globalUsageRef)
+        tx.get(globalUsageRef),
+        dailySpendRef ? tx.get(dailySpendRef) : Promise.resolve(null),
+        dailyReservationRef ? tx.get(dailyReservationRef) : Promise.resolve(null)
       ]);
 
       const userCreditsUsed = (userDoc.get("aiCreditsUsed") as number) || 0;
@@ -680,6 +768,70 @@ export async function verifyAndConsumeAiCredit(
         });
       }
 
+      // 3b. Atomic daily USD spend cap check & reservation
+      if (dailySpendCapEnabled && dailySpendRef && dailyReservationRef) {
+        const dailyLedgerData =
+          dailySpendDoc &&
+          "exists" in dailySpendDoc &&
+          dailySpendDoc.exists &&
+          typeof dailySpendDoc.data === "function"
+            ? (dailySpendDoc.data() as Record<string, unknown>)
+            : null;
+        const dailyResData =
+          dailyResDoc &&
+          "exists" in dailyResDoc &&
+          dailyResDoc.exists &&
+          typeof dailyResDoc.data === "function"
+            ? (dailyResDoc.data() as SpendReservationEntry)
+            : null;
+        const dailyLedger = parseDailySpendLedger(
+          dailyLedgerData,
+          utcDate,
+          dailyCapInfo.effectiveCapUsd,
+          fxSnapshot
+        );
+        const spendPlan = planDailySpendReservation(dailyLedger, dailyResData, {
+          executionKey: auditKey,
+          utcDate,
+          orgId,
+          uid,
+          requestedUsd: estimatedCostUsd,
+          effectiveCapUsd: dailyCapInfo.effectiveCapUsd,
+          currency: "USD",
+          fxSnapshot,
+          traceId: getTraceId() ?? null
+        });
+        if (!spendPlan.allowed) {
+          logger.warn("[AI Daily Spend Cap] Daily USD spend cap reached", {
+            action: "dailySpendCap",
+            utcDate,
+            orgId,
+            userId: uid,
+            spentUsd: spendPlan.ledger.spentUsd,
+            effectiveCapUsd: dailyCapInfo.effectiveCapUsd,
+            requestedUsd: estimatedCostUsd
+          });
+          throw new HttpsError(
+            "resource-exhausted",
+            `System AI daily spend cap reached for ${utcDate}. Please connect your organization's own API key in AI Settings or try again tomorrow.`,
+            {
+              reason: "daily-spend-cap-reached",
+              degraded: true,
+              utcDate,
+              spentUsd: spendPlan.ledger.spentUsd,
+              effectiveCapUsd: dailyCapInfo.effectiveCapUsd,
+              requestedUsd: estimatedCostUsd
+            }
+          );
+        }
+        if (spendPlan.mutated) {
+          tx.set(dailySpendRef, spendPlan.ledger, { merge: true });
+          if (spendPlan.reservation) {
+            tx.set(dailyReservationRef, spendPlan.reservation);
+          }
+        }
+      }
+
       // 4. Atomically increment all counters by the weight
       tx.set(
         userRef,
@@ -722,30 +874,45 @@ export async function verifyAndConsumeAiCredit(
       outcome: "success",
       creditsUsed: evaluation.creditsUsed,
       creditsCharged: weight,
-      pool
+      pool,
+      utcDate,
+      dailySpendUsd: estimatedCostUsd
     });
 
     return {
       ...evaluation,
       auditKey,
       yearMonth,
-      creditsCharged: weight
+      creditsCharged: weight,
+      utcDate,
+      dailySpendUsd: estimatedCostUsd
     };
   } catch (error) {
     // 3. Transaction failed or threw: backfill outcome = 'failure'
     const details = (error instanceof HttpsError ? error.details : {}) as Record<string, unknown> | undefined;
-    const isCeiling = details?.reason === "global-ceiling-reached" || details?.reason === "org-ceiling-reached";
-    const ceilingType = details?.reason === "global-ceiling-reached" ? "global" : "org";
+    const isCeiling =
+      details?.reason === "global-ceiling-reached" ||
+      details?.reason === "org-ceiling-reached" ||
+      details?.reason === "daily-spend-cap-reached";
+    const ceilingType =
+      details?.reason === "global-ceiling-reached"
+        ? "global"
+        : details?.reason === "daily-spend-cap-reached"
+          ? "system"
+          : "org";
 
     await backfillAuditRecord(auditRef, {
       outcome: "failure",
       event: isCeiling ? "ai_ceiling_reached" : "ai_credit_evaluation",
       type: isCeiling ? ceilingType : "user",
+      utcDate,
       creditsUsed: typeof details?.globalMonthlyUsed === "number" ? details.globalMonthlyUsed
         : typeof details?.orgMonthlyUsed === "number" ? details.orgMonthlyUsed
+        : typeof details?.spentUsd === "number" ? details.spentUsd
         : typeof details?.creditsUsed === "number" ? details.creditsUsed : undefined,
       ceiling: typeof details?.globalCeiling === "number" ? details.globalCeiling
-        : typeof details?.orgStarterCeiling === "number" ? details.orgStarterCeiling : undefined,
+        : typeof details?.orgStarterCeiling === "number" ? details.orgStarterCeiling
+        : typeof details?.effectiveCapUsd === "number" ? details.effectiveCapUsd : undefined,
       reason: (details?.reason as string) || (error instanceof Error ? error.message : "transaction_failed")
     });
 
@@ -842,14 +1009,21 @@ export async function refundAiCredit(
       allowance.yearMonth ||
       getCurrentYearMonth();
     const globalUsageRef = db.doc(`systemUsage/${resolvedYearMonth}`);
+    const resolvedUtcDate = (auditDoc.get("utcDate") as string | undefined) || getUtcDateKey();
+    const dailySpendRef = db.doc(`${DAILY_SPEND_COLLECTION}/${resolvedUtcDate}`);
+    const dailyReservationRef = db.doc(
+      `${DAILY_SPEND_COLLECTION}/${resolvedUtcDate}/${DAILY_SPEND_RESERVATIONS_SUBCOLLECTION}/${auditKey}`
+    );
     const pool: "paid" | "free" = auditDoc.get("pool") === "paid" ? "paid" : "free";
     const charged = auditDoc.get("creditsCharged");
     const amount = typeof charged === "number" && charged >= 0 ? charged : 1;
 
-    const [userDoc, orgDoc, globalDoc] = await Promise.all([
+    const [userDoc, orgDoc, globalDoc, dailySpendDoc, dailyResDoc] = await Promise.all([
       tx.get(userRef),
       tx.get(orgRef),
-      tx.get(globalUsageRef)
+      tx.get(globalUsageRef),
+      tx.get(dailySpendRef),
+      tx.get(dailyReservationRef)
     ]);
 
     const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
@@ -875,6 +1049,28 @@ export async function refundAiCredit(
       resolvedYearMonth,
       pool
     );
+
+    const dailyResData =
+      dailyResDoc && "exists" in dailyResDoc && dailyResDoc.exists && typeof dailyResDoc.data === "function"
+        ? (dailyResDoc.data() as SpendReservationEntry)
+        : null;
+    if (dailyResData && dailyResData.state === "reserved") {
+      const dailyLedgerData =
+        dailySpendDoc &&
+        "exists" in dailySpendDoc &&
+        dailySpendDoc.exists &&
+        typeof dailySpendDoc.data === "function"
+          ? (dailySpendDoc.data() as Record<string, unknown>)
+          : null;
+      const dailyLedger = parseDailySpendLedger(dailyLedgerData, resolvedUtcDate);
+      const refundPlan = planDailySpendRefund(dailyLedger, dailyResData, { reason });
+      if (refundPlan.mutated) {
+        tx.set(dailySpendRef, refundPlan.ledger, { merge: true });
+        if (refundPlan.reservation) {
+          tx.set(dailyReservationRef, refundPlan.reservation);
+        }
+      }
+    }
 
     tx.set(
       auditRef,
@@ -922,23 +1118,56 @@ export async function settleAiCredit(
     const charged = auditDoc.get("creditsCharged");
     const reserved = typeof charged === "number" ? charged : 1;
     const delta = Math.round((weight - reserved) * 1e6) / 1e6;
-    if (delta === 0) return { settled: true, delta: 0 };
+    const utcDate = (auditDoc.get("utcDate") as string | undefined) || getUtcDateKey();
+    const dailySpendRef = db.doc(`${DAILY_SPEND_COLLECTION}/${utcDate}`);
+    const dailyReservationRef = db.doc(
+      `${DAILY_SPEND_COLLECTION}/${utcDate}/${DAILY_SPEND_RESERVATIONS_SUBCOLLECTION}/${auditKey}`
+    );
 
     const globalUsageRef = db.doc(`systemUsage/${yearMonth}`);
-    const [userDoc, orgDoc, globalDoc] = await Promise.all([
-      tx.get(userRef),
-      tx.get(orgRef),
-      tx.get(globalUsageRef)
+    const [userDoc, orgDoc, globalDoc, dailySpendDoc, dailyResDoc] = await Promise.all([
+      delta !== 0 ? tx.get(userRef) : Promise.resolve(null),
+      delta !== 0 ? tx.get(orgRef) : Promise.resolve(null),
+      delta !== 0 ? tx.get(globalUsageRef) : Promise.resolve(null),
+      tx.get(dailySpendRef),
+      tx.get(dailyReservationRef)
     ]);
-    const monthlyUsageMap = (orgDoc.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
+
+    const dailyResData =
+      dailyResDoc && "exists" in dailyResDoc && dailyResDoc.exists && typeof dailyResDoc.data === "function"
+        ? (dailyResDoc.data() as SpendReservationEntry)
+        : null;
+    const actualUsd = roundUsd(weight * getUnitCostUsd());
+
+    if (dailyResData && dailyResData.state === "reserved") {
+      const dailyLedgerData =
+        dailySpendDoc &&
+        "exists" in dailySpendDoc &&
+        dailySpendDoc.exists &&
+        typeof dailySpendDoc.data === "function"
+          ? (dailySpendDoc.data() as Record<string, unknown>)
+          : null;
+      const dailyLedger = parseDailySpendLedger(dailyLedgerData, utcDate);
+      const settlePlan = planDailySpendSettlement(dailyLedger, dailyResData, { actualUsd });
+      if (settlePlan.mutated) {
+        tx.set(dailySpendRef, settlePlan.ledger, { merge: true });
+        if (settlePlan.reservation) {
+          tx.set(dailyReservationRef, settlePlan.reservation);
+        }
+      }
+    }
+
+    if (delta === 0) return { settled: true, delta: 0 };
+
+    const monthlyUsageMap = (orgDoc?.get("monthlyAiUsage") as Record<string, number> | undefined) || {};
     applyCreditDelta(
       tx as never,
       { userRef, orgRef, globalUsageRef },
       {
-        user: (userDoc.get("aiCreditsUsed") as number) || 0,
-        org: (orgDoc.get("aiCreditsUsed") as number) || 0,
+        user: (userDoc?.get("aiCreditsUsed") as number) || 0,
+        org: (orgDoc?.get("aiCreditsUsed") as number) || 0,
         monthly: monthlyUsageMap[yearMonth] ?? 0,
-        pool: (globalDoc.get(pool === "paid" ? "paidCreditsUsed" : "creditsUsed") as number) || 0
+        pool: (globalDoc?.get(pool === "paid" ? "paidCreditsUsed" : "creditsUsed") as number) || 0
       },
       delta,
       yearMonth,
@@ -946,7 +1175,12 @@ export async function settleAiCredit(
     );
     tx.set(
       auditRef,
-      { creditsCharged: weight, settledAt: FieldValue.serverTimestamp(), updatedAt: FieldValue.serverTimestamp() },
+      {
+        creditsCharged: weight,
+        dailySpendUsd: actualUsd,
+        settledAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp()
+      },
       { merge: true }
     );
     return { settled: true, delta };

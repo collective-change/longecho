@@ -36,6 +36,8 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   supportTicketAlerting: { enabled: true, default: true },
   supportOpsBoardSync: { enabled: true, default: true },
   granularRbac: { enabled: true, default: true },
+  fxMarginGuard: { enabled: true, default: true },
+  dailySpendCap: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
