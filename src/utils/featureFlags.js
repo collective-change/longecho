@@ -28,7 +28,8 @@ export const FLAG_DEFINITIONS = {
   supportTicketAlerting: { enabled: true, default: true },
   supportOpsBoardSync: { enabled: true, default: true },
   granularRbac: { enabled: true, default: true },
-  inlineGlossaryDrawer: { enabled: true, default: true }
+  inlineGlossaryDrawer: { enabled: true, default: true },
+  runwayInvariantGuard: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
