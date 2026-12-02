@@ -11,6 +11,13 @@
       align="justify"
     >
       <q-tab name="aiDraft" icon="auto_awesome" :label="$t('tabSmartDraft')" />
+      <q-tab
+        v-if="tensionCoachEnabled"
+        name="tensionCoach"
+        icon="psychology"
+        :label="$t('tabTensionCoach')"
+        data-testid="tab-tension-coach"
+      />
       <q-tab name="manual" icon="edit" :label="$t('tabManualEntry')" />
     </q-tabs>
 
@@ -280,7 +287,12 @@
         </div>
       </q-tab-panel>
 
-      <!-- TAB 2: Manual entry -->
+      <!-- TAB 2: AI Tension Coach -->
+      <q-tab-panel v-if="tensionCoachEnabled" name="tensionCoach" class="q-pa-md">
+        <tension-coach-dialog embedded @close="$emit('close')" />
+      </q-tab-panel>
+
+      <!-- TAB 3: Manual entry -->
       <q-tab-panel name="manual" class="q-pa-md">
         <q-form @submit.prevent="submitForm">
           <q-card-section>
@@ -304,6 +316,8 @@ import { useActionsStore } from "@/store/store-actions";
 import ModalHeader from "@/components/Shared/ModalComponents/ModalHeader.vue";
 import ModalActionTitle from "@/components/Actions/Modals/Shared/ModalActionTitle.vue";
 import ModalButtons from "@/components/Shared/ModalComponents/ModalButtons.vue";
+import TensionCoachDialog from "@/components/Actions/Modals/TensionCoachDialog.vue";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 import {
   requestActionDraft,
   heuristicDraftAction,
@@ -374,6 +388,11 @@ export default {
 
     currentCurrency() {
       return this.currentOrg?.currency || "USD";
+    },
+
+    tensionCoachEnabled() {
+      const orgId = this.currentOrg?.id || this.$route?.params?.orgId;
+      return isFeatureEnabled("aiTensionCoach", { orgId });
     },
 
     factorOptions() {
@@ -532,6 +551,7 @@ export default {
     "modal-header": ModalHeader,
     "modal-action-title": ModalActionTitle,
     "modal-buttons": ModalButtons,
+    "tension-coach-dialog": TensionCoachDialog,
   },
 };
 </script>

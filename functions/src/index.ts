@@ -14,7 +14,8 @@ export {
 } from "./orgMembers";
 export { setAiSettings, disconnectAi, setAiManagers } from "./ai/aiSettings";
 export { draftModel } from "./ai/draftModel";
-export { draftAction } from "./ai/draftAction";
+export { draftAction, proposeTensionActions } from "./ai/draftAction";
+export { refineTension } from "./ai/refineTension";
 export { getAiAllowanceStatus } from "./ai/starterAllowance";
 export {
   sendAcademicVerification,

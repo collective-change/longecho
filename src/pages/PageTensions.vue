@@ -11,14 +11,26 @@
         </div>
       </div>
 
-      <q-btn
-        color="primary"
-        icon="add"
-        unelevated
-        no-caps
-        :label="$t('tensionAddBtn')"
-        @click="openCreateModal"
-      />
+      <div class="row q-gutter-sm">
+        <q-btn
+          v-if="tensionCoachEnabled"
+          color="primary"
+          icon="psychology"
+          outline
+          no-caps
+          :label="$t('tensionCoachBtn')"
+          data-testid="open-tension-coach-btn"
+          @click="showTensionCoach = true"
+        />
+        <q-btn
+          color="primary"
+          icon="add"
+          unelevated
+          no-caps
+          :label="$t('tensionAddBtn')"
+          @click="openCreateModal"
+        />
+      </div>
     </div>
 
     <q-banner
@@ -259,6 +271,9 @@
       :actions="allActions"
       @save="onSaveTension"
     />
+    <q-dialog v-model="showTensionCoach">
+      <tension-coach-dialog @close="showTensionCoach = false" />
+    </q-dialog>
   </q-page>
 </template>
 
@@ -273,17 +288,21 @@ import { deriveTensionState } from "@/core/fsm/machines/tension";
 import { normalizeIdArray } from "@/models/tension";
 import EmptyState from "@/components/Shared/EmptyState.vue";
 import TensionFormModal from "@/components/Tensions/TensionFormModal.vue";
+import TensionCoachDialog from "@/components/Actions/Modals/TensionCoachDialog.vue";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 
 export default {
   name: "PageTensions",
   components: {
     "empty-state": EmptyState,
-    "tension-form-modal": TensionFormModal
+    "tension-form-modal": TensionFormModal,
+    "tension-coach-dialog": TensionCoachDialog
   },
   data() {
     return {
       statusFilter: "all",
       showFormModal: false,
+      showTensionCoach: false,
       editingTension: null
     };
   },
@@ -297,6 +316,9 @@ export default {
     ...pickState(useModelStore, { nodes: "nodesList" }),
     ...pickState(useModelStore, ["currentModel"]),
     ...pickState(useOrgsStore, ["currentOrg"]),
+    tensionCoachEnabled() {
+      return isFeatureEnabled("aiTensionCoach", { orgId: this.currentOrg?.id });
+    },
     allActions() {
       const byId = new Map();
       const lists = [

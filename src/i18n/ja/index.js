@@ -1607,5 +1607,32 @@ export default {
   "playgroundFormulaDesc": "各施策は、直接コストと総負担に対してどれだけの純便益を生み出すかで評価され、少ない投資で大きな成果を生む施策が上位になります。",
   "landingTryPlayground": "プレイグラウンドを試す",
   "Tensions": "テンション",
-  "Tension": "テンション"
+  "Tension": "テンション",
+
+  // AI Tension Coach (todo547)
+  "tensionCoachBtn": "テンションコーチ",
+  "tabTensionCoach": "テンションコーチ",
+  "tensionCoachTitle": "AI テンションコーチ",
+  "tensionCoachStepInput": "課題を入力",
+  "tensionCoachStepConfirm": "構造を確認",
+  "tensionCoachStepProposals": "施策提案",
+  "tensionCoachIntro": "現状の違和感やギャップを入力してください。AI コーチが事実ベース（現状）と理想像（ありたい姿）を整理し、因果モデルのレバレッジに紐づく施策を提案します。",
+  "tensionCoachInputLabel": "どのようなギャップや課題を感じていますか？",
+  "tensionCoachInputPlaceholder": "例：ボランティアの意欲は高いが、調整担当の負担が重く受け入れが追いついていない…",
+  "tensionCoachRefineBtn": "テンションを整理",
+  "tensionCoachConfirmCardTitle": "整理されたテンションの確認・調整",
+  "tensionCoachWhatIsLabel": "現状（What Is）",
+  "tensionCoachWhatCouldBeLabel": "ありたい姿（What Could Be）",
+  "tensionCoachCoreLabel": "コアテンション",
+  "tensionCoachLeveragePointsTitle": "因果グラフ上のレバレッジポイント（クリックで切替）",
+  "tensionCoachEditRawBtn": "入力を編集",
+  "tensionCoachConfirmAndProposeBtn": "確定して施策を提案",
+  "tensionCoachCausalLeverageLabel": "因果レバレッジ",
+  "tensionCoachCustomizeProposal": "提案内容と影響を微調整",
+  "tensionCoachActionAddedBadge": "追加済み",
+  "tensionCoachAddSingleBtn": "シミュレーションに追加",
+  "tensionCoachBackToTensionBtn": "テンション確認に戻る",
+  "tensionCoachAddSelectedBtn": "選択した施策を追加",
+  "tensionCoachHeuristicNotice": "因果モデルの要因マッチングによりオフラインで施策案を生成しました。",
+  "tensionCoachActionsCreatedSuccess": "{count} 件のシミュレーション対応施策を追加しました。"
 };

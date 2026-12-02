@@ -55,6 +55,39 @@ export const DraftActionReplySchema = z.object({
 export type ActionImpactProposal = z.infer<typeof ActionImpactProposalSchema>;
 export type DraftActionReply = z.infer<typeof DraftActionReplySchema>;
 
+export const TensionLeveragePointSchema = z.object({
+  factorSymbol: z.string(),
+  factorName: z.string(),
+  roleInTension: z.string(),
+  leverageRationale: z.string()
+});
+
+export const RefineTensionReplySchema = z.object({
+  whatIs: z.string(),
+  whatCouldBe: z.string(),
+  coreTension: z.string(),
+  coachingNote: z.string(),
+  suggestedLeveragePoints: z.array(TensionLeveragePointSchema)
+});
+
+export const TensionActionCandidateSchema = z.object({
+  id: z.string(),
+  leveragePointSummary: z.string(),
+  targetFactorSymbols: z.array(z.string()),
+  causalPath: z.string(),
+  proposal: DraftActionReplySchema
+});
+
+export const TensionActionCandidatesReplySchema = z.object({
+  summary: z.string(),
+  candidates: z.array(TensionActionCandidateSchema)
+});
+
+export type TensionLeveragePoint = z.infer<typeof TensionLeveragePointSchema>;
+export type RefineTensionReply = z.infer<typeof RefineTensionReplySchema>;
+export type TensionActionCandidate = z.infer<typeof TensionActionCandidateSchema>;
+export type TensionActionCandidatesReply = z.infer<typeof TensionActionCandidatesReplySchema>;
+
 export const DraftReplySchema = z.object({
   kind: z.enum(["questions", "draft"]),
   message: z.string(),

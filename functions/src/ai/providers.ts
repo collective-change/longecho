@@ -6,7 +6,16 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { z } from "zod";
-import { DraftReply, DraftReplySchema, DraftActionReply, DraftActionReplySchema } from "./schema";
+import {
+  DraftReply,
+  DraftReplySchema,
+  DraftActionReply,
+  DraftActionReplySchema,
+  RefineTensionReply,
+  RefineTensionReplySchema,
+  TensionActionCandidatesReply,
+  TensionActionCandidatesReplySchema
+} from "./schema";
 import { isAllowedEndpoint } from "./endpointValidator";
 import { fetchWithRetry, withRetry } from "../retry";
 export { isAllowedEndpoint };
@@ -47,6 +56,16 @@ export interface ActionAdapterResult {
   usage: Usage;
 }
 
+export interface RefineTensionAdapterResult {
+  reply: RefineTensionReply;
+  usage: Usage;
+}
+
+export interface TensionActionCandidatesAdapterResult {
+  reply: TensionActionCandidatesReply;
+  usage: Usage;
+}
+
 // A reply the provider declined to give, or couldn't give in the format.
 import { guardProvider, hostOf } from "./providerResilience";
 
@@ -62,6 +81,8 @@ export class ProviderReplyError extends Error {
 export interface Adapter {
   draft(request: AdapterRequest): Promise<AdapterResult>;
   draftAction(request: { system: string; turns: Turn[] }): Promise<ActionAdapterResult>;
+  refineTension(request: { system: string; turns: Turn[] }): Promise<RefineTensionAdapterResult>;
+  proposeTensionActions(request: { system: string; turns: Turn[] }): Promise<TensionActionCandidatesAdapterResult>;
   test(): Promise<void>;
 }
 
@@ -186,6 +207,23 @@ class AnthropicAdapter implements Adapter {
     return { reply: parseActionReply(text), usage };
   }
 
+  async refineTension(request: { system: string; turns: Turn[] }): Promise<RefineTensionAdapterResult> {
+    const { text, usage } = await this.complete(request, 8000, zodOutputFormat(RefineTensionReplySchema));
+    return { reply: parseRefineTensionReply(text), usage };
+  }
+
+  async proposeTensionActions(request: {
+    system: string;
+    turns: Turn[];
+  }): Promise<TensionActionCandidatesAdapterResult> {
+    const { text, usage } = await this.complete(
+      request,
+      24000,
+      zodOutputFormat(TensionActionCandidatesReplySchema)
+    );
+    return { reply: parseTensionActionCandidatesReply(text), usage };
+  }
+
   async test(): Promise<void> {
     try {
       await this.client.models.retrieve(this.model);
@@ -298,6 +336,23 @@ class OpenAiCompatibleAdapter implements Adapter {
     return { reply: parseActionReply(text), usage };
   }
 
+  async refineTension(request: { system: string; turns: Turn[] }): Promise<RefineTensionAdapterResult> {
+    const { text, usage } = await this.complete(request, "refine_tension_reply", RefineTensionReplySchema);
+    return { reply: parseRefineTensionReply(text), usage };
+  }
+
+  async proposeTensionActions(request: {
+    system: string;
+    turns: Turn[];
+  }): Promise<TensionActionCandidatesAdapterResult> {
+    const { text, usage } = await this.complete(
+      request,
+      "tension_action_candidates_reply",
+      TensionActionCandidatesReplySchema
+    );
+    return { reply: parseTensionActionCandidatesReply(text), usage };
+  }
+
   async test(): Promise<void> {
     await this.post("/chat/completions", {
       model: this.model,
@@ -334,4 +389,12 @@ export function parseReply(text: string): DraftReply {
 
 export function parseActionReply(text: string): DraftActionReply {
   return parseStructured(text, DraftActionReplySchema);
+}
+
+export function parseRefineTensionReply(text: string): RefineTensionReply {
+  return parseStructured(text, RefineTensionReplySchema);
+}
+
+export function parseTensionActionCandidatesReply(text: string): TensionActionCandidatesReply {
+  return parseStructured(text, TensionActionCandidatesReplySchema);
 }

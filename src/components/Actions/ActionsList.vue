@@ -26,6 +26,17 @@
             :label="$t('Add action')"
             @click="showAddAction = true"
           />
+          <q-btn
+            v-if="tensionCoachEnabled"
+            color="primary"
+            icon="psychology"
+            outline
+            no-caps
+            :disable="loading"
+            :label="$t('tensionCoachBtn')"
+            data-testid="open-tension-coach-btn"
+            @click="showTensionCoach = true"
+          />
           <calculator-ui
             calculationType="actions"
             :buttonLabel="$t('Recalculate')"
@@ -197,6 +208,9 @@
     <q-dialog v-model="showAddAction">
       <add-action @close="showAddAction = false" />
     </q-dialog>
+    <q-dialog v-model="showTensionCoach">
+      <tension-coach-dialog @close="showTensionCoach = false" />
+    </q-dialog>
     <decision-brief-modal
       v-model="showDecisionBrief"
       :initialActions="selectedActionsForBrief"
@@ -229,6 +243,7 @@ import {
   getUserPhotoURL,
 } from "@/utils/util-getUserDetails";
 import AddAction from "@/components/Actions/Modals/AddAction.vue";
+import TensionCoachDialog from "@/components/Actions/Modals/TensionCoachDialog.vue";
 import DecisionBriefModal from "@/components/Actions/Modals/DecisionBriefModal.vue";
 import ExplainRankingModal from "@/components/Actions/Modals/ExplainRankingModal.vue";
 import PortfolioOptimizerModal from "@/components/Actions/Modals/PortfolioOptimizerModal.vue";
@@ -237,6 +252,7 @@ import SelectUser from "@/components/Users/SelectUser.vue";
 import SelectActionStates from "@/components/Actions/SelectActionStates.vue";
 import EmptyState from "@/components/Shared/EmptyState.vue";
 import { getDualLanguageDisplay } from "@/utils/crossLingual";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 
 function getRelationshipsDisplay(row) {
   let relationships = [];
@@ -253,6 +269,7 @@ function getRelationshipsDisplay(row) {
 export default {
   components: {
     "add-action": AddAction,
+    "tension-coach-dialog": TensionCoachDialog,
     "decision-brief-modal": DecisionBriefModal,
     "explain-ranking-modal": ExplainRankingModal,
     "portfolio-optimizer-modal": PortfolioOptimizerModal,
@@ -265,6 +282,7 @@ export default {
   data() {
     return {
       showAddAction: false,
+      showTensionCoach: false,
       showDecisionBrief: false,
       showExplainRanking: false,
       showPortfolioOptimizer: false,
@@ -294,6 +312,9 @@ export default {
     ...pickState(useUiStore, ["selectedActionId"]),
     ...pickState(useOrgsStore, ["currentOrg"]),
     ...pickState(useUsersStore, { currentOrgUsers: "orgUsers" }),
+    tensionCoachEnabled() {
+      return isFeatureEnabled("aiTensionCoach", { orgId: this.currentOrg?.id });
+    },
     hasMoreActionsToLoad() {
       return (
         typeof this.matchingActionsTotalCount === "number" &&

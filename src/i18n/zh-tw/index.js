@@ -1929,5 +1929,32 @@ export default {
   tensionCountBadge: "已連結 {count} 項",
   tensionAllFilter: "全部",
   tensionFilterByLabel: "依狀態篩選",
-  tensionDeleteConfirm: "確定要刪除此組織張力嗎？已連結的行動將被保留並解除關聯。"
+  tensionDeleteConfirm: "確定要刪除此組織張力嗎？已連結的行動將被保留並解除關聯。",
+
+  // AI Tension Coach (todo547)
+  tensionCoachBtn: "張力教練",
+  tabTensionCoach: "張力教練",
+  tensionCoachTitle: "AI 張力教練",
+  tensionCoachStepInput: "描述張力",
+  tensionCoachStepConfirm: "確認拆解",
+  tensionCoachStepProposals: "行動提案",
+  tensionCoachIntro: "描述目前感到卡關或失衡的狀況，AI 教練會幫您區分事實基準（現況）與願景潛力（應然），並連結至因果圖槓桿點。",
+  tensionCoachInputLabel: "您察覺到什麼張力或落差？",
+  tensionCoachInputPlaceholder: "例如：志工參與熱情很高，但協調人力負荷過重導致新進培訓緩慢，社區服務仍有缺口……",
+  tensionCoachRefineBtn: "精煉張力",
+  tensionCoachConfirmCardTitle: "確認或微調精煉後的張力",
+  tensionCoachWhatIsLabel: "現況（事實基準）",
+  tensionCoachWhatCouldBeLabel: "願景（潛力方向）",
+  tensionCoachCoreLabel: "核心張力陳述",
+  tensionCoachLeveragePointsTitle: "因果圖槓桿因素（點擊可切換選取）",
+  tensionCoachEditRawBtn: "修改原始描述",
+  tensionCoachConfirmAndProposeBtn: "確認並生成行動方案",
+  tensionCoachCausalLeverageLabel: "因果槓桿",
+  tensionCoachCustomizeProposal: "調整提案與因素影響",
+  tensionCoachActionAddedBadge: "已加入",
+  tensionCoachAddSingleBtn: "加入模擬",
+  tensionCoachBackToTensionBtn: "返回張力確認",
+  tensionCoachAddSelectedBtn: "加入已選行動",
+  tensionCoachHeuristicNotice: "已依據因果模型因素關聯生成離線張力教練建議。",
+  tensionCoachActionsCreatedSuccess: "已從張力教練加入 {count} 項可模擬行動方案。"
 };
