@@ -722,6 +722,14 @@ export default {
 
       try {
         const actions = this.chartableActions;
+        if (
+          this.hoveredAction &&
+          !actions.some((a) => String(a.id) === String(this.hoveredAction.id))
+        ) {
+          this.hoveredAction = null;
+          this.hoveredNodePosition = null;
+          this.clearHighlights();
+        }
         const scales = this.buildScales(actions);
         this.updateAxisAndGrid(scales.xScale, scales.yScale);
 
@@ -964,23 +972,47 @@ body.body--dark .actions-matrix-container {
     --matrix-axis-stroke: rgba(148, 163, 184, 0.28);
     --matrix-axis-text: #94a3b8;
     --matrix-axis-label: #cbd5e1;
+
     --matrix-hl-start: rgba(52, 211, 153, 0.16);
     --matrix-hl-end: rgba(20, 184, 166, 0.03);
     --matrix-hl-label: #34d399;
     --matrix-quad-muted: rgba(30, 41, 59, 0.28);
+
+    --matrix-node-glass-start: rgba(56, 189, 248, 0.38);
+    --matrix-node-glass-mid: rgba(45, 212, 191, 0.24);
+    --matrix-node-glass-end: rgba(16, 185, 129, 0.3);
+    --matrix-node-hover-start: rgba(125, 211, 252, 0.56);
+    --matrix-node-hover-mid: rgba(52, 211, 153, 0.38);
+    --matrix-node-hover-end: rgba(20, 184, 166, 0.48);
+    --matrix-node-selected-start: rgba(96, 165, 250, 0.62);
+    --matrix-node-selected-mid: rgba(56, 189, 248, 0.45);
+    --matrix-node-selected-end: rgba(45, 212, 191, 0.54);
+
     --matrix-node-stroke: rgba(94, 234, 212, 0.65);
     --matrix-node-hover-stroke: #38bdf8;
     --matrix-node-selected-stroke: #60a5fa;
     --matrix-node-rim-stroke: rgba(255, 255, 255, 0.34);
+    --matrix-node-halo-fill: rgba(56, 189, 248, 0.24);
+    --matrix-node-selected-halo: rgba(96, 165, 250, 0.32);
+
     --matrix-link-stroke: rgba(148, 163, 184, 0.48);
     --matrix-link-arrow: rgba(148, 163, 184, 0.7);
     --matrix-link-active-stroke: #38bdf8;
     --matrix-link-active-arrow: #38bdf8;
+
     --matrix-card-bg: rgba(15, 23, 42, 0.84);
     --matrix-card-border: rgba(148, 163, 184, 0.26);
+    --matrix-card-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.05);
     --matrix-card-title: #f8fafc;
     --matrix-card-label: #94a3b8;
     --matrix-card-value: #f1f5f9;
+    --matrix-card-divider: rgba(148, 163, 184, 0.16);
+    --matrix-badge-hl-bg: rgba(16, 185, 129, 0.22);
+    --matrix-badge-hl-text: #6ee7b7;
+    --matrix-dep-blocks-bg: rgba(56, 189, 248, 0.18);
+    --matrix-dep-blocks-text: #7dd3fc;
+    --matrix-dep-blocked-bg: rgba(251, 191, 36, 0.18);
+    --matrix-dep-blocked-text: #fcd34d;
   }
 }
 
@@ -1063,6 +1095,13 @@ body.body--dark .actions-matrix-container {
   opacity: 0.9;
 }
 
+.matrix-bg-layer:not(.quad-matrix-enabled) .quadrant-rect,
+.matrix-bg-layer:not(.quad-matrix-enabled) .quadrant-divider,
+.matrix-bg-layer:not(.quad-matrix-enabled) .quadrant-label-hl,
+.matrix-bg-layer:not(.quad-matrix-enabled) .matrix-grid {
+  display: none;
+}
+
 /* Axes */
 .axes-layer .axis path,
 .axes-layer .axis line {
@@ -1090,6 +1129,11 @@ body.body--dark .actions-matrix-container {
   transition: stroke 0.2s ease, stroke-width 0.2s ease, opacity 0.2s ease;
 }
 
+.blockingLink.notBlocking {
+  stroke-dasharray: 4 4;
+  opacity: 0.65;
+}
+
 .blockingLink-hit {
   stroke: transparent;
   stroke-width: 12px;
@@ -1108,6 +1152,7 @@ body.body--dark .actions-matrix-container {
 .blocking-link-group.is-highlighted .blockingLink {
   stroke: var(--matrix-link-active-stroke);
   stroke-width: 2.25px;
+  stroke-dasharray: none;
   filter: url(#nodeAmbientGlow);
   opacity: 1;
 }
@@ -1130,6 +1175,8 @@ body.body--dark .actions-matrix-container {
   fill: var(--matrix-node-halo-fill);
   opacity: 0;
   pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
   transition: opacity 0.22s ease, transform 0.22s ease;
 }
 
@@ -1138,6 +1185,8 @@ body.body--dark .actions-matrix-container {
   stroke: var(--matrix-node-stroke);
   stroke-width: 1px;
   outline: none;
+  transform-box: fill-box;
+  transform-origin: center;
   transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.2s ease, stroke-width 0.2s ease;
 }
 
@@ -1146,6 +1195,8 @@ body.body--dark .actions-matrix-container {
   stroke: var(--matrix-node-rim-stroke);
   stroke-width: 0.85px;
   pointer-events: none;
+  transform-box: fill-box;
+  transform-origin: center;
 }
 
 .action-node:hover .bubble,

@@ -19,6 +19,11 @@ import {
   computeFloatingCardPosition,
   extractActionMetrics
 } from "@/utils/actionsMatrixGeometry";
+import {
+  FLAG_DEFINITIONS,
+  initFeatureFlags,
+  resetFeatureFlags
+} from "@/utils/featureFlags";
 
 const { Quasar } = All;
 const components = Object.fromEntries(
@@ -524,5 +529,106 @@ describe("ActionsChart.vue — Aesthetic Overhaul (todo568)", () => {
     };
 
     expect(visualHarness).toMatchSnapshot();
+  });
+
+  it("AC3: highlights endpoint nodes and active flowpath directly when hovering a link group", async () => {
+    const scenario = buildSampleScenario();
+    const { wrapper } = mountActionsChart({
+      actions: scenario.actions,
+      relationships: scenario.relationships
+    });
+
+    const linkGroups = wrapper.findAll("g.blocking-link-group");
+    const targetLink = linkGroups.find((g) =>
+      g.find('path.blockingLink[data-blocker-id="act-hl"]').exists()
+    );
+    const otherLink = linkGroups.find((g) =>
+      g.find('path.blockingLink[data-blocker-id="act-qt"]').exists()
+    );
+
+    await targetLink.trigger("mouseenter");
+
+    expect(targetLink.classes()).toContain("is-highlighted");
+    expect(targetLink.find("path.blockingLink").attributes("marker-end")).toBe(
+      "url(#flowArrowActive)"
+    );
+    expect(otherLink.classes()).toContain("is-dimmed");
+
+    const findNode = (id) =>
+      wrapper
+        .findAll("g.action-node")
+        .find((g) => g.find(`circle.bubble[data-action-id="${id}"]`).exists());
+
+    expect(findNode("act-hl").classes()).toContain("is-neighbor");
+    expect(findNode("act-sb").classes()).toContain("is-neighbor");
+    expect(findNode("act-qt").classes()).toContain("is-dimmed");
+    expect(findNode("act-lp").classes()).toContain("is-dimmed");
+
+    await targetLink.trigger("mouseleave");
+
+    expect(targetLink.classes()).not.toContain("is-highlighted");
+    expect(targetLink.find("path.blockingLink").attributes("marker-end")).toBe("url(#flowArrow)");
+    expect(otherLink.classes()).not.toContain("is-dimmed");
+    expect(findNode("act-hl").classes()).not.toContain("is-neighbor");
+    expect(findNode("act-qt").classes()).not.toContain("is-dimmed");
+  });
+
+  it("AC4: clears stale hover card and highlight state when hovered action is removed", async () => {
+    const scenario = buildSampleScenario();
+    const { wrapper, actionsStore } = mountActionsChart({
+      actions: scenario.actions,
+      relationships: scenario.relationships
+    });
+
+    const hlGroup = wrapper
+      .findAll("g.action-node")
+      .find((g) => g.find('circle.bubble[data-action-id="act-hl"]').exists());
+    await hlGroup.trigger("mouseenter");
+    expect(wrapper.find('[data-testid="actions-matrix-hover-card"]').exists()).toBe(true);
+
+    actionsStore.$patch({
+      matchingActions: scenario.actions
+        .filter((a) => a.id !== "act-hl")
+        .map((a) => ({ ...a, blockerActionIds: [], blockeeActionIds: [] }))
+    });
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('[data-testid="actions-matrix-hover-card"]').exists()).toBe(false);
+    expect(wrapper.findAll("g.action-node.is-dimmed")).toHaveLength(0);
+    expect(wrapper.findAll("g.blocking-link-group.is-dimmed")).toHaveLength(0);
+  });
+
+  it("AC5: gates quad-matrix background layer behind actionsMatrixRedesign feature flag", () => {
+    const scenario = buildSampleScenario();
+    try {
+      initFeatureFlags({
+        flags: {
+          ...FLAG_DEFINITIONS,
+          actionsMatrixRedesign: { enabled: false, default: false }
+        }
+      });
+
+      const disabledMount = mountActionsChart({
+        actions: scenario.actions,
+        relationships: scenario.relationships,
+        org: scenario.org
+      });
+      expect(
+        disabledMount.wrapper.find("g.matrix-bg-layer").classes()
+      ).not.toContain("quad-matrix-enabled");
+
+      resetFeatureFlags();
+
+      const enabledMount = mountActionsChart({
+        actions: scenario.actions,
+        relationships: scenario.relationships,
+        org: scenario.org
+      });
+      expect(enabledMount.wrapper.find("g.matrix-bg-layer").classes()).toContain(
+        "quad-matrix-enabled"
+      );
+    } finally {
+      resetFeatureFlags();
+    }
   });
 });
