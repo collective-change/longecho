@@ -136,8 +136,10 @@ export function evaluateDomAuditReport(snapshot, rules = {}) {
   }
 
   if (viewportWidth > 0 && horizontalOverflowPx > maxOverflowPx) {
+    const offenders = Array.isArray(data.overflowOffenders) ? data.overflowOffenders : [];
+    const offenderSuffix = offenders.length > 0 ? `; offenders: ${offenders.join(", ")}` : "";
     violations.push(
-      `Horizontal overflow detected: scrollWidth=${scrollWidth}px exceeds viewportWidth=${viewportWidth}px by ${horizontalOverflowPx}px (limit ${maxOverflowPx}px)`
+      `Horizontal overflow detected: scrollWidth=${scrollWidth}px exceeds viewportWidth=${viewportWidth}px by ${horizontalOverflowPx}px (limit ${maxOverflowPx}px)${offenderSuffix}`
     );
   }
 
@@ -289,15 +291,35 @@ export async function collectFullScreenDomSnapshot(
 
       const docEl = document.documentElement;
       const bodyText = document.body ? document.body.innerText.trim() : "";
+      const scrollWidth = docEl ? docEl.scrollWidth : window.innerWidth;
+      const overflowOffenders = [];
+      if (scrollWidth > window.innerWidth) {
+        for (const el of Array.from(document.querySelectorAll("*"))) {
+          if (overflowOffenders.length >= 5) break;
+          const rect = el.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0 && rect.right > window.innerWidth + 1) {
+            const tag = el.tagName ? el.tagName.toLowerCase() : "el";
+            const idPart = el.id ? `#${el.id}` : "";
+            const cls =
+              typeof el.className === "string" && el.className.trim()
+                ? `.${el.className.trim().split(/\s+/).slice(0, 2).join(".")}`
+                : "";
+            overflowOffenders.push(
+              `${tag}${idPart}${cls} (right=${Math.round(rect.right)}px, width=${Math.round(rect.width)}px)`
+            );
+          }
+        }
+      }
 
       return {
         viewportWidth: window.innerWidth,
         viewportHeight: window.innerHeight,
-        scrollWidth: docEl ? docEl.scrollWidth : window.innerWidth,
+        scrollWidth,
         scrollHeight: docEl ? docEl.scrollHeight : window.innerHeight,
         bodyTextLength: bodyText.length,
         landmarkFound,
         brokenImages,
+        overflowOffenders,
         requiredSelectors: requiredResults,
         forbiddenSelectors: forbiddenResults
       };

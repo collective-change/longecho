@@ -206,9 +206,10 @@ test.describe("todo541: Funder Persona Journey (External Stakeholder Viewer & Gr
       pageErrors: errorCollector.getErrors()
     });
 
-    await page.goto("/m/sample-food-bank", { waitUntil: "load" });
+    await page.goto("/m/sample", { waitUntil: "load" });
     await expect(page.locator(".dossier-header")).toBeVisible({ timeout: 15000 });
-    await expect(page.locator(".dossier-table")).toBeVisible({ timeout: 15000 });
+    const actionsTable = page.locator(".dossier-table").first();
+    await expect(actionsTable).toBeVisible({ timeout: 15000 });
 
     const dossierBadge = page
       .locator(".q-badge")
@@ -216,7 +217,7 @@ test.describe("todo541: Funder Persona Journey (External Stakeholder Viewer & Gr
       .first();
     await expect(dossierBadge).toBeVisible({ timeout: 15000 });
 
-    const rankedRows = page.locator(".dossier-table tbody tr");
+    const rankedRows = actionsTable.locator("tbody tr");
     expect(await rankedRows.count()).toBeGreaterThan(0);
     await expect(page.locator(".factor-sandbox-item").first()).toBeVisible({ timeout: 15000 });
 

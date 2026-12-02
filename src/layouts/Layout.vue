@@ -565,7 +565,7 @@ export default {
   created() {
     this.bindPublicData();
     let orgId = this.$route.params.orgId;
-    if (orgId) {
+    if (orgId && this.loggedIn) {
       this.bindMinimalOrgRelatedData(orgId);
     }
 
@@ -606,14 +606,20 @@ export default {
   },
   watch: {
     loggedIn(isLoggedIn) {
-      if (isLoggedIn) this.bindPublicData();
+      if (isLoggedIn) {
+        this.bindPublicData();
+        const orgId = this.$route?.params?.orgId;
+        if (orgId) {
+          this.bindMinimalOrgRelatedData(orgId);
+        }
+      }
     },
 
     $route(newRoute, oldRoute) {
       let newOrgId = "orgId" in newRoute.params ? newRoute.params.orgId : "";
       let oldOrgId = "orgId" in oldRoute.params ? oldRoute.params.orgId : "";
 
-      if (newOrgId != oldOrgId && newOrgId !== "") {
+      if (newOrgId != oldOrgId && newOrgId !== "" && this.loggedIn) {
         this.bindMinimalOrgRelatedData(newOrgId);
       }
       if (newOrgId == "") {
@@ -678,9 +684,12 @@ export default {
 
     currentOrg(newCurrentOrg, oldCurrentOrg) {
       if (newCurrentOrg) {
+        const newLen = Array.isArray(newCurrentOrg.users) ? newCurrentOrg.users.length : 0;
+        const oldLen = Array.isArray(oldCurrentOrg?.users) ? oldCurrentOrg.users.length : -1;
         if (
           oldCurrentOrg == null ||
-          newCurrentOrg.users.length != oldCurrentOrg.users.length
+          newCurrentOrg.id !== oldCurrentOrg.id ||
+          newLen !== oldLen
         ) {
           useUsersStore(this.$pinia).bindCurrentOrgUsers(newCurrentOrg.id);
         }

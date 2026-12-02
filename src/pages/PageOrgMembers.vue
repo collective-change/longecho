@@ -7,7 +7,7 @@
       <!-- Workspace Tier & Seat Capacity Meter -->
       <q-card flat bordered class="q-mb-lg bg-grey-1" data-test="seat-usage-card">
         <q-card-section class="q-pb-sm">
-          <div class="row items-center justify-between no-wrap">
+          <div class="row items-center justify-between q-col-gutter-sm">
             <div class="row items-center q-gutter-sm">
               <q-avatar size="36px" color="blue-1" text-color="primary" icon="workspace_premium" />
               <div>
@@ -206,7 +206,7 @@
               {{ member.displayName || member.email }}
               <span v-if="member.id == userId" class="text-grey-7">({{ $t("you") }})</span>
             </q-item-label>
-            <q-item-label caption>{{ member.email }}</q-item-label>
+            <q-item-label caption class="ellipsis">{{ member.email }}</q-item-label>
           </q-item-section>
           <q-item-section side>
             <div class="row items-center q-gutter-sm no-wrap">

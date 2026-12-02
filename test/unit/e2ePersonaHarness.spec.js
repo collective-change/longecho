@@ -162,14 +162,19 @@ describe("todo541: E2E Multi-Role Persona & Full-Screen DOM Validation Harness",
       expect(mobileReport.metrics.horizontalOverflowPx).toBe(0);
     });
 
-    it("flags horizontal viewport overflow on Desktop or Mobile", () => {
+    it("flags horizontal viewport overflow on Desktop or Mobile and reports offenders", () => {
       const report = evaluateDomAuditReport(
-        { ...cleanMobileSnapshot, scrollWidth: 460 },
+        {
+          ...cleanMobileSnapshot,
+          scrollWidth: 460,
+          overflowOffenders: ["svg#actionsChartSvg (right=1000px, width=1000px)"]
+        },
         { maxOverflowPx: 2 }
       );
       expect(report.ok).toBe(false);
       expect(report.metrics.horizontalOverflowPx).toBe(70);
       expect(report.violations.some((v) => v.includes("Horizontal overflow"))).toBe(true);
+      expect(report.violations.some((v) => v.includes("svg#actionsChartSvg"))).toBe(true);
     });
 
     it("flags broken visible images, missing landmarks, empty body text, and pageerrors", () => {
@@ -266,6 +271,7 @@ describe("todo541: E2E Multi-Role Persona & Full-Screen DOM Validation Harness",
       const cfoAction = byPath[`actions/${E2E_CFO_ACTION_ID}`];
       expect(cfoAction.orgId).toBe(E2E_ORG_ID);
       expect(cfoAction.actionMchState.value).toBe("to_approve");
+      expect(cfoAction.ownDirectCost).toBe(50000);
       expect(cfoAction.actionLeverage).toBeGreaterThan(0);
       expect(Number.isFinite(cfoAction.totalRoi)).toBe(true);
 
@@ -318,6 +324,34 @@ describe("todo541: E2E Multi-Role Persona & Full-Screen DOM Validation Harness",
       expect(match).not.toBeNull();
       expect(match[1]).toContain("flex-wrap: wrap");
       expect(match[1]).toContain("max-width: calc(100% - 24px)");
+    });
+
+    it("guards against strict-mode dossier locator regressions and responsive SVG/page overflow", () => {
+      const root = process.cwd();
+      const spec = fs.readFileSync(path.join(root, "test/e2e/user-funnel.spec.js"), "utf8");
+      expect(spec).toContain('page.locator(".dossier-table").first()');
+      expect(spec).not.toContain('page.locator(".dossier-table tbody tr")');
+
+      const actionsChart = fs.readFileSync(
+        path.join(root, "src/components/Actions/ActionsChart.vue"),
+        "utf8"
+      );
+      expect(actionsChart).toContain('"viewBox"');
+      expect(actionsChart).toContain('"max-width", "100%"');
+      expect(actionsChart).toContain("getDirectCost");
+
+      const responsify = fs.readFileSync(
+        path.join(root, "src/utils/util-responsify-svg.js"),
+        "utf8"
+      );
+      expect(responsify).toContain('"preserveAspectRatio"');
+      expect(responsify).not.toContain("perserveAspectRatio");
+
+      const membersPage = fs.readFileSync(
+        path.join(root, "src/pages/PageOrgMembers.vue"),
+        "utf8"
+      );
+      expect(membersPage).not.toContain('class="row items-center justify-between no-wrap"');
     });
   });
 });

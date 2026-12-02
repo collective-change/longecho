@@ -262,6 +262,7 @@ export function buildE2eSeedPlan({ viewer, cfo, funder }) {
         effortCostPerHrType: "use_average",
         effortCostNodeId: null,
         customEffortCostPerHr: null,
+        ownDirectCost: 50000,
         totalDirectCost: 50000,
         outstandingDirectCosts: 50000,
         marginalTotalBenefitNpv: 420000,

@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { mount } from "@vue/test-utils";
 import * as All from "quasar";
 import { createPinia, setActivePinia } from "pinia";
@@ -18,7 +18,11 @@ const components = Object.fromEntries(
   Object.entries(All).filter(([, v]) => v && v.name && typeof v.setup === "function")
 );
 
-function mountHeader(org = { id: "test-org", name: "Riverside Food Bank (sample)", nameSlug: "riverside" }, loggedIn = true) {
+function mountHeader(
+  org = { id: "test-org", name: "Riverside Food Bank (sample)", nameSlug: "riverside" },
+  loggedIn = true,
+  spies = {}
+) {
   // Only the stores Layout.vue reads are seeded; Firestore bind/unbind actions are
   // stubbed (the old Vuex mock either resolved them or left them undefined = no-op).
   const store = createPinia();
@@ -27,11 +31,11 @@ function mountHeader(org = { id: "test-org", name: "Riverside Food Bank (sample)
   Object.assign(useUsersStore(store), {
     bindCurrentUser: () => Promise.resolve(),
     unbindCurrentUser: () => {},
-    bindCurrentOrgUsers: () => Promise.resolve()
+    bindCurrentOrgUsers: spies.bindCurrentOrgUsers || (() => Promise.resolve())
   });
   useOrgsStore(store).$patch({ currentOrg: org, orgs: org ? [org] : [] });
   Object.assign(useOrgsStore(store), {
-    bindCurrentOrg: () => Promise.resolve(),
+    bindCurrentOrg: spies.bindCurrentOrg || (() => Promise.resolve()),
     unbindCurrentOrg: () => {}
   });
   useModelStore(store).$patch({ currentModel: { id: "model-1", name: "Baseline" }, nodes: [] });
@@ -158,5 +162,32 @@ describe("Layout Header (MIPA-7)", () => {
     orgsStore.bindCurrentOrg = () => Promise.reject(new Error("Missing or insufficient permissions"));
 
     await expect(wrapper.vm.bindMinimalOrgRelatedData("org-external")).resolves.toBeNull();
+  });
+
+  it("todo541: defers bindCurrentOrg until authStore.loggedIn becomes true on direct org route load", async () => {
+    const bindCurrentOrg = vi.fn(() => Promise.resolve());
+    const wrapper = mountHeader(null, false, { bindCurrentOrg });
+
+    expect(bindCurrentOrg).not.toHaveBeenCalled();
+
+    const authStore = useAuthStore();
+    authStore.$patch({ loggedIn: true });
+    await wrapper.vm.$nextTick();
+
+    expect(bindCurrentOrg).toHaveBeenCalledTimes(1);
+    expect(bindCurrentOrg).toHaveBeenCalledWith("test-org");
+  });
+
+  it("todo541: rebinds org users when currentOrg switches to a different org with the same member count", async () => {
+    const bindCurrentOrgUsers = vi.fn(() => Promise.resolve());
+    const orgA = { id: "org-a", name: "Org A", nameSlug: "org-a", users: ["u1", "u2"] };
+    const orgB = { id: "org-b", name: "Org B", nameSlug: "org-b", users: ["u3", "u4"] };
+    const wrapper = mountHeader(orgA, true, { bindCurrentOrgUsers });
+
+    const orgsStore = useOrgsStore();
+    orgsStore.currentOrg = orgB;
+    await wrapper.vm.$nextTick();
+
+    expect(bindCurrentOrgUsers).toHaveBeenCalledWith("org-b");
   });
 });
