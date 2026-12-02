@@ -19,7 +19,7 @@ import {
   resetSupportPipelineBreakers,
   SupportTicketRecord
 } from "./supportIntake";
-import { AlertPayload, AlertResult, formatAlertMessage } from "../monitoring/alerting";
+import { ALERT_THRESHOLDS, AlertPayload, AlertResult, formatAlertMessage } from "../monitoring/alerting";
 import {
   OPS_ITEMS_COLLECTION,
   OPS_BOARD_CARDS_COLLECTION,
@@ -621,4 +621,46 @@ test("feature flags gate alert dispatch and ops board sync without breaking tick
   assert.equal(alerts.length, 0);
   assert.equal((await mem.doc(`${SUPPORT_TICKETS_COLLECTION}/${res.ticketId}`).get()).exists, true);
   assert.equal((await readBackOpsCounts(db)).items, 0);
+});
+
+test("handleSubmitSupportTicket invokes default dispatchProductionAlert with ticket details when no custom alertDispatcher is injected", async () => {
+  const mem = new InMemoryFirestore();
+  const db = mem as unknown as Firestore;
+  await mem.doc("orgs/org-growth").set({ subscriptionTier: "growth" });
+
+  const fixedNow = Date.UTC(2026, 11, 2, 8, 30, 0);
+  const expectedChannel = process.env.HERMES_ALERT_CHANNEL || ALERT_THRESHOLDS.DEFAULT_HERMES_ALERT_CHANNEL;
+
+  const res = await handleSubmitSupportTicket(
+    makeSupportRequest({
+      subject: "CSV import drops negative values",
+      category: "defect",
+      message: "Importing a CSV with negative deltas drops those rows silently.",
+      orgId: "org-growth"
+    }),
+    {
+      db,
+      now: () => fixedNow,
+      skipAlertFirestore: true
+    }
+  );
+
+  assert.equal(res.success, true);
+  assert.equal(res.tier, "growth");
+  assert.equal(res.responseHours, 24);
+  assert.equal(res.responseGuaranteed, true);
+  assert.equal(res.slaDueIso, new Date(fixedNow + 24 * 3600 * 1000).toISOString());
+  assert.equal(res.alertDispatched, true);
+  assert.equal(res.alertChannel, expectedChannel);
+  assert.equal(res.boardFiled, true);
+  assert.ok(res.boardTaskId?.startsWith("sup_TICK-"));
+
+  const ticketDoc = await mem.doc(`${SUPPORT_TICKETS_COLLECTION}/${res.ticketId}`).get();
+  assert.equal(ticketDoc.exists, true);
+  const ticketData = ticketDoc.data()!;
+  assert.equal(ticketData.alertDispatched, true);
+  assert.equal(ticketData.alertChannel, expectedChannel);
+  assert.equal(ticketData.opsCardCode, res.boardTaskId);
+  assert.equal(ticketData.responseExpectationHours, 24);
+  assert.equal(ticketData.slaDueIso, res.slaDueIso);
 });
