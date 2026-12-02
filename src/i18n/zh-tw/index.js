@@ -1425,6 +1425,11 @@ export default {
   dossierFeedbackTitle: "系統結構動力學與基模診斷",
   dossierFeedbackDesc: "偵測到 {reinforcing} 個增強型飛輪迴路與 {balancing} 個調節型平衡迴路。",
   shareLinkCopiedToast: "公開決策檔案連結已複製至剪貼簿。",
+  dossierNotFoundTitle: "找不到此決策檔案，或檔案為非公開",
+  dossierNotFoundDesc: "此策略決策檔案可能不存在，或尚未開放公開檢視。若您是該組織成員，請登入後查看；或者您可以直接探索互動式範例決策檔案。",
+  dossierNotFoundViewSampleBtn: "探索範例決策檔案",
+  dossierNotFoundSignInBtn: "登入",
+  dossierNotFoundHomeBtn: "返回首頁",
 
   // Starter AI Allowance
   aiStarterAllowanceTitle: "已啟用先導 AI 免費額度",

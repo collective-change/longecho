@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
+import { reactive } from "vue";
 import { mount, flushPromises } from "@vue/test-utils";
 import * as All from "quasar";
 import { createI18n } from "vue-i18n";
@@ -45,22 +46,25 @@ vi.mock("firebase/firestore", () => ({
   }))
 }));
 
-function mountDossier(locale = "en-us") {
+function mountDossier(locale = "en-us", modelId = "test-model-public", { missingKeys = null } = {}) {
+  const i18n = createI18n({
+    legacy: true,
+    locale,
+    messages,
+    ...(missingKeys ? { missing: (_loc, key) => missingKeys.push(key) } : {})
+  });
   return mount(PageModelDossier, {
     global: {
-      plugins: [
-        [Quasar, { components }],
-        createI18n({ legacy: true, locale, messages })
-      ],
+      plugins: [[Quasar, { components }], i18n],
       mocks: {
-        $route: { params: { modelId: "test-model-public" } }
+        $route: reactive({ params: { modelId } })
       },
       stubs: {
         "q-page": { template: "<div class='q-page'><slot /></div>" },
         "q-slider": { props: ["modelValue"], template: "<input type='range' class='q-slider' />" },
         "q-table": {
           props: ["rows", "columns"],
-          template: "<div class='q-table'><slot name='body-cell-leverage' :value='3.45' /></div>"
+          template: "<div class='q-table'><div v-for='r in rows' :key='r.id'>{{ r.title }}</div><slot name='body-cell-leverage' :value='3.45' /></div>"
         }
       }
     }
@@ -261,32 +265,15 @@ describe("PageModelDossier.vue", () => {
     expect(cfCol.field(ranked[1])).toBe("declared");
   });
 
-  it("MIPA-60: falls back to localized English sample model when model document is absent", async () => {
+  it("MIPA-60 / todo542: /m/sample explicitly loads localized English sample model without reading Firestore", async () => {
     const missingKeys = [];
-    const i18n = createI18n({
-      legacy: true,
-      locale: "en-us",
-      messages,
-      missing: (_loc, key) => missingKeys.push(key)
-    });
-    getDoc.mockResolvedValueOnce({ exists: () => false, id: "missing-model", data: () => undefined });
-
-    const wrapper = mount(PageModelDossier, {
-      global: {
-        plugins: [[Quasar, { components }], i18n],
-        mocks: { $route: { params: { modelId: "sample" } } },
-        stubs: {
-          "q-page": { template: "<div class='q-page'><slot /></div>" },
-          "q-slider": { props: ["modelValue"], template: "<input type='range' class='q-slider' />" },
-          "q-table": {
-            props: ["rows", "columns"],
-            template: "<div class='q-table'><div v-for='r in rows' :key='r.id'>{{ r.title }}</div></div>"
-          }
-        }
-      }
-    });
+    const wrapper = mountDossier("en-us", "sample", { missingKeys });
     await flushPromises();
 
+    expect(getDoc).not.toHaveBeenCalled();
+    expect(wrapper.vm.notFound).toBe(false);
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='dossier-main-content']").exists()).toBe(true);
     expect(wrapper.text()).not.toContain("Community Emergency Surge & Relief Model");
     expect(wrapper.text()).toContain("Riverside Food Bank (sample)");
     expect(wrapper.text()).toContain("Run a volunteer recruitment drive");
@@ -300,36 +287,13 @@ describe("PageModelDossier.vue", () => {
     expect(missingKeys).toEqual([]);
   });
 
-  it("MIPA-60: renders Traditional Chinese sample model when model is non-public or permission-denied and updates on locale switch", async () => {
+  it("MIPA-60 / todo542: /m/sample renders Traditional Chinese sample model and updates on locale switch", async () => {
     const missingKeys = [];
-    const i18n = createI18n({
-      legacy: true,
-      locale: "zh-tw",
-      messages,
-      missing: (_loc, key) => missingKeys.push(key)
-    });
-    getDoc.mockResolvedValueOnce({
-      exists: () => true,
-      id: "private-model",
-      data: () => ({ name: "Private", isPublic: false })
-    });
-
-    const wrapper = mount(PageModelDossier, {
-      global: {
-        plugins: [[Quasar, { components }], i18n],
-        mocks: { $route: { params: { modelId: "private-model" } } },
-        stubs: {
-          "q-page": { template: "<div class='q-page'><slot /></div>" },
-          "q-slider": { props: ["modelValue"], template: "<input type='range' class='q-slider' />" },
-          "q-table": {
-            props: ["rows", "columns"],
-            template: "<div class='q-table'><div v-for='r in rows' :key='r.id'>{{ r.title }}</div></div>"
-          }
-        }
-      }
-    });
+    const wrapper = mountDossier("zh-tw", "sample", { missingKeys });
     await flushPromises();
 
+    expect(getDoc).not.toHaveBeenCalled();
+    expect(wrapper.vm.notFound).toBe(false);
     expect(wrapper.text()).toContain("河濱食物銀行（範例）");
     expect(wrapper.text()).toContain("舉辦志工招募活動");
     expect(wrapper.text()).not.toContain("Community Emergency Surge & Relief Model");
@@ -343,12 +307,84 @@ describe("PageModelDossier.vue", () => {
     expect(wrapper.vm.rawModel.currency).toBe("USD");
   });
 
-  it("MIPA-60: falls back cleanly when getDoc rejects, and never reads nodes directly", async () => {
-    getDoc.mockRejectedValueOnce(new Error("permission-denied"));
-    const firstWrapper = mountDossier("en-us");
+  it("todo542: /m/non-existent-id renders explicit Not Found / Private state and never displays Riverside Food Bank", async () => {
+    const missingKeys = [];
+    getDoc.mockResolvedValueOnce({ exists: () => false, id: "non-existent-id", data: () => undefined });
+
+    const wrapper = mountDossier("en-us", "non-existent-id", { missingKeys });
     await flushPromises();
-    expect(firstWrapper.vm.rawOrg?.isSample).toBe(true);
-    expect(firstWrapper.vm.dossier.actionsCount).toBe(3);
+
+    expect(wrapper.vm.notFound).toBe(true);
+    expect(wrapper.vm.rawOrg).toBeNull();
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='dossier-main-content']").exists()).toBe(false);
+
+    const text = wrapper.text();
+    expect(text).toContain("Dossier Not Found or Private");
+    expect(text).not.toContain("Riverside Food Bank");
+    expect(text).not.toContain("河濱食物銀行");
+    expect(text.match(/[\u4e00-\u9fff]/g)).toBeNull();
+    expect(missingKeys).toEqual([]);
+
+    const sampleBtn = wrapper.findComponent("[data-testid='dossier-not-found-sample-btn']");
+    const signInBtn = wrapper.findComponent("[data-testid='dossier-not-found-signin-btn']");
+    const homeBtn = wrapper.findComponent("[data-testid='dossier-not-found-home-btn']");
+    expect(sampleBtn.exists()).toBe(true);
+    expect(sampleBtn.props("to")).toBe("/m/sample");
+    expect(signInBtn.exists()).toBe(true);
+    expect(signInBtn.props("to")).toBe("/auth");
+    expect(homeBtn.exists()).toBe(true);
+    expect(homeBtn.props("to")).toBe("/");
+  });
+
+  it("todo542: /m/non-existent-id renders localized Traditional Chinese Not Found / Private state", async () => {
+    const missingKeys = [];
+    getDoc.mockResolvedValueOnce({ exists: () => false, id: "non-existent-id", data: () => undefined });
+
+    const wrapper = mountDossier("zh-tw", "non-existent-id", { missingKeys });
+    await flushPromises();
+
+    expect(wrapper.vm.notFound).toBe(true);
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(true);
+    const text = wrapper.text();
+    expect(text).toContain("找不到此決策檔案，或檔案為非公開");
+    expect(text).toContain("探索範例決策檔案");
+    expect(text).toContain("返回首頁");
+    expect(text).not.toContain("河濱食物銀行");
+    expect(text).not.toContain("Riverside Food Bank");
+    expect(missingKeys).toEqual([]);
+  });
+
+  it("todo542: private model (isPublic: false) renders explicit Not Found / Private state without leaking title or sample", async () => {
+    const missingKeys = [];
+    getDoc.mockResolvedValueOnce({
+      exists: () => true,
+      id: "private-model",
+      data: () => ({ name: "Secret Strategic Plan", isPublic: false })
+    });
+
+    const wrapper = mountDossier("en-us", "private-model", { missingKeys });
+    await flushPromises();
+
+    expect(wrapper.vm.notFound).toBe(true);
+    expect(wrapper.vm.rawOrg).toBeNull();
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(true);
+    expect(wrapper.find("[data-testid='dossier-main-content']").exists()).toBe(false);
+    expect(wrapper.text()).toContain("Dossier Not Found or Private");
+    expect(wrapper.text()).not.toContain("Secret Strategic Plan");
+    expect(wrapper.text()).not.toContain("Riverside Food Bank");
+    expect(wrapper.text()).not.toContain("河濱食物銀行");
+    expect(missingKeys).toEqual([]);
+  });
+
+  it("todo542: transitions to Not Found / Private when getDoc rejects, and never reads nodes directly", async () => {
+    getDoc.mockRejectedValueOnce(new Error("permission-denied"));
+    const firstWrapper = mountDossier("en-us", "restricted-model");
+    await flushPromises();
+    expect(firstWrapper.vm.notFound).toBe(true);
+    expect(firstWrapper.vm.rawOrg).toBeNull();
+    expect(firstWrapper.find("[data-testid='dossier-not-found']").exists()).toBe(true);
+    expect(firstWrapper.text()).not.toContain("Riverside Food Bank");
 
     // todo357: the public page never reads nodes/snapshots directly; the callable alone feeds it.
     getDocs.mockClear();
@@ -356,6 +392,22 @@ describe("PageModelDossier.vue", () => {
     await flushPromises();
     expect(getDocs).not.toHaveBeenCalled();
     expect(secondWrapper.vm.rawNodes).toEqual([]);
+  });
+
+  it("todo542: navigating from /m/non-existent-id to /m/sample clears notFound and loads the sample dossier", async () => {
+    getDoc.mockResolvedValueOnce({ exists: () => false, id: "non-existent-id", data: () => undefined });
+
+    const wrapper = mountDossier("en-us", "non-existent-id");
+    await flushPromises();
+    expect(wrapper.vm.notFound).toBe(true);
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(true);
+
+    wrapper.vm.$route.params.modelId = "sample";
+    await flushPromises();
+    expect(wrapper.vm.notFound).toBe(false);
+    expect(wrapper.find("[data-testid='dossier-not-found']").exists()).toBe(false);
+    expect(wrapper.find("[data-testid='dossier-main-content']").exists()).toBe(true);
+    expect(wrapper.text()).toContain("Riverside Food Bank (sample)");
   });
 
   it("todo236: dossier table headers carry units for benefit (currency) and roi (dimensionless multiple)", async () => {
