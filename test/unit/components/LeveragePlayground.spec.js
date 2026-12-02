@@ -145,7 +145,16 @@ describe("todo530: Zero-Friction Guest Playground (<LeveragePlayground /> & /pla
     const { wrapper } = mountModelPlayground({}, "en-us");
 
     // Switch to Hiring vs. Runway
-    await wrapper.find('[data-testid="playground-scenario-hiring-vs-runway"]').trigger("click");
+    const priceTab = wrapper.find('[data-testid="playground-scenario-price-vs-volume"]');
+    const hiringTab = wrapper.find('[data-testid="playground-scenario-hiring-vs-runway"]');
+    expect(priceTab.attributes("role")).toBe("tab");
+    expect(hiringTab.attributes("role")).toBe("tab");
+    expect(priceTab.attributes("aria-selected")).toBe("true");
+    expect(hiringTab.attributes("aria-selected")).toBe("false");
+
+    await hiringTab.trigger("click");
+    expect(priceTab.attributes("aria-selected")).toBe("false");
+    expect(hiringTab.attributes("aria-selected")).toBe("true");
     expect(wrapper.find('[data-testid="playground-factor-teamSize"]').text()).toContain("11");
     expect(wrapper.find('[data-testid="playground-factor-runwayBurn"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="playground-factor-automationBudget"]').exists()).toBe(true);
