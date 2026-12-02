@@ -97,7 +97,8 @@ export function canonicalizeModelData(model = {}, nodes = []) {
     discountRate: Number(model.discountRate) || 0,
     timeHorizonYears: Number(model.timeHorizonYears || model.timeHorizon) || 0,
     currency: model.currency || "",
-    ...(model.customVariables ? { customVariables: model.customVariables } : {})
+    ...(model.customVariables ? { customVariables: model.customVariables } : {}),
+    ...(model.customUnitConversions ? { customUnitConversions: model.customUnitConversions } : {})
   };
 
   const cleanNodes = (Array.isArray(nodes) ? nodes : [])

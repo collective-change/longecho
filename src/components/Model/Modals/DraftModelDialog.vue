@@ -541,7 +541,9 @@ export default {
         roleNodes: { ...roleNodesOf(nodes), ...((this.currentModel && this.currentModel.roleNodes) || {}) },
         exchangeRates: this.exchangeRates,
         orgId: this.orgId,
-        modelId: this.modelId
+        modelId: this.modelId,
+        customVariables: (this.currentModel && this.currentModel.customVariables) || null,
+        customUnitConversions: (this.currentModel && this.currentModel.customUnitConversions) || null
       });
       if (run != this.trialRun) return; // a newer trial started
       if (!result.ok) {

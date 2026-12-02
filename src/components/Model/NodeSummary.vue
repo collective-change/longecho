@@ -983,7 +983,8 @@ export default {
         allNodes: this.nodes || [],
         currentNodeId: this.nodeToSubmit?.id,
         currentNode: this.nodeToSubmit,
-        customVariables: this.currentModel?.customVariables || []
+        customVariables: this.currentModel?.customVariables || [],
+        customUnitConversions: this.currentModel?.customUnitConversions || []
       });
     },
 

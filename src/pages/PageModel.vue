@@ -144,6 +144,16 @@
               :label="$t('customVariablesBtn')"
             />
             <q-btn
+              v-if="customUnitConversionsEnabled"
+              @click="showCustomUnitConversions = true"
+              class="full-width print-hide"
+              color="primary"
+              outline
+              no-caps
+              icon="straighten"
+              :label="$t('customUnitConversionsBtn')"
+            />
+            <q-btn
               @click="showModelSnapshots = true"
               class="full-width print-hide"
               color="primary"
@@ -330,6 +340,12 @@
       :model="currentModel"
       :read-only="isReadOnly"
     />
+    <custom-unit-conversions-modal
+      v-if="customUnitConversionsEnabled"
+      v-model="showCustomUnitConversions"
+      :model="currentModel"
+      :read-only="isReadOnly"
+    />
     <model-snapshots-modal
       v-model="showModelSnapshots"
       :model="currentModel"
@@ -420,6 +436,8 @@ import SystemDynamicsModal from "@/components/Model/Modals/SystemDynamicsModal.v
 import ModelTemplateLibraryModal from "@/components/Model/Modals/ModelTemplateLibraryModal.vue";
 import OnboardingTourModal from "@/components/Model/Modals/OnboardingTourModal.vue";
 import CustomVariablesModal from "@/components/Model/Modals/CustomVariablesModal.vue";
+import CustomUnitConversionsModal from "@/components/Model/Modals/CustomUnitConversionsModal.vue";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 import { planDraftRemoval, removeDraft } from "@/utils/util-aiDraft";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 //import ExportCalcResults from "../components/Calc/ExportCalcResults.vue";
@@ -445,6 +463,7 @@ export default {
     "model-template-library-modal": ModelTemplateLibraryModal,
     "onboarding-tour-modal": OnboardingTourModal,
     "custom-variables-modal": CustomVariablesModal,
+    "custom-unit-conversions-modal": CustomUnitConversionsModal,
     "calculator-ui": CalculatorUi,
     "export-calc-results": ExportCalcResults,
     "dependency-graph": DependencyGraph,
@@ -464,6 +483,7 @@ export default {
       showTemplateLibrary: false,
       showOnboardingTour: false,
       showCustomVariables: false,
+      showCustomUnitConversions: false,
       showRequestAccessDialog: false,
       accessRequestNote: "",
       accessRequestSent: false,
@@ -478,6 +498,13 @@ export default {
   },
   computed: {
     ...pickState(useModelStore, { nodes: "nodesList", nodesTotalCount: "nodesTotalCount" }),
+    customUnitConversionsEnabled() {
+      return isFeatureEnabled(
+        "customUnitConversions",
+        { orgId: this.currentOrg?.id || this.currentModel?.orgId },
+        true
+      );
+    },
     hasAccess() {
       if (!this.currentModel) return false;
       return (
@@ -657,6 +684,7 @@ export default {
           simulationParams: this.currentModel.simulationParams,
           roleNodes: this.currentModel.roleNodes,
           customVariables: this.currentModel?.customVariables || null,
+          customUnitConversions: this.currentModel?.customUnitConversions || null,
         });
       }, 1500);
     },

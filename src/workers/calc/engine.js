@@ -15,6 +15,7 @@ import {
   VALUE_FLAGS
 } from "@/utils/counterfactual";
 import { createUnitRegistry, isDimensionalMismatchError } from "./units";
+import { logger } from "@/utils/logger";
 
 /**
  * @param {object} ports
@@ -1676,6 +1677,49 @@ export function createCalcEngine(ports) {
     );
     unitRegistry = createUnitRegistry(math, { strict: strictDimensionalSafety });
 
+    const customUnitConversionsEnabled = isFeatureEnabled(
+      "customUnitConversions",
+      { orgId: data.orgId, userId: data.currentUserId },
+      true
+    );
+    sim.customUnitConversions =
+      data.customUnitConversions ||
+      data.model?.customUnitConversions ||
+      null;
+    if (
+      customUnitConversionsEnabled &&
+      Array.isArray(sim.customUnitConversions) &&
+      sim.customUnitConversions.length > 0
+    ) {
+      const currencyNames = new Set(
+        [
+          data.exchangeRates?.base,
+          ...Object.keys(data.exchangeRates?.rates || {})
+        ].filter(Boolean)
+      );
+      const reg = unitRegistry.registerCustomUnitConversions(
+        sim.customUnitConversions,
+        { extraKnownUnits: currencyNames }
+      );
+      if (!reg.valid) {
+        const errMsg = reg.errors.map(e => e.message).join("<br/>");
+        logger.error("Rejected invalid custom unit conversions", {
+          action: "prepEnvironment",
+          orgId: data.orgId,
+          modelId: data.modelId,
+          errorCount: reg.errors.length
+        });
+        ports.post({
+          errorType: "Unit loading error",
+          errorMessage: errMsg,
+          errorData: { errors: reg.errors }
+        });
+        sim.errorOccurred = true;
+        sim.errorPosted = true;
+        return sim;
+      }
+    }
+
     sim.calcTimeLog.push({ stage: "prepEnv", endTime: new Date() });
     sim.customVariables = data.customVariables || data.model?.customVariables || null;
     registerCustomVariableUnits(sim.customVariables);
@@ -1834,7 +1878,10 @@ export function createCalcEngine(ports) {
       if (effectiveUnit) {
         unitRegistry.registerUnitExpression(effectiveUnit);
       }
-      const evaluated = math.evaluate(trimmed);
+      const evaluated = unitRegistry
+        .rewriteShadowedUnitSymbols(math.parse(trimmed))
+        .compile()
+        .evaluate();
       if (math.isUnit(evaluated)) {
         return evaluated;
       }
@@ -1845,6 +1892,21 @@ export function createCalcEngine(ports) {
     }
     const fallbackNum = Number(rawValue);
     return unitRegistry.createUnitValue(fallbackNum, effectiveUnit);
+  }
+
+  function getCustomVariableNameSet(customVars) {
+    const names = new Set();
+    if (!customVars) return names;
+    if (Array.isArray(customVars)) {
+      for (const v of customVars) {
+        if (v && v.name) names.add(String(v.name).trim());
+      }
+    } else if (typeof customVars === "object") {
+      for (const k of Object.keys(customVars)) {
+        if (k) names.add(String(k).trim());
+      }
+    }
+    return names;
   }
 
   function registerCustomVariableUnits(customVars) {
@@ -2273,10 +2335,15 @@ export function createCalcEngine(ports) {
 
   function parseExpressions(sim) {
     var parsedExpressions = [];
+    const customVarNames = getCustomVariableNameSet(sim.customVariables);
     sim.expressionsArray.forEach(function(expression) {
       if (!sim.errorOccurred)
         try {
-          parsedExpressions.push(math.parse(expression));
+          const parsed = unitRegistry.rewriteShadowedUnitSymbols(
+            math.parse(expression),
+            customVarNames
+          );
+          parsedExpressions.push(parsed);
         } catch (err) {
           let nodeName = replace$NodeIdsWithName(
             expression.split(" =")[0]
@@ -2591,9 +2658,10 @@ export function createCalcEngine(ports) {
         return new Date(scope.timeS * 1000);
         break;
       case args.length == 1: {
-        const n = args[0].args
+        const rawAst = args[0].args
           ? args[0]
           : math.parse(args[0].value);
+        const n = unitRegistry.rewriteShadowedUnitSymbols(rawAst);
         const timeAdjustment = n.compile().evaluate(scope.__map);
         return new Date(offsetTimeS(scope, timeAdjustment) * 1000);
       }

@@ -63,6 +63,7 @@ export default {
         roleNodes: this.currentModel.roleNodes,
         orgCurrency: this.currentOrg?.currency || this.currentModel?.currency || "USD",
         customVariables: this.currentModel?.customVariables || null,
+        customUnitConversions: this.currentModel?.customUnitConversions || null,
       };
       switch (this.calculationType) {
         case "baseline":
