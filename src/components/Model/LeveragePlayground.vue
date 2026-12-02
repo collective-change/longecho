@@ -41,10 +41,16 @@
     </div>
 
     <!-- Preset Dilemma Selector -->
-    <div class="scenario-tabs row q-mb-md" role="tablist">
+    <div
+      class="scenario-tabs row q-mb-md"
+      role="tablist"
+      :aria-label="$t('playgroundTitle')"
+    >
       <q-btn
         v-for="scenario in scenarios"
         :key="scenario.id"
+        role="tab"
+        :aria-selected="String(activeScenarioId === scenario.id)"
         :unelevated="activeScenarioId === scenario.id"
         :outline="activeScenarioId !== scenario.id"
         no-caps
@@ -122,7 +128,7 @@
               thumb-size="22px"
               track-size="6px"
               dense
-              color="teal-8"
+              :color="isDark ? 'teal-4' : 'teal-8'"
               :aria-label="$t(slider.labelKey)"
               :data-testid="`playground-slider-${slider.id}`"
               @update:model-value="updateSlider(slider.id, $event)"
@@ -581,6 +587,12 @@ body.body--dark .leverage-playground {
   min-height: 36px;
 }
 
+.playground-reset-btn:focus-visible {
+  outline: 2px solid var(--pg-teal);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 .scenario-tabs {
   flex-wrap: wrap;
   gap: 8px;
@@ -767,6 +779,17 @@ body.body--dark .leverage-playground .winner-badge {
   min-height: 42px;
   padding: 0 18px;
   font-weight: 600;
+  transition: background-color 0.2s ease, transform 0.15s ease;
+}
+
+.playground-create-btn:hover {
+  background: var(--pg-teal-deep);
+  transform: translateY(-1px);
+}
+
+.playground-create-btn:focus-visible {
+  outline: 2px solid var(--pg-teal);
+  outline-offset: 2px;
 }
 
 .leverage-playground.is-dark .playground-create-btn,
@@ -793,8 +816,13 @@ body.body--dark .leverage-playground .playground-create-btn {
 @media (prefers-reduced-motion: reduce) {
   .scenario-pill,
   .option-card,
-  .leverage-bar-fill {
+  .leverage-bar-fill,
+  .playground-create-btn {
     transition: none;
+  }
+
+  .playground-create-btn:hover {
+    transform: none;
   }
 }
 </style>

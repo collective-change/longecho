@@ -621,6 +621,12 @@ body.body--dark .landing-hero {
   border-radius: 12px;
   font-weight: 600;
   letter-spacing: -0.01em;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.18s ease, box-shadow 0.2s ease;
+}
+
+.cta-btn:focus-visible {
+  outline: 2px solid var(--zen-teal);
+  outline-offset: 2px;
 }
 
 .cta-btn--primary {
@@ -647,8 +653,18 @@ body.body--dark .landing-page .cta-btn--primary {
   -webkit-backdrop-filter: blur(8px);
 }
 
+.cta-btn--glass:hover {
+  border-color: var(--zen-teal);
+  background: var(--zen-surface-solid);
+  transform: translateY(-1px);
+}
+
 .cta-btn--ghost {
   color: var(--zen-ink-soft);
+}
+
+.cta-btn--ghost:hover {
+  color: var(--zen-teal);
 }
 
 .hero-quick-links {
@@ -1004,6 +1020,7 @@ body.body--dark .landing-page .cta-btn--primary {
   }
 
   .cta-btn--primary:hover,
+  .cta-btn--glass:hover,
   .zen-card:hover {
     transform: none;
   }

@@ -1060,7 +1060,7 @@ export default {
   landingGetStarted: "免費開始使用",
   landingJumpToDemo: "先試玩 30 秒互動試算",
   landingSignIn: "登入帳號",
-  landingViewSource: "瀏覽開原始碼",
+  landingViewSource: "瀏覽開放原始碼",
   landingViewDemo: "瀏覽互動範例決策檔案",
   Status: "狀態",
   shortName: "簡稱代號",

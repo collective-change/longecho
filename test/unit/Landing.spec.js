@@ -263,6 +263,13 @@ describe("PageLanding.vue", () => {
       expect(landingVue).not.toContain("hero-cta-row row items-center justify-center q-gutter-sm");
       expect(landingVue).toContain("gap: 12px;");
       expect(landingVue).toContain("zenFadeLift");
+      expect(landingVue).toContain(".cta-btn:focus-visible");
+      expect(landingVue).toContain(".cta-btn--glass:hover");
+      expect(playgroundVue).toContain('role="tab"');
+      expect(playgroundVue).toContain(":aria-selected");
+      expect(playgroundVue).toContain(":color=\"isDark ? 'teal-4' : 'teal-8'\"");
+      expect(playgroundVue).toContain(".playground-create-btn:focus-visible");
+      expect(messages["zh-tw"].landingViewSource).toBe("瀏覽開放原始碼");
     });
 
     it("localizes Spanish landingGetStarted CTA and scrolls smoothly to hero simulator on button click", async () => {
