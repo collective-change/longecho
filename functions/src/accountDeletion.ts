@@ -1,9 +1,17 @@
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
+import { Firestore, getFirestore } from "firebase-admin/firestore";
 import { getAuth } from "firebase-admin/auth";
-import { withCorrelation } from "./utils/logger";
-import { logger } from "./utils/logger";
+import { withCorrelation, logger, getTraceId } from "./utils/logger";
+import { isFeatureEnabled } from "./utils/featureFlags";
 import { hasOrgCapability, reconcileOrgMembershipState } from "./rbac";
+import {
+  IMMUTABLE_AUDIT_LOG_FLAG,
+  PreparedAuditSlot,
+  commitAuditWriteInTransaction,
+  computeStructuredDiff,
+  deriveDeterministicEventId,
+  prepareAuditWriteInTransaction
+} from "./audit/auditLog";
 
 function requireAuth(request: CallableRequest) {
   if (!request.auth) {
@@ -159,6 +167,148 @@ export const deleteOrganization = onCall(withCorrelation("deleteOrganization", a
 }));
 
 /**
+ * Atomically disaffiliate a deleted user from a multi-member organization,
+ * transferring admin ownership if they were the sole remaining admin, and
+ * recording an immutable audit event in the same transaction.
+ */
+export async function executeDisaffiliateMemberFromOrg(
+  db: Firestore,
+  orgId: string,
+  uid: string,
+  options: { auditEventId?: string } = {}
+): Promise<{ orgId: string; transferredAdminTo: string | null }> {
+  const orgRef = db.doc(`orgs/${orgId}`);
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, { orgId, userId: uid });
+  const auditEventId =
+    options.auditEventId || deriveDeterministicEventId("account_disaffiliated", `${orgId}:${uid}`);
+
+  let transferredAdminTo: string | null = null;
+  await db.runTransaction(async (tx) => {
+    const orgSnap = await tx.get(orgRef);
+    if (!orgSnap.exists) return;
+
+    const currentState = reconcileOrgMembershipState(orgSnap.data());
+    if (!currentState.users.includes(uid)) return;
+
+    const departedRole = currentState.roles[uid] ?? "editor";
+    const remainingUsers = currentState.users.filter((u) => u !== uid);
+    const remainingRoles: Record<string, string> = {};
+    for (const u of remainingUsers) {
+      remainingRoles[u] = currentState.roles[u];
+    }
+    let remainingAdmins = remainingUsers.filter((u) => remainingRoles[u] === "admin");
+    let promotedPrevRole: string | null = null;
+    if (remainingAdmins.length === 0 && remainingUsers.length > 0) {
+      transferredAdminTo = remainingUsers[0];
+      promotedPrevRole = remainingRoles[transferredAdminTo] ?? "editor";
+      remainingRoles[transferredAdminTo] = "admin";
+      remainingAdmins = [transferredAdminTo];
+    }
+
+    const auditSlot: PreparedAuditSlot | null = auditEnabled
+      ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId }, auditEventId)
+      : null;
+
+    tx.update(orgRef, {
+      users: remainingUsers,
+      roles: remainingRoles,
+      superAdmins: remainingAdmins
+    });
+    tx.delete(orgRef.collection("members").doc(uid));
+    if (transferredAdminTo) {
+      tx.set(
+        orgRef.collection("members").doc(transferredAdminTo),
+        { role: "admin" },
+        { merge: true }
+      );
+    }
+
+    if (auditSlot) {
+      if (transferredAdminTo) {
+        const { diff } = computeStructuredDiff(
+          {
+            departingUid: uid,
+            departingRole: departedRole,
+            promotedUid: transferredAdminTo,
+            role: promotedPrevRole
+          },
+          {
+            departingUid: null,
+            departingRole: null,
+            promotedUid: transferredAdminTo,
+            role: "admin"
+          }
+        );
+        commitAuditWriteInTransaction(tx, auditSlot, {
+          orgId,
+          category: "role_transition",
+          action: "role.admin_transferred",
+          actor: { uid, authType: "firebase_user", source: "callable_auth" },
+          resource: {
+            type: "org_member",
+            id: transferredAdminTo,
+            modelId: null,
+            symbol: null,
+            name: null
+          },
+          diff,
+          metadata: {
+            traceId: getTraceId() ?? null,
+            triggerEventId: null,
+            modelAccessAction: "grant_editor",
+            reason: "account_deleted"
+          }
+        });
+      } else {
+        const { diff } = computeStructuredDiff(
+          { member: true, role: departedRole },
+          { member: false, role: null }
+        );
+        commitAuditWriteInTransaction(tx, auditSlot, {
+          orgId,
+          category: "membership",
+          action: "member.removed",
+          actor: { uid, authType: "firebase_user", source: "callable_auth" },
+          resource: {
+            type: "org_member",
+            id: uid,
+            modelId: null,
+            symbol: null,
+            name: null
+          },
+          diff,
+          metadata: {
+            traceId: getTraceId() ?? null,
+            triggerEventId: null,
+            modelAccessAction: "revoke_all",
+            reason: "account_deleted"
+          }
+        });
+      }
+    }
+  });
+
+  const orgModels = await db.collection("models").where("orgId", "==", orgId).get().catch(() => null);
+  if (orgModels && !orgModels.empty) {
+    for (const modelDoc of orgModels.docs) {
+      const data = modelDoc.data() || {};
+      const editors = Array.isArray(data.editors?.users) ? data.editors.users.filter((u: string) => u !== uid) : undefined;
+      const owners = Array.isArray(data.owners?.users) ? data.owners.users.filter((u: string) => u !== uid) : undefined;
+      const viewers = Array.isArray(data.viewers?.users) ? data.viewers.users.filter((u: string) => u !== uid) : undefined;
+      const patch: Record<string, unknown> = {};
+      if (editors) patch["editors.users"] = editors;
+      if (owners) patch["owners.users"] = owners;
+      if (viewers) patch["viewers.users"] = viewers;
+      if (Object.keys(patch).length > 0) {
+        await modelDoc.ref.update(patch).catch(() => {});
+      }
+    }
+  }
+
+  return { orgId, transferredAdminTo };
+}
+
+/**
  * Callable Function: Self-service deletion of a user account.
  * - Deletes or disaffiliates from all organizations.
  * - Deletes user's profile document.
@@ -185,40 +335,7 @@ export const deleteUserAccount = onCall(withCorrelation("deleteUserAccount", asy
       deletedOrgs.push(orgDoc.id);
     } else {
       // Multiple members: remove this user from membership, roles, and admin arrays
-      const currentState = reconcileOrgMembershipState(orgData);
-      const remainingUsers = currentState.users.filter((u) => u !== uid);
-      const remainingRoles: Record<string, string> = {};
-      for (const u of remainingUsers) {
-        remainingRoles[u] = currentState.roles[u];
-      }
-      let remainingAdmins = remainingUsers.filter((u) => remainingRoles[u] === "admin");
-      if (remainingAdmins.length === 0 && remainingUsers.length > 0) {
-        // Transfer admin role to first remaining user to avoid orphaned org
-        remainingRoles[remainingUsers[0]] = "admin";
-        remainingAdmins = [remainingUsers[0]];
-      }
-      await orgDoc.ref.update({
-        users: remainingUsers,
-        roles: remainingRoles,
-        superAdmins: remainingAdmins
-      });
-      await db.doc(`orgs/${orgDoc.id}/members/${uid}`).delete().catch(() => {});
-      const orgModels = await db.collection("models").where("orgId", "==", orgDoc.id).get().catch(() => null);
-      if (orgModels && !orgModels.empty) {
-        for (const modelDoc of orgModels.docs) {
-          const data = modelDoc.data() || {};
-          const editors = Array.isArray(data.editors?.users) ? data.editors.users.filter((u: string) => u !== uid) : undefined;
-          const owners = Array.isArray(data.owners?.users) ? data.owners.users.filter((u: string) => u !== uid) : undefined;
-          const viewers = Array.isArray(data.viewers?.users) ? data.viewers.users.filter((u: string) => u !== uid) : undefined;
-          const patch: Record<string, unknown> = {};
-          if (editors) patch["editors.users"] = editors;
-          if (owners) patch["owners.users"] = owners;
-          if (viewers) patch["viewers.users"] = viewers;
-          if (Object.keys(patch).length > 0) {
-            await modelDoc.ref.update(patch).catch(() => {});
-          }
-        }
-      }
+      await executeDisaffiliateMemberFromOrg(db, orgDoc.id, uid);
       disaffiliatedOrgs.push(orgDoc.id);
     }
   }

@@ -90,6 +90,18 @@ service cloud.firestore {
       match /billingAuditLogs/{eventId} {
         allow read, write: if false;
       }
+
+      // Enterprise governance immutable audit event log & hash chain (todo565):
+      // Written strictly by Cloud Functions via Admin SDK; immutable to all clients
+      // (including org admins). Readable only by organization admins.
+      match /auditLogs/{eventId} {
+        allow read: if isOrgAdmin(org);
+        allow write: if false;
+      }
+      match /auditChain/{docId} {
+        allow read: if isOrgAdmin(org);
+        allow write: if false;
+      }
     }
 
     // Lets people find invitations addressed to them across organizations.
@@ -104,6 +116,7 @@ service cloud.firestore {
       allow read: if canReadModel(resource.data);
       allow read: if resource.data.isPublic == true;
       allow update: if canEditModel(resource.data)
+        && hasValidActorProvenanceOnUpdate(resource.data, request.resource.data)
         && (!('orgId' in request.resource.data)
           || request.resource.data.orgId == null
           || (('orgId' in resource.data && resource.data.orgId != null)
@@ -132,6 +145,15 @@ service cloud.firestore {
           && canReadModel(get(/databases/$(database)/documents/models/$(model)).data);
         allow create: if canEditModel(get(/databases/$(database)/documents/models/$(model)).data);
         allow update, delete: if false;
+      }
+
+      // Personal-model fallback immutable audit log (todo565): server-only via Admin SDK.
+      // Deliberately NO isPublic clause (todo357).
+      match /auditLogs/{eventId} {
+        allow read, write: if false;
+      }
+      match /auditChain/{docId} {
+        allow read, write: if false;
       }
     }
 
@@ -295,8 +317,20 @@ service cloud.firestore {
       return r == null || r in ["admin", "editor"];
     }
 
+    function hasValidActorProvenanceOnCreate(incoming) {
+      return (!('createdBy' in incoming) || incoming.createdBy == null || incoming.createdBy == request.auth.uid)
+        && (!('updatedBy' in incoming) || incoming.updatedBy == null || incoming.updatedBy == request.auth.uid);
+    }
+
+    function hasValidActorProvenanceOnUpdate(existing, incoming) {
+      let changed = incoming.diff(existing).affectedKeys();
+      return (!changed.hasAny(['updatedBy']) || incoming.updatedBy == null || incoming.updatedBy == request.auth.uid)
+        && (!changed.hasAny(['createdBy']) || !('createdBy' in existing) || incoming.createdBy == existing.createdBy);
+    }
+
     function canCreateModel(modelData) {
       return request.auth != null
+        && hasValidActorProvenanceOnCreate(modelData)
         && (!('orgId' in modelData) || modelData.orgId == null || canEditModelInOrg(modelData.orgId));
     }
 
