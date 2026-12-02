@@ -9,6 +9,16 @@ export {
   PADDLE_EVENT_SCHEMA_VERSION,
   PADDLE_SIGNATURE_TOLERANCE_SECONDS,
   PADDLE_WEBHOOK_FLAG,
+  PADDLE_EVENT_ID_PATTERN,
+  PADDLE_EVENT_RANK,
+  PaddleEventInProgressError,
+  PaddleInvalidEventIdError,
+  verifyPaddleWebhookSignature,
+  validatePaddleEventId,
+  computePayloadHash,
+  parseOccurredAtMs,
+  getPaddleEventRank,
+  compareEventOrdering,
   firestorePaddleWebhookStore,
   resolvePaddleTierInfo,
   extractPaddleOrgId,
@@ -17,7 +27,7 @@ export {
   extractRawBody,
   createPaddleWebhookExpressHandler,
   paddleWebhook
-} from "./paddle";
+} from "./paddleWebhook";
 export {
   PaddleBillingAdapter,
   PaddleAdapter,

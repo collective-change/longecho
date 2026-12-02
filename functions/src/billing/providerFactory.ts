@@ -1,11 +1,11 @@
 import { FlagContext, isFeatureEnabled } from "../utils/featureFlags";
-import { BillingProvider, BillingProviderError, BillingProviderName } from "./types";
+import { BILLING_PADDLE_FLAG, BillingProvider, BillingProviderError, BillingProviderName } from "./types";
 import { PaddleBillingAdapter } from "./adapters/paddleAdapter";
 import { LemonSqueezyAdapter } from "./adapters/lemonSqueezyAdapter";
 import { StripeAdapter } from "./adapters/stripeAdapter";
 
 export const DEFAULT_BILLING_PROVIDER: BillingProviderName = "paddle";
-export const BILLING_PADDLE_FLAG = "billing_provider_paddle";
+export { BILLING_PADDLE_FLAG };
 
 /**
  * Resolves the active billing provider name. Paddle is the primary Merchant of Record

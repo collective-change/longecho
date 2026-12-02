@@ -1,5 +1,5 @@
-import * as crypto from "crypto";
 import { billingFetch } from "../resilience";
+import { verifyPaddleSignature } from "../paddleWebhook";
 import {
   BillingCycle,
   BillingDomainEvent,
@@ -71,41 +71,7 @@ export function mapPaddleStatus(status: string | undefined): DomainSubscriptionS
   return STATUS_MAP[status || ""] ?? "unknown";
 }
 
-/**
- * Verifies a `Paddle-Signature` header (`ts=<unix>;h1=<hex>`):
- * HMAC-SHA256 of `${ts}:${rawBody}` using constant-time comparison.
- */
-export function verifyPaddleSignature(
-  rawBody: string | Buffer,
-  signatureHeader: string | undefined,
-  secret: string = process.env.PADDLE_WEBHOOK_SECRET || "",
-  toleranceSeconds = 300,
-  nowSeconds = Math.floor(Date.now() / 1000)
-): boolean {
-  if (!signatureHeader || !secret) return false;
-  const parts: Record<string, string[]> = {};
-  for (const piece of signatureHeader.split(";")) {
-    const idx = piece.indexOf("=");
-    if (idx < 0) continue;
-    const key = piece.slice(0, idx).trim();
-    (parts[key] ||= []).push(piece.slice(idx + 1).trim());
-  }
-  const ts = parts.ts?.[0];
-  const candidates = parts.h1 || [];
-  if (!ts || candidates.length === 0 || !/^\d+$/.test(ts)) return false;
-  if (toleranceSeconds > 0 && Math.abs(nowSeconds - Number(ts)) > toleranceSeconds) return false;
-
-  const expected = crypto
-    .createHmac("sha256", secret)
-    .update(`${ts}:${rawBody.toString("utf8")}`)
-    .digest();
-
-  return candidates.some((h1) => {
-    if (!/^[0-9a-fA-F]+$/.test(h1) || h1.length % 2 !== 0) return false;
-    const given = Buffer.from(h1, "hex");
-    return given.length === expected.length && crypto.timingSafeEqual(given, expected);
-  });
-}
+export { verifyPaddleSignature };
 
 export interface PaddleAdapterConfig {
   apiKey?: string;

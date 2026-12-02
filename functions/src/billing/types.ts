@@ -4,6 +4,7 @@
  */
 
 export const BILLING_SCHEMA_VERSION = 2;
+export const BILLING_PADDLE_FLAG = "billing_provider_paddle";
 
 export type BillingProviderName = "paddle" | "lemonSqueezy" | "stripe";
 
