@@ -143,7 +143,16 @@ export const PLAYGROUND_SCENARIOS = [
         indirectCost: indirectCostB
       });
 
-      return { optionA: metricsA, optionB: metricsB };
+      return {
+        optionA: metricsA,
+        optionB: metricsB,
+        factors: [
+          { id: "price", labelKey: "playgroundFactorPrice", value: Number(newPrice.toFixed(2)), format: "currency" },
+          { id: "unitCost", labelKey: "playgroundFactorUnitCost", value: unitCost, format: "currency" },
+          { id: "volume", labelKey: "playgroundFactorVolume", value: Math.round(adjustedUnits), format: "integer" },
+          { id: "marketingSpend", labelKey: "playgroundFactorMarketingSpend", value: Math.round(directCostB), format: "currency" }
+        ]
+      };
     }
   },
   {
@@ -227,7 +236,16 @@ export const PLAYGROUND_SCENARIOS = [
         indirectCost: indirectCostB
       });
 
-      return { optionA: metricsA, optionB: metricsB };
+      return {
+        optionA: metricsA,
+        optionB: metricsB,
+        factors: [
+          { id: "teamSize", labelKey: "playgroundFactorTeamSize", value: existingTeamSize + newHires, format: "integer" },
+          { id: "runwayBurn", labelKey: "playgroundFactorRunwayBurn", value: Math.round(directCostA), format: "currency" },
+          { id: "automationBudget", labelKey: "playgroundFactorAutomationBudget", value: Math.round(directCostB), format: "currency" },
+          { id: "horizon", labelKey: "playgroundFactorHorizon", value: horizonMonths, format: "months" }
+        ]
+      };
     }
   },
   {
@@ -330,7 +348,16 @@ export const PLAYGROUND_SCENARIOS = [
         indirectCost: indirectCostB
       });
 
-      return { optionA: metricsA, optionB: metricsB };
+      return {
+        optionA: metricsA,
+        optionB: metricsB,
+        factors: [
+          { id: "initialVolunteers", labelKey: "playgroundFactorInitialVolunteers", value: initialVolunteers, format: "integer" },
+          { id: "monthlyInflow", labelKey: "playgroundFactorMonthlyInflow", value: baseInflow + newRecruitsPerMonth, format: "integer" },
+          { id: "retentionChurn", labelKey: "playgroundFactorRetentionChurn", value: Number((improvedChurn * 100).toFixed(1)), format: "percent" },
+          { id: "horizon", labelKey: "playgroundFactorHorizon", value: months, format: "months" }
+        ]
+      };
     }
   }
 ];
@@ -356,7 +383,7 @@ export function getDefaultSliderValues(scenarioId) {
  */
 export function evaluatePlaygroundScenario(scenarioId, sliderValues = {}) {
   const scenario = getPlaygroundScenario(scenarioId);
-  const { optionA, optionB } = scenario.evaluate(sliderValues);
+  const { optionA, optionB, factors = [] } = scenario.evaluate(sliderValues);
 
   const levA = optionA.actionLeverage ?? -Infinity;
   const levB = optionB.actionLeverage ?? -Infinity;
@@ -365,6 +392,9 @@ export function evaluatePlaygroundScenario(scenarioId, sliderValues = {}) {
   if (Math.abs(levA - levB) >= 0.05) {
     winner = levA > levB ? "A" : "B";
   }
+
+  const rankA = levA >= levB ? 1 : 2;
+  const rankB = levA >= levB ? 2 : 1;
 
   const maxAbs = Math.max(
     Math.abs(optionA.actionLeverage || 0),
@@ -388,20 +418,33 @@ export function evaluatePlaygroundScenario(scenarioId, sliderValues = {}) {
       : "playgroundInsightWinsScale";
   }
 
+  const enrichedA = {
+    ...scenario.optionA,
+    ...optionA,
+    rank: rankA,
+    barPct: barPctA,
+    isWinner: winner === "A"
+  };
+
+  const enrichedB = {
+    ...scenario.optionB,
+    ...optionB,
+    rank: rankB,
+    barPct: barPctB,
+    isWinner: winner === "B"
+  };
+
+  const rankedActions = [
+    { key: "A", ...enrichedA },
+    { key: "B", ...enrichedB }
+  ].sort((a, b) => a.rank - b.rank);
+
   return {
     scenarioId: scenario.id,
-    optionA: {
-      ...scenario.optionA,
-      ...optionA,
-      barPct: barPctA,
-      isWinner: winner === "A"
-    },
-    optionB: {
-      ...scenario.optionB,
-      ...optionB,
-      barPct: barPctB,
-      isWinner: winner === "B"
-    },
+    optionA: enrichedA,
+    optionB: enrichedB,
+    rankedActions,
+    factors,
     winner,
     insightKey
   };

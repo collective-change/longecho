@@ -3,6 +3,7 @@ export const PUBLIC_PATHS = [
   "/",
   "/about",
   "/landing",
+  "/playground",
   "/auth",
   "/auth/reset-password",
   "/privacy",

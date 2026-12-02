@@ -65,6 +65,14 @@
 
         <div class="row items-center justify-center q-gutter-x-sm q-mb-xl text-caption text-grey-7">
           <router-link
+            to="/playground"
+            data-testid="landing-playground-link"
+            class="text-primary text-weight-medium"
+          >
+            {{ $t("landingTryPlayground") }}
+          </router-link>
+          <span>·</span>
+          <router-link
             to="/m/sample"
             data-testid="landing-demo-link"
             class="text-primary text-weight-medium"
@@ -95,10 +103,14 @@
       </div>
     </section>
 
-    <!-- Interactive 30-Second Leverage Playground (todo483) -->
+    <!-- Interactive 30-Second Leverage Playground (todo483 / todo530) -->
     <section class="q-py-lg q-px-md bg-white">
       <div class="landing-container">
-        <leverage-playground :show-sample-link="true" />
+        <leverage-playground
+          :show-sample-link="true"
+          :show-create-cta="true"
+          :show-playground-link="true"
+        />
       </div>
     </section>
 
@@ -335,7 +347,7 @@
 </template>
 
 <script>
-import LeveragePlayground from "@/components/Shared/LeveragePlayground.vue";
+import LeveragePlayground from "@/components/Model/LeveragePlayground.vue";
 
 export default {
   name: "PageLanding",
