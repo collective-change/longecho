@@ -269,7 +269,30 @@ describe("PageLanding.vue", () => {
       expect(playgroundVue).toContain(":aria-selected");
       expect(playgroundVue).toContain(":color=\"isDark ? 'teal-4' : 'teal-8'\"");
       expect(playgroundVue).toContain(".playground-create-btn:focus-visible");
+      expect(landingVue).toContain("flex-wrap: nowrap");
+      expect(landingVue).toContain("overflow-wrap: break-word");
       expect(messages["zh-tw"].landingViewSource).toBe("瀏覽開放原始碼");
+      expect(messages["zh-tw"].playgroundFactorsHeading).toBe("模型關鍵因素");
+    });
+
+    it("localizes hero sign-in CTA across all locales without leaking English 'Log in'", () => {
+      const expectedByLocale = {
+        "en-us": "Sign in",
+        "zh-tw": "登入帳號",
+        "zh-cn": "登录账号",
+        es: "Iniciar sesión",
+        ja: "ログイン"
+      };
+
+      for (const [locale, expectedLabel] of Object.entries(expectedByLocale)) {
+        const { wrapper } = mountLanding(locale);
+        const loginCta = wrapper.find('[data-testid="landing-login-cta"]');
+        expect(loginCta.exists()).toBe(true);
+        expect(loginCta.text()).toContain(expectedLabel);
+        if (locale === "es" || locale === "ja") {
+          expect(loginCta.text()).not.toContain("Log in");
+        }
+      }
     });
 
     it("localizes Spanish landingGetStarted CTA and scrolls smoothly to hero simulator on button click", async () => {

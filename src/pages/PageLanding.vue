@@ -63,8 +63,9 @@
               size="lg"
               no-caps
               icon="login"
-              :label="$t('Login')"
+              :label="$t('landingSignIn')"
               class="cta-btn cta-btn--ghost"
+              data-testid="landing-login-cta"
               @click="trackCta('hero_login')"
             />
           </div>
@@ -576,18 +577,26 @@ body.body--dark .landing-hero {
 }
 
 .hero-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+  padding: 6px 14px;
   background: var(--zen-teal-soft);
   color: var(--zen-teal);
   border: 1px solid var(--zen-border);
   border-radius: 999px;
   max-width: 100%;
   white-space: normal;
-  flex-wrap: wrap;
   justify-content: center;
   word-break: normal;
   overflow-wrap: break-word;
   text-align: center;
   line-height: 1.4;
+}
+
+.hero-badge :deep(.q-icon) {
+  flex-shrink: 0;
 }
 
 .hero-title {

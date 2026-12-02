@@ -810,6 +810,8 @@ body.body--dark .leverage-playground .playground-create-btn {
 
   .playground-create-btn {
     width: 100%;
+    padding: 8px 16px;
+    line-height: 1.3;
   }
 }
 
