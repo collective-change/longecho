@@ -1351,6 +1351,9 @@ export default {
 
   // Auth Access Notice
   "authAccessNotice": "Longecho はまだ一般公開されていません。準備が整い次第、すべての方に公開されます。ウェイティングリストや事前申請はありません。招待をお持ちのチームは、以下からログインまたはアカウントを作成できます。",
+  "authValidationUnavailable": "一時的なサービス障害により、現在招待を確認できません。しばらくしてからもう一度お試しください。",
+  "authValidationRateLimited": "招待の確認試行回数が多すぎます。数分待ってからもう一度お試しください。",
+  "authInviteInvalidOrExpired": "この招待リンクは無効、期限切れ、または入力されたメールアドレスと一致しません。組織の管理者へ新しい招待をご依頼ください。",
 
   // Workspace Tier Governance & Multi-Seat Meter
   "tierCommunity": "コミュニティプラン",

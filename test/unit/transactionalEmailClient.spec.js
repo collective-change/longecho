@@ -68,7 +68,9 @@ vi.mock("@/router/public-paths", () => ({
 }));
 
 vi.mock("@/utils/earlyAccess", () => ({
-  verifyUserAccess: vi.fn()
+  verifyUserAccess: vi.fn(),
+  validateInviteAccess: vi.fn().mockResolvedValue({ allowed: true }),
+  extractInviteContextFromQuery: vi.fn(() => ({}))
 }));
 
 vi.mock("@/boot/i18n", () => ({

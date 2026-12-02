@@ -806,6 +806,7 @@ export interface InvitationEmailInput {
   invitedByName: string;
   invitedBy?: string;
   invitationId: string;
+  inviteToken?: string;
   locale?: string;
   baseUrl?: string;
 }
@@ -818,9 +819,12 @@ export function formatInvitationEmail(
 ): { subject: string; html: string; text: string; actionUrl: string } {
   const baseUrl = (input.baseUrl || DEFAULT_BASE_URL).replace(/\/+$/, "");
   const cleanEmail = normalizeEmail(input.recipientEmail);
+  const tokenSuffix = input.inviteToken
+    ? `&inviteToken=${encodeURIComponent(input.inviteToken)}`
+    : "";
   const actionUrl = `${baseUrl}/auth?tab=register&email=${encodeURIComponent(cleanEmail)}&orgId=${encodeURIComponent(
     input.orgId
-  )}&invitationId=${encodeURIComponent(input.invitationId)}`;
+  )}&invitationId=${encodeURIComponent(input.invitationId)}${tokenSuffix}`;
   const isZh = (input.locale || "").toLowerCase().startsWith("zh");
   const inviter = input.invitedByName || (isZh ? "組織管理員" : "An administrator");
   const orgDisplay = input.orgName || (isZh ? "Longecho 組織" : "a Longecho organization");

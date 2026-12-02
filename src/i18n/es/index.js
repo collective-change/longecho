@@ -1351,6 +1351,9 @@ export default {
 
   // Auth Access Notice
   "authAccessNotice": "Longecho aún no está abierto. Cuando esté listo, el acceso se abrirá para todos; no hay lista de espera ni solicitud previa. Si su equipo tiene una invitación, puede iniciar sesión o crear una cuenta a continuación.",
+  "authValidationUnavailable": "No pudimos verificar su invitación en este momento debido a un problema temporal del servicio. Inténtelo de nuevo en un momento.",
+  "authValidationRateLimited": "Demasiados intentos de verificación de invitación. Espere unos minutos e inténtelo de nuevo.",
+  "authInviteInvalidOrExpired": "Este enlace de invitación no es válido, ha expirado o no coincide con el correo electrónico ingresado. Solicite una nueva invitación al administrador de su organización.",
 
   // Workspace Tier Governance & Multi-Seat Meter
   "tierCommunity": "Nivel Comunitario",

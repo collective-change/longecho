@@ -22,7 +22,8 @@ import { doc, setDoc, serverTimestamp } from "firebase/firestore";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { isPublicPath } from "@/router/public-paths";
 import { i18n } from "@/boot/i18n";
-import { verifyUserAccess } from "@/utils/earlyAccess";
+import { validateInviteAccess, verifyUserAccess } from "@/utils/earlyAccess";
+import { isFeatureEnabled } from "@/utils/featureFlags";
 import { measure } from "@/utils/measure";
 import { logger } from "@/utils/logger";
 import { withIdempotencyKey } from "@/utils/idempotencyKey";
@@ -41,6 +42,9 @@ import { useOrgsStore } from "./store-orgs";
 // Kept outside reactive Pinia state so Firebase's MultiFactorResolver instance
 // is never wrapped in a Vue Proxy.
 let activeMfaResolver = null;
+// Captures an onAuthStateChanged(user) event that fires while an invite/access
+// gate is in flight, so session commit is deferred until admission succeeds.
+let deferredAuthUser = null;
 
 function createInitialMfaStatus() {
   return {
@@ -53,25 +57,119 @@ function createInitialMfaStatus() {
   };
 }
 
-async function verifyAccessOrGate(result, router) {
-  const additional = getAdditionalUserInfo(result);
-  if (additional && additional.isNewUser) {
+function normalizeInviteContext(raw) {
+  if (!raw || typeof raw !== "object") return {};
+  const ctx = {};
+  if (typeof raw.email === "string" && raw.email.trim()) {
+    ctx.email = raw.email.trim().toLowerCase();
+  }
+  if (typeof raw.orgId === "string" && raw.orgId.trim()) {
+    ctx.orgId = raw.orgId.trim();
+  }
+  if (typeof raw.invitationId === "string" && raw.invitationId.trim()) {
+    ctx.invitationId = raw.invitationId.trim();
+  }
+  if (typeof raw.inviteToken === "string" && raw.inviteToken.trim()) {
+    ctx.inviteToken = raw.inviteToken.trim();
+  }
+  return ctx;
+}
+
+function mergeInviteContext(explicitContext, pendingContext) {
+  return {
+    ...normalizeInviteContext(pendingContext),
+    ...normalizeInviteContext(explicitContext)
+  };
+}
+
+function resolveDenialNotice(access) {
+  if (access?.serviceUnavailable) {
+    return {
+      key: "authValidationUnavailable",
+      type: "warning",
+      gateState: "service_unavailable"
+    };
+  }
+  if (access?.rateLimited) {
+    return {
+      key: "authValidationRateLimited",
+      type: "warning",
+      gateState: "denied"
+    };
+  }
+  if (
+    ["invite_token_invalid", "invite_expired", "invite_email_mismatch", "invite_not_found"].includes(
+      access?.reason
+    )
+  ) {
+    return {
+      key: "authInviteInvalidOrExpired",
+      type: "warning",
+      gateState: "denied"
+    };
+  }
+  return {
+    key: "authAccessNotice",
+    type: "info",
+    gateState: "denied"
+  };
+}
+
+async function rollbackUnadmittedUser(user) {
+  try {
+    if (user && typeof user.delete === "function") {
+      await user.delete();
+    } else {
+      await signOut(firebaseAuth);
+    }
+  } catch {
+    await signOut(firebaseAuth);
+  }
+}
+
+function buildAuthUserInfo(user) {
+  return {
+    displayName: user.displayName,
+    email: user.email,
+    emailVerified: user.emailVerified,
+    photoURL: user.photoURL,
+    uid: user.uid,
+    phoneNumber: user.phoneNumber,
+    providerData: user.providerData
+  };
+}
+
+async function verifyAccessOrGate(result, router, store = null, inviteContext = {}, isNewUserOverride = null) {
+  const isNewUser =
+    typeof isNewUserOverride === "boolean"
+      ? isNewUserOverride
+      : Boolean(getAdditionalUserInfo(result)?.isNewUser);
+  if (isNewUser) {
     const user = result.user;
     const email = (user && user.email) || "";
-    const access = await verifyUserAccess(user);
+    const mergedContext = mergeInviteContext(inviteContext, store?.pendingInviteContext);
+    if (store) {
+      store.registrationGateState = "verifying_access";
+    }
+    const access = await verifyUserAccess(user, mergedContext);
     if (!access.allowed) {
-      try {
-        await user.delete();
-      } catch {
-        await signOut(firebaseAuth);
+      if (store) {
+        store.registrationGateState = "rolling_back";
+      }
+      deferredAuthUser = null;
+      await rollbackUnadmittedUser(user);
+
+      const notice = resolveDenialNotice(access);
+      if (store) {
+        store.registrationGateState = notice.gateState;
       }
 
       Notify.create({
-        message: i18n.global.t("authAccessNotice"),
-        type: "info",
+        message: i18n.global.t(notice.key),
+        type: notice.type,
         timeout: 7000
       });
-      if (router) {
+      if (!access.serviceUnavailable && !access.rateLimited && router) {
         router.push({
           path: "/auth",
           query: { tab: "register", email: email || "" }
@@ -85,11 +183,16 @@ async function verifyAccessOrGate(result, router) {
       {
         email,
         displayName: user.displayName || email.split("@")[0],
-        registrationTime: serverTimestamp()
+        registrationTime: serverTimestamp(),
+        schemaVersion: CURRENT_SCHEMA_VERSION.users
       },
       { merge: true }
     );
     measure("signup_completed", { method: "oauth" });
+    if (store) {
+      store.registrationGateState = "admitted";
+      store.pendingInviteContext = null;
+    }
   }
   return true;
 }
@@ -100,7 +203,10 @@ export const useAuthStore = defineStore("auth", {
     userId: null,
     user: null,
     mfaChallenge: null,
-    mfaStatus: createInitialMfaStatus()
+    mfaStatus: createInitialMfaStatus(),
+    registrationGateState: "idle",
+    authGateInFlight: false,
+    pendingInviteContext: null
   }),
 
   actions: {
@@ -116,60 +222,155 @@ export const useAuthStore = defineStore("auth", {
       this.user = value;
     },
 
+    setPendingInviteContext(context) {
+      const normalized = normalizeInviteContext(context);
+      this.pendingInviteContext = Object.keys(normalized).length ? normalized : null;
+    },
+
+    clearPendingInviteContext() {
+      this.pendingInviteContext = null;
+    },
+
+    commitAuthenticatedSession(user, { skipProfileWrite = false, skipRouterRedirect = false } = {}) {
+      if (!user) return;
+      this.setLoggedIn(true);
+      this.setUserId(firebaseAuth.currentUser?.uid || user.uid);
+      const authUserInfo = buildAuthUserInfo(user);
+      this.setUser({ ...authUserInfo });
+      const enrolledFactors = getEnrolledTotpFactors(user);
+      this.mfaStatus = {
+        ...this.mfaStatus,
+        enabled: enrolledFactors.length > 0,
+        enrolledFactors
+      };
+      if (!skipProfileWrite) {
+        const profileUpdates = { ...authUserInfo };
+        delete profileUpdates.phoneNumber;
+        delete profileUpdates.providerData;
+        useUsersStore(this.$pinia).updateUser({
+          id: user.uid,
+          updates: profileUpdates
+        });
+      }
+      LocalStorage.set("loggedIn", true);
+      if (!skipRouterRedirect && this.$router?.currentRoute?.value?.path == "/auth") {
+        this.$router.push("/orgs");
+      }
+    },
+
     async registerUser(payload) {
       Loading.show();
+      const email = String(payload?.email || "").trim().toLowerCase();
+      const inviteContext = mergeInviteContext(payload, this.pendingInviteContext);
+
       try {
-        // 1. Authenticate FIRST: createUserWithEmailAndPassword
+        // 1. Pre-validate invite/email server-side BEFORE creating a Firebase Auth user
+        if (isFeatureEnabled("controlledInviteValidation")) {
+          this.registrationGateState = "validating_invite";
+          const preCheck = await validateInviteAccess({
+            ...inviteContext,
+            email
+          });
+          if (!preCheck.allowed) {
+            const notice = resolveDenialNotice(preCheck);
+            this.registrationGateState = notice.gateState;
+            Loading.hide();
+            Notify.create({
+              message: i18n.global.t(notice.key),
+              type: notice.type,
+              timeout: 7000
+            });
+            if (!preCheck.serviceUnavailable && !preCheck.rateLimited && this.$router) {
+              this.$router.push({
+                path: "/auth",
+                query: { tab: "register", email: email || "" }
+              });
+            }
+            return;
+          }
+        }
+
+        // 2. Create Auth user under gate lock so onAuthStateChanged cannot race ahead
+        this.authGateInFlight = true;
+        deferredAuthUser = null;
+        this.registrationGateState = "creating_account";
+
         const cred = await createUserWithEmailAndPassword(
           firebaseAuth,
-          payload.email,
+          email,
           payload.password
         );
 
-        // 2. Verify access server-side (or via authenticated query)
-        const access = await verifyUserAccess(cred.user);
+        // 3. Authoritative server-side verification after authentication
+        this.registrationGateState = "verifying_access";
+        const access = await verifyUserAccess(cred.user, inviteContext);
         if (!access.allowed) {
-          try {
-            await cred.user.delete();
-          } catch {
-            await signOut(firebaseAuth);
-          }
+          this.registrationGateState = "rolling_back";
+          deferredAuthUser = null;
+          await rollbackUnadmittedUser(cred.user);
+
+          const notice = resolveDenialNotice(access);
+          this.registrationGateState = notice.gateState;
 
           Loading.hide();
           Notify.create({
-            message: i18n.global.t("authAccessNotice"),
-            type: "info",
+            message: i18n.global.t(notice.key),
+            type: notice.type,
             timeout: 7000
           });
-          if (this.$router) {
+          if (!access.serviceUnavailable && !access.rateLimited && this.$router) {
             this.$router.push({
               path: "/auth",
-              query: { tab: "register", email: payload.email || "" }
+              query: { tab: "register", email: email || "" }
             });
           }
           return;
         }
 
-        // 3. User is invited: send verification email and create profile
+        // 4. User is admitted: send verification email and create profile
         sendEmailVerification(cred.user).catch((error) =>
-          console.warn("Could not send verification email:", error.message)
+          logger.warn("Could not send verification email", {
+            action: "auth.register.sendEmailVerification",
+            errorCode: error?.code || "unknown"
+          })
         );
 
         await setDoc(doc(firebaseDb, "users", cred.user.uid), {
-          email: payload.email,
-          displayName: payload.email.split("@")[0],
+          email,
+          displayName: email.split("@")[0],
           registrationTime: serverTimestamp(),
           schemaVersion: CURRENT_SCHEMA_VERSION.users
         });
         measure("signup_completed", { method: "email" });
+
+        this.registrationGateState = "admitted";
+        this.pendingInviteContext = null;
+        this.authGateInFlight = false;
+        const pendingUser = deferredAuthUser;
+        deferredAuthUser = null;
+        if (pendingUser) {
+          this.commitAuthenticatedSession(pendingUser, {
+            skipProfileWrite: true,
+            skipRouterRedirect: true
+          });
+        } else {
+          this.setLoggedIn(true);
+          this.setUserId(cred.user.uid);
+          this.setUser(buildAuthUserInfo(cred.user));
+          LocalStorage.set("loggedIn", true);
+        }
 
         Loading.hide();
         if (this.$router) {
           this.$router.push("/orgs");
         }
       } catch (error) {
+        deferredAuthUser = null;
+        this.registrationGateState = "idle";
         Loading.hide();
         showErrorMessage("Error", error.message);
+      } finally {
+        this.authGateInFlight = false;
       }
     },
 
@@ -198,26 +399,36 @@ export const useAuthStore = defineStore("auth", {
         });
     },
 
-    async loginWithGoogle() {
+    async _signInWithOAuthProvider(providerName, buildProvider, inviteContext = {}) {
       Loading.show();
       this.mfaChallenge = null;
       activeMfaResolver = null;
+      this.authGateInFlight = true;
+      deferredAuthUser = null;
       try {
-        const provider = new GoogleAuthProvider();
-        provider.addScope("profile");
-        provider.addScope("email");
+        const provider = buildProvider();
         const result = await signInWithPopup(firebaseAuth, provider);
-        const allowed = await verifyAccessOrGate(result, this.$router);
+        const additional = getAdditionalUserInfo(result);
+        const isNewUser = Boolean(additional && additional.isNewUser);
+        const allowed = await verifyAccessOrGate(result, this.$router, this, inviteContext, isNewUser);
         Loading.hide();
         if (!allowed) return null;
+
+        this.authGateInFlight = false;
+        const pendingUser = deferredAuthUser;
+        deferredAuthUser = null;
+        if (pendingUser) {
+          this.commitAuthenticatedSession(pendingUser, { skipProfileWrite: isNewUser });
+        }
         return result.user;
       } catch (error) {
+        deferredAuthUser = null;
         Loading.hide();
         if (error && error.code === "auth/popup-closed-by-user") {
           return null;
         }
         if (isMfaRequiredError(error)) {
-          this.beginMfaChallenge(error, { provider: "google" });
+          this.beginMfaChallenge(error, { provider: providerName });
           return { mfaRequired: true };
         }
         if (error && error.code === "auth/account-exists-with-different-credential") {
@@ -226,68 +437,47 @@ export const useAuthStore = defineStore("auth", {
         }
         showErrorMessage("Error", error.message);
         throw error;
+      } finally {
+        this.authGateInFlight = false;
       }
     },
 
-    async loginWithMicrosoft() {
-      Loading.show();
-      this.mfaChallenge = null;
-      activeMfaResolver = null;
-      try {
-        const provider = new OAuthProvider("microsoft.com");
-        provider.setCustomParameters({ prompt: "select_account" });
-        const result = await signInWithPopup(firebaseAuth, provider);
-        const allowed = await verifyAccessOrGate(result, this.$router);
-        Loading.hide();
-        if (!allowed) return null;
-        return result.user;
-      } catch (error) {
-        Loading.hide();
-        if (error && error.code === "auth/popup-closed-by-user") {
-          return null;
-        }
-        if (isMfaRequiredError(error)) {
-          this.beginMfaChallenge(error, { provider: "microsoft" });
-          return { mfaRequired: true };
-        }
-        if (error && error.code === "auth/account-exists-with-different-credential") {
-          showErrorMessage("Account Exists", i18n.global.t("authAccountCollisionMsg"));
-          return null;
-        }
-        showErrorMessage("Error", error.message);
-        throw error;
-      }
+    loginWithGoogle(inviteContext = {}) {
+      return this._signInWithOAuthProvider(
+        "google",
+        () => {
+          const provider = new GoogleAuthProvider();
+          provider.addScope("profile");
+          provider.addScope("email");
+          return provider;
+        },
+        inviteContext
+      );
     },
 
-    async loginWithApple() {
-      Loading.show();
-      this.mfaChallenge = null;
-      activeMfaResolver = null;
-      try {
-        const provider = new OAuthProvider("apple.com");
-        provider.addScope("email");
-        provider.addScope("name");
-        const result = await signInWithPopup(firebaseAuth, provider);
-        const allowed = await verifyAccessOrGate(result, this.$router);
-        Loading.hide();
-        if (!allowed) return null;
-        return result.user;
-      } catch (error) {
-        Loading.hide();
-        if (error && error.code === "auth/popup-closed-by-user") {
-          return null;
-        }
-        if (isMfaRequiredError(error)) {
-          this.beginMfaChallenge(error, { provider: "apple" });
-          return { mfaRequired: true };
-        }
-        if (error && error.code === "auth/account-exists-with-different-credential") {
-          showErrorMessage("Account Exists", i18n.global.t("authAccountCollisionMsg"));
-          return null;
-        }
-        showErrorMessage("Error", error.message);
-        throw error;
-      }
+    loginWithMicrosoft(inviteContext = {}) {
+      return this._signInWithOAuthProvider(
+        "microsoft",
+        () => {
+          const provider = new OAuthProvider("microsoft.com");
+          provider.setCustomParameters({ prompt: "select_account" });
+          return provider;
+        },
+        inviteContext
+      );
+    },
+
+    loginWithApple(inviteContext = {}) {
+      return this._signInWithOAuthProvider(
+        "apple",
+        () => {
+          const provider = new OAuthProvider("apple.com");
+          provider.addScope("email");
+          provider.addScope("name");
+          return provider;
+        },
+        inviteContext
+      );
     },
 
     async loginWithCustomToken(token) {
@@ -315,7 +505,10 @@ export const useAuthStore = defineStore("auth", {
         Notify.create(i18n.global.t("toastAccountDeleted"));
         await signOut(firebaseAuth);
       } catch (error) {
-        console.warn("deleteUserAccount callable failed, falling back to direct delete:", error);
+        logger.warn("deleteUserAccount callable failed, falling back to direct delete", {
+          action: "auth.deleteAccount",
+          errorCode: error?.code || "unknown"
+        });
         try {
           if (firebaseAuth.currentUser) {
             await firebaseAuth.currentUser.delete();
@@ -429,17 +622,31 @@ export const useAuthStore = defineStore("auth", {
         this.mfaChallenge?.hints?.find((h) => h.factorId === "totp")?.uid ||
         this.mfaChallenge?.hints?.[0]?.uid;
       const provider = this.mfaChallenge?.provider || "password";
-      const result = await resolveTotpSignInSdk(resolver, hintUid, code);
-      activeMfaResolver = null;
-      this.mfaChallenge = null;
+      this.authGateInFlight = provider !== "password";
+      deferredAuthUser = null;
+      try {
+        const result = await resolveTotpSignInSdk(resolver, hintUid, code);
+        activeMfaResolver = null;
+        this.mfaChallenge = null;
 
-      if (provider !== "password") {
-        const allowed = await verifyAccessOrGate(result, this.$router);
-        if (!allowed) return null;
-      } else if (this.$router) {
-        this.$router.push("/");
+        if (provider !== "password") {
+          const additional = getAdditionalUserInfo(result);
+          const isNewUser = Boolean(additional && additional.isNewUser);
+          const allowed = await verifyAccessOrGate(result, this.$router, this, {}, isNewUser);
+          if (!allowed) return null;
+          this.authGateInFlight = false;
+          const pendingUser = deferredAuthUser;
+          deferredAuthUser = null;
+          if (pendingUser) {
+            this.commitAuthenticatedSession(pendingUser, { skipProfileWrite: isNewUser });
+          }
+        } else if (this.$router) {
+          this.$router.push("/");
+        }
+        return result.user;
+      } finally {
+        this.authGateInFlight = false;
       }
-      return result.user;
     },
 
     async resolveMfaWithBackupCode({ backupCode, email, enrollmentId } = {}) {
@@ -579,36 +786,17 @@ export const useAuthStore = defineStore("auth", {
       onAuthStateChanged(firebaseAuth, (user) => {
         Loading.hide();
         if (user) {
-          this.setLoggedIn(true);
-          this.setUserId(firebaseAuth.currentUser.uid);
-          const authUserInfo = {
-            displayName: user.displayName,
-            email: user.email,
-            emailVerified: user.emailVerified,
-            photoURL: user.photoURL,
-            uid: user.uid,
-            phoneNumber: user.phoneNumber,
-            providerData: user.providerData
-          };
-          this.setUser({ ...authUserInfo });
-          const enrolledFactors = getEnrolledTotpFactors(user);
-          this.mfaStatus = {
-            ...this.mfaStatus,
-            enabled: enrolledFactors.length > 0,
-            enrolledFactors
-          };
-          const profileUpdates = { ...authUserInfo };
-          delete profileUpdates.phoneNumber;
-          delete profileUpdates.providerData;
-          useUsersStore(this.$pinia).updateUser({
-            id: user.uid,
-            updates: profileUpdates
-          });
-          LocalStorage.set("loggedIn", true);
-          if (this.$router?.currentRoute?.value?.path == "/auth") {
-            this.$router.push("/orgs");
+          if (this.authGateInFlight) {
+            deferredAuthUser = user;
+            logger.debug("Deferring auth session commit while access gate is in flight", {
+              action: "auth.onAuthStateChanged.deferred",
+              gateState: this.registrationGateState
+            });
+            return;
           }
+          this.commitAuthenticatedSession(user);
         } else {
+          deferredAuthUser = null;
           this.setLoggedIn(false);
           this.setUserId(null);
           this.setUser(null);
@@ -616,7 +804,7 @@ export const useAuthStore = defineStore("auth", {
           this.mfaChallenge = null;
           this.mfaStatus = createInitialMfaStatus();
           LocalStorage.set("loggedIn", false);
-          if (!isPublicPath(window.location.pathname) && this.$router) {
+          if (!this.authGateInFlight && !isPublicPath(window.location.pathname) && this.$router) {
             this.$router.replace("/auth");
           }
           useOrgsStore(this.$pinia).clearOrgs();

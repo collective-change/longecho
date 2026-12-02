@@ -73,4 +73,27 @@ describe("PageAuth.vue (MIPA-18 tab routing & todo240 waitlist removal)", () => 
       query: { mode: "resetPassword", oobCode: "legacy-oob-1" }
     });
   });
+
+  it("extracts invite query params and syncs pendingInviteContext to auth store (todo536)", () => {
+    const wrapper = mountPageAuth({
+      tab: "register",
+      email: "Invitee@Example.Org",
+      orgId: "org-42",
+      invitationId: "inv-99",
+      inviteToken: "secret-tok-abc"
+    });
+    expect(wrapper.vm.inviteContext).toEqual({
+      email: "invitee@example.org",
+      orgId: "org-42",
+      invitationId: "inv-99",
+      inviteToken: "secret-tok-abc"
+    });
+    const authStore = useAuthStore();
+    expect(authStore.pendingInviteContext).toEqual({
+      email: "invitee@example.org",
+      orgId: "org-42",
+      invitationId: "inv-99",
+      inviteToken: "secret-tok-abc"
+    });
+  });
 });

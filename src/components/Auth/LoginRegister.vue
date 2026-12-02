@@ -206,7 +206,16 @@ export default {
   components: {
     "mfa-challenge-gate": MfaChallengeGate
   },
-  props: ["tab"],
+  props: {
+    tab: {
+      type: String,
+      default: "login"
+    },
+    inviteContext: {
+      type: Object,
+      default: () => ({})
+    }
+  },
   data() {
     return {
       formData: {
@@ -218,6 +227,18 @@ export default {
       showWeChatDialog: false,
       customToken: ""
     };
+  },
+  created() {
+    if (this.inviteContext?.email && !this.formData.email) {
+      this.formData.email = this.inviteContext.email;
+    }
+  },
+  watch: {
+    "inviteContext.email"(newEmail) {
+      if (newEmail && !this.formData.email) {
+        this.formData.email = newEmail;
+      }
+    }
   },
   computed: {
     ...pickState(useAuthStore, ["mfaChallenge"])
@@ -243,7 +264,11 @@ export default {
         if (this.tab === "login") {
           this.loginUser(this.formData);
         } else {
-          this.registerUser(this.formData);
+          const payload = { ...this.formData };
+          if (this.inviteContext?.orgId) payload.orgId = this.inviteContext.orgId;
+          if (this.inviteContext?.invitationId) payload.invitationId = this.inviteContext.invitationId;
+          if (this.inviteContext?.inviteToken) payload.inviteToken = this.inviteContext.inviteToken;
+          this.registerUser(payload);
         }
       }
     },
@@ -255,13 +280,23 @@ export default {
     },
     async onOAuthClick(provider) {
       this.loadingProvider = provider;
+      const inviteCtx =
+        this.inviteContext?.orgId ||
+        this.inviteContext?.invitationId ||
+        this.inviteContext?.inviteToken
+          ? {
+              ...(this.inviteContext.orgId ? { orgId: this.inviteContext.orgId } : {}),
+              ...(this.inviteContext.invitationId ? { invitationId: this.inviteContext.invitationId } : {}),
+              ...(this.inviteContext.inviteToken ? { inviteToken: this.inviteContext.inviteToken } : {})
+            }
+          : undefined;
       try {
         if (provider === "google") {
-          await this.loginWithGoogle();
+          await (inviteCtx ? this.loginWithGoogle(inviteCtx) : this.loginWithGoogle());
         } else if (provider === "microsoft") {
-          await this.loginWithMicrosoft();
+          await (inviteCtx ? this.loginWithMicrosoft(inviteCtx) : this.loginWithMicrosoft());
         } else if (provider === "apple") {
-          await this.loginWithApple();
+          await (inviteCtx ? this.loginWithApple(inviteCtx) : this.loginWithApple());
         }
       } catch (err) {
         logger.warn("OAuth sign-in error", {
