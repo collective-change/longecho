@@ -12,7 +12,7 @@ describe("MIPA-43: review records rules (Emulator Verified)", { timeout: 60000 }
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-review",
       firestore: { host: "127.0.0.1", port: 5002, rules }
     });
   }, 60000);

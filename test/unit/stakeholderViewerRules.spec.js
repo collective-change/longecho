@@ -14,7 +14,7 @@ describe("MIPA-15: Stakeholder Viewer Firestore Security Rules (Emulator Verifie
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-stakeholder",
       firestore: {
         host: "127.0.0.1",
         port: 5002,
@@ -132,7 +132,7 @@ describe("MIPA-15: Stakeholder Viewer Firestore Security Rules (Emulator Verifie
       symbol: "nf",
       formula: "50"
     }));
-  });
+  }, 60000);
 
   it("proves that an org-level viewer (viewers.org) can read models, nodes, and snapshots, while non-members are denied and writes are refused (MIPA-51)", async () => {
     const unique = Date.now() + 1;
@@ -246,5 +246,5 @@ describe("MIPA-15: Stakeholder Viewer Firestore Security Rules (Emulator Verifie
     await assertSucceeds(getDoc(doc(orgMemberDb, `models/${modelStringId}/nodes/node-beta`)));
     await assertFails(getDoc(doc(otherOrgUserDb, `models/${modelStringId}`)));
     await assertFails(getDoc(doc(otherOrgUserDb, `models/${modelStringId}/nodes/node-beta`)));
-  });
+  }, 60000);
 });

@@ -78,3 +78,11 @@ export {
   revokeMfaBackupCodes,
   consumeMfaBackupCode
 } from "./auth/mfa";
+export {
+  listOrgAuditLogs,
+  verifyOrgAuditChain
+} from "./audit/auditLog";
+export {
+  auditModelRevision,
+  auditModelNodeRevision
+} from "./audit/auditTriggers";

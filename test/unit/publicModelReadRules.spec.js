@@ -16,7 +16,7 @@ describe("todo357: a public model's nodes and snapshots are not publicly readabl
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-public-model",
       firestore: { host: "127.0.0.1", port: 5002, rules }
     });
   }, 60000);

@@ -14,6 +14,11 @@ import {
   hashInviteToken,
   INVITE_RATE_LIMIT_MAX_ATTEMPTS
 } from "./orgMembers";
+import {
+  AuditChainHead,
+  AuditEventRecord,
+  verifyAuditChain
+} from "./audit/auditLog";
 import { getEmulatorOutbox, clearEmulatorOutbox } from "./notifications/transactionalEmail";
 
 test("checkSeatCapacity enforces seat limits correctly", () => {
@@ -635,4 +640,19 @@ test("executeAcceptInvitation, executeSetMemberRole, and executeRemoveMember ato
   assert.equal(docs.get("orgs/org-sync/members/prop-1"), undefined);
   assert.deepEqual((docs.get("models/model-sync")!.editors as { users: string[] }).users, ["admin-1"]);
   assert.deepEqual((docs.get("models/model-sync")!.viewers as { users: string[] }).users, []);
+
+  // 7. todo565: Atomic audit trail recorded only the 4 committed transitions (never the 3 rejected calls)
+  const auditEntries = Array.from(docs.entries())
+    .filter(([p]) => p.startsWith("orgs/org-sync/auditLogs/"))
+    .map(([, d]) => d as unknown as AuditEventRecord)
+    .sort((a, b) => a.sequence - b.sequence);
+  assert.deepEqual(
+    auditEntries.map((e) => e.action),
+    ["member.joined", "role.changed", "role.changed", "member.removed"]
+  );
+  const auditHead = docs.get("orgs/org-sync/auditChain/head") as unknown as AuditChainHead;
+  assert.deepEqual(verifyAuditChain(auditEntries, { expectedHead: auditHead }), {
+    valid: true,
+    checkedCount: 4
+  });
 });

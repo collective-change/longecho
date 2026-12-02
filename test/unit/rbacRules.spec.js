@@ -10,7 +10,7 @@ describe("todo551: Granular RBAC Firestore Rules Matrix (Emulator Verified)", { 
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-rbac",
       firestore: {
         host: "127.0.0.1",
         port: 5002,
@@ -263,5 +263,44 @@ describe("todo551: Granular RBAC Firestore Rules Matrix (Emulator Verified)", { 
       })
     );
     await assertSucceeds(deleteDoc(doc(editorDb, `actions/action-prop-own`)));
-  });
+
+    // 7. todo565: Immutable org auditLogs & auditChain (admin read-only; all clients write-denied) & actor spoofing guard
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await setDoc(doc(db, `orgs/${orgId}/auditLogs/evt-seed-1`), {
+        sequence: 1,
+        action: "role.changed"
+      });
+      await setDoc(doc(db, `orgs/${orgId}/auditChain/head`), {
+        lastSequence: 1
+      });
+    });
+
+    await assertSucceeds(getDoc(doc(adminDb, `orgs/${orgId}/auditLogs/evt-seed-1`)));
+    await assertSucceeds(getDoc(doc(adminDb, `orgs/${orgId}/auditChain/head`)));
+    await assertFails(setDoc(doc(adminDb, `orgs/${orgId}/auditLogs/evt-forged`), { sequence: 2 }));
+    await assertFails(updateDoc(doc(adminDb, `orgs/${orgId}/auditLogs/evt-seed-1`), { action: "tampered" }));
+    await assertFails(deleteDoc(doc(adminDb, `orgs/${orgId}/auditLogs/evt-seed-1`)));
+    await assertFails(updateDoc(doc(adminDb, `orgs/${orgId}/auditChain/head`), { lastSequence: 0 }));
+
+    for (const db of [editorDb, proposerDb, executorDb, viewerDb, strangerDb]) {
+      await assertFails(getDoc(doc(db, `orgs/${orgId}/auditLogs/evt-seed-1`)));
+      await assertFails(getDoc(doc(db, `orgs/${orgId}/auditChain/head`)));
+      await assertFails(setDoc(doc(db, `orgs/${orgId}/auditLogs/evt-forged`), { sequence: 2 }));
+    }
+
+    // Actor provenance guard blocks updatedBy spoofing on models
+    await assertFails(
+      updateDoc(doc(editorDb, `models/${modelId}`), {
+        name: "Spoofed Model",
+        updatedBy: "admin-1"
+      })
+    );
+    await assertSucceeds(
+      updateDoc(doc(editorDb, `models/${modelId}`), {
+        name: "Attributed Model",
+        updatedBy: "editor-1"
+      })
+    );
+  }, 60000);
 });

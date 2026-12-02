@@ -18,7 +18,7 @@ describe("todo358: reader-link rules (emulator)", { timeout: 60000 }, () => {
   beforeAll(async () => {
     const rules = fs.readFileSync(path.resolve(process.cwd(), "firestore.rules"), "utf8");
     testEnv = await initializeTestEnvironment({
-      projectId: "demo-mipa",
+      projectId: "demo-mipa-reader-link",
       firestore: { host: "127.0.0.1", port: 5002, rules }
     });
   }, 60000);

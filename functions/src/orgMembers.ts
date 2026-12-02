@@ -10,7 +10,7 @@
 //   models/{modelId}                 viewers.org[] names the organization;
 //                                    editors.users[], owners.users[]
 
-import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { guardCallable } from "./idempotency";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { Firestore, getFirestore, FieldValue, Transaction } from "firebase-admin/firestore";
@@ -18,13 +18,23 @@ import { aiKeyEncryptionKey } from "./ai/keyBox";
 import { sendInvitationEmail, SendEmailOptions } from "./notifications/transactionalEmail";
 import { getEligibilityConfig } from "./eligibility/config";
 import { FreeOrgKind, planJoinFreeOrg } from "./eligibility/groups";
-import { logger, withCorrelation } from "./utils/logger";
+import { logger, withCorrelation, getTraceId } from "./utils/logger";
+import { isFeatureEnabled } from "./utils/featureFlags";
+import {
+  IMMUTABLE_AUDIT_LOG_FLAG,
+  PreparedAuditSlot,
+  commitAuditWriteInTransaction,
+  computeStructuredDiff,
+  deriveDeterministicEventId,
+  prepareAuditWriteInTransaction
+} from "./audit/auditLog";
 import {
   OrgRole,
   InputOrgRole,
   hasOrgCapability,
   normalizeOrgRole,
   requireOrgRole,
+  resolveOrgRole,
   planMemberJoin,
   planRoleChange,
   planMemberRemoval
@@ -77,6 +87,7 @@ export interface AcceptInvitationInput {
   displayName?: string;
   orgId: string;
   invitationId: string;
+  auditEventId?: string;
 }
 
 export async function executeAcceptInvitation(
@@ -93,6 +104,13 @@ export async function executeAcceptInvitation(
 
   const orgRef = db.doc(`orgs/${input.orgId}`);
   const invitationRef = orgRef.collection("invitations").doc(input.invitationId);
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, {
+    orgId: input.orgId,
+    userId: input.uid
+  });
+  const auditEventId =
+    input.auditEventId ||
+    deriveDeterministicEventId("member_joined", `${input.orgId}:${input.invitationId}:${input.uid}`);
 
   let assignedRole: OrgRole = "editor";
   await db.runTransaction(async (tx) => {
@@ -152,9 +170,15 @@ export async function executeAcceptInvitation(
       }
     }
 
+    const previousRole = resolveOrgRole(org.data(), input.uid);
+    const wasMember = currentUsers.includes(input.uid);
     const requestedRole = normalizeOrgRole(invitation.get("role")) ?? "editor";
     const joinPlan = planMemberJoin(org.data(), input.uid, requestedRole);
     assignedRole = joinPlan.role;
+
+    const auditSlot: PreparedAuditSlot | null = auditEnabled
+      ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId: input.orgId }, auditEventId)
+      : null;
 
     if (release) {
       tx.update(release.orgRef, {
@@ -196,6 +220,33 @@ export async function executeAcceptInvitation(
       }
     }
     tx.delete(invitationRef);
+
+    if (auditSlot) {
+      const { diff } = computeStructuredDiff(
+        { member: wasMember, role: previousRole },
+        { member: true, role: joinPlan.role }
+      );
+      commitAuditWriteInTransaction(tx, auditSlot, {
+        orgId: input.orgId,
+        category: "membership",
+        action: "member.joined",
+        actor: { uid: input.uid, authType: "firebase_user", source: "callable_auth" },
+        resource: {
+          type: "org_member",
+          id: input.uid,
+          modelId: null,
+          symbol: null,
+          name: input.displayName || null
+        },
+        diff,
+        metadata: {
+          traceId: getTraceId() ?? null,
+          triggerEventId: null,
+          modelAccessAction: joinPlan.modelAccessAction,
+          reason: `invitation:${input.invitationId}`
+        }
+      });
+    }
   });
 
   logger.info("Accepted organization invitation", {
@@ -233,6 +284,7 @@ export interface CreateInvitationInput {
   email: string;
   role: InputOrgRole;
   locale?: string;
+  auditEventId?: string;
 }
 
 export async function executeCreateInvitation(
@@ -245,6 +297,10 @@ export async function executeCreateInvitation(
   const cleanEmail = input.email.trim().toLowerCase();
   const normalizedRole = requireOrgRole(input.role);
   const inviterName = input.callerName || input.callerEmail || "";
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, {
+    orgId: input.orgId,
+    userId: input.uid
+  });
 
   const { invitationId, orgName, inviteToken } = await db.runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
@@ -270,6 +326,12 @@ export async function executeCreateInvitation(
     }
 
     const newDocRef = invitationsCol.doc();
+    const auditEventId =
+      input.auditEventId || deriveDeterministicEventId("member_invited", `${input.orgId}:${newDocRef.id}`);
+    const auditSlot: PreparedAuditSlot | null = auditEnabled
+      ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId: input.orgId }, auditEventId)
+      : null;
+
     const resolvedOrgName = (org.get("name") as string) || "";
     const inviteToken = generateInviteToken();
     const inviteTokenHash = hashInviteToken(inviteToken);
@@ -284,6 +346,33 @@ export async function executeCreateInvitation(
       schemaVersion: 2,
       createTime: FieldValue.serverTimestamp()
     });
+
+    if (auditSlot) {
+      const { diff } = computeStructuredDiff(null, {
+        invitationId: newDocRef.id,
+        role: normalizedRole
+      });
+      commitAuditWriteInTransaction(tx, auditSlot, {
+        orgId: input.orgId,
+        category: "membership",
+        action: "member.invited",
+        actor: { uid: input.uid, authType: "firebase_user", source: "callable_auth" },
+        resource: {
+          type: "org_invitation",
+          id: newDocRef.id,
+          modelId: null,
+          symbol: null,
+          name: null
+        },
+        diff,
+        metadata: {
+          traceId: getTraceId() ?? null,
+          triggerEventId: null,
+          modelAccessAction: null,
+          reason: null
+        }
+      });
+    }
 
     return { invitationId: newDocRef.id, orgName: resolvedOrgName, inviteToken };
   });
@@ -439,9 +528,19 @@ export const resendInvitation = onCall({ secrets: [aiKeyEncryptionKey] }, withCo
 
 export async function executeRemoveMember(
   db: Firestore,
-  input: { uid: string; orgId: string; memberId: string }
+  input: { uid: string; orgId: string; memberId: string; auditEventId?: string }
 ): Promise<{ orgId: string }> {
   const orgRef = db.doc(`orgs/${input.orgId}`);
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, {
+    orgId: input.orgId,
+    userId: input.uid
+  });
+  const auditEventId =
+    input.auditEventId ||
+    deriveDeterministicEventId(
+      "member_removed",
+      `${input.orgId}:${input.memberId}:${getTraceId() || randomUUID()}`
+    );
   let removedRole: OrgRole = "editor";
   await db.runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
@@ -449,6 +548,9 @@ export async function executeRemoveMember(
     const plan = planMemberRemoval(org.data(), input.uid, input.memberId);
     removedRole = plan.removedRole;
     const modelRefs = await orgModelRefs(tx, input.orgId, db);
+    const auditSlot: PreparedAuditSlot | null = auditEnabled
+      ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId: input.orgId }, auditEventId)
+      : null;
 
     tx.update(orgRef, {
       users: plan.users,
@@ -461,6 +563,33 @@ export async function executeRemoveMember(
         "editors.users": FieldValue.arrayRemove(input.memberId),
         "owners.users": FieldValue.arrayRemove(input.memberId),
         "viewers.users": FieldValue.arrayRemove(input.memberId),
+      });
+    }
+
+    if (auditSlot) {
+      const { diff } = computeStructuredDiff(
+        { member: true, role: plan.removedRole, isAdmin: plan.removedRole === "admin" },
+        { member: false, role: null, isAdmin: false }
+      );
+      commitAuditWriteInTransaction(tx, auditSlot, {
+        orgId: input.orgId,
+        category: "membership",
+        action: "member.removed",
+        actor: { uid: input.uid, authType: "firebase_user", source: "callable_auth" },
+        resource: {
+          type: "org_member",
+          id: input.memberId,
+          modelId: null,
+          symbol: null,
+          name: null
+        },
+        diff,
+        metadata: {
+          traceId: getTraceId() ?? null,
+          triggerEventId: null,
+          modelAccessAction: "revoke_all",
+          reason: input.uid === input.memberId ? "self_leave" : "admin_removed"
+        }
       });
     }
   });
@@ -492,11 +621,15 @@ export const removeMember = onCall(withCorrelation("removeMember", guardCallable
 
 export async function executeSetMemberRole(
   db: Firestore,
-  input: { uid: string; orgId: string; memberId: string; role: unknown }
+  input: { uid: string; orgId: string; memberId: string; role: unknown; auditEventId?: string }
 ): Promise<{ orgId: string; previousRole: OrgRole; nextRole: OrgRole }> {
   const orgRef = db.doc(`orgs/${input.orgId}`);
   let previousRole: OrgRole = "editor";
   let nextRole: OrgRole = requireRole(input.role);
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, {
+    orgId: input.orgId,
+    userId: input.uid
+  });
 
   await db.runTransaction(async (tx) => {
     const org = await tx.get(orgRef);
@@ -505,6 +638,15 @@ export async function executeSetMemberRole(
     previousRole = plan.previousRole;
     nextRole = plan.nextRole;
     const modelRefs = await orgModelRefs(tx, input.orgId, db);
+    const auditEventId =
+      input.auditEventId ||
+      deriveDeterministicEventId(
+        "role_changed",
+        `${input.orgId}:${input.memberId}:${plan.previousRole}->${plan.nextRole}:${getTraceId() || randomUUID()}`
+      );
+    const auditSlot: PreparedAuditSlot | null = auditEnabled
+      ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId: input.orgId }, auditEventId)
+      : null;
 
     tx.update(orgRef, {
       users: plan.users,
@@ -526,6 +668,33 @@ export async function executeSetMemberRole(
           "viewers.users": FieldValue.arrayUnion(input.memberId),
         });
       }
+    }
+
+    if (auditSlot) {
+      const { diff } = computeStructuredDiff(
+        { role: plan.previousRole, isAdmin: plan.previousRole === "admin" },
+        { role: plan.nextRole, isAdmin: plan.nextRole === "admin" }
+      );
+      commitAuditWriteInTransaction(tx, auditSlot, {
+        orgId: input.orgId,
+        category: "role_transition",
+        action: "role.changed",
+        actor: { uid: input.uid, authType: "firebase_user", source: "callable_auth" },
+        resource: {
+          type: "org_member",
+          id: input.memberId,
+          modelId: null,
+          symbol: null,
+          name: null
+        },
+        diff,
+        metadata: {
+          traceId: getTraceId() ?? null,
+          triggerEventId: null,
+          modelAccessAction: plan.modelAccessAction,
+          reason: null
+        }
+      });
     }
   });
 

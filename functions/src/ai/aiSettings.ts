@@ -9,14 +9,24 @@
 // Who may change the settings: the organization's admins (superAdmins) and
 // any members an admin names as AI settings managers.
 
+import { randomUUID } from "node:crypto";
 import { guardCallable } from "../idempotency";
 import { onCall, HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import { getFirestore, FieldValue, Firestore } from "firebase-admin/firestore";
 import { aiKeyEncryptionKey, seal, open } from "./keyBox";
 import { mayUseOwnKey, withinByoLimit, FREE_TIER_KEY_REFUSAL, BYO_MONTHLY_CALL_LIMIT } from "./keyPolicy";
 import { adapterFor, isAllowedEndpoint, ProviderId, ProviderReplyError, ProviderSettings } from "./providers";
-import { withCorrelation } from "../utils/logger";
+import { getTraceId, withCorrelation } from "../utils/logger";
+import { isFeatureEnabled } from "../utils/featureFlags";
 import { hasOrgCapability } from "../rbac";
+import {
+  IMMUTABLE_AUDIT_LOG_FLAG,
+  PreparedAuditSlot,
+  commitAuditWriteInTransaction,
+  computeStructuredDiff,
+  deriveDeterministicEventId,
+  prepareAuditWriteInTransaction
+} from "../audit/auditLog";
 
 const PROVIDERS: ProviderId[] = ["anthropic", "openai-compatible"];
 
@@ -230,25 +240,93 @@ export const disconnectAi = onCall(withCorrelation("disconnectAi", guardCallable
   return { ok: true };
 })));
 
+export async function executeSetAiManagers(
+  db: Firestore,
+  input: { actorUid: string; orgId: string; managers: unknown; auditEventId?: string }
+): Promise<{ managers: string[] }> {
+  if (!Array.isArray(input.managers) || input.managers.some((m) => typeof m !== "string")) {
+    throw new HttpsError("invalid-argument", "managers must be a list of members.");
+  }
+
+  const orgRef = db.doc(`orgs/${input.orgId}`);
+  const settingsRef = db.doc(`orgAiSettings/${input.orgId}`);
+  const auditEnabled = isFeatureEnabled(IMMUTABLE_AUDIT_LOG_FLAG, {
+    orgId: input.orgId,
+    userId: input.actorUid
+  });
+  const auditEventId =
+    input.auditEventId ||
+    deriveDeterministicEventId("ai_managers_updated", `${input.orgId}:${getTraceId() || randomUUID()}`);
+
+  let valid: string[] = [];
+  await db.runTransaction(async (tx) => {
+    const [orgSnap, settingsSnap] = await Promise.all([tx.get(orgRef), tx.get(settingsRef)]);
+    if (!orgSnap.exists) {
+      throw new HttpsError("not-found", "Organization not found.");
+    }
+    const orgData = orgSnap.data() as { users?: string[]; superAdmins?: string[]; roles?: Record<string, string> };
+    if (!hasOrgCapability(orgData, input.actorUid, "manageAiSettings")) {
+      throw new HttpsError("permission-denied", "Only admins can do this.");
+    }
+
+    const members = new Set(orgData.users || []);
+    valid = [...new Set(input.managers as string[])].filter(
+      (m) => members.has(m) && hasOrgCapability(orgData, m, "editModels")
+    );
+
+    const prevManagers = Array.isArray(settingsSnap.exists ? settingsSnap.get("managers") : undefined)
+      ? (settingsSnap.get("managers") as string[])
+      : [];
+    const { hasMeaningfulChanges, diff } = computeStructuredDiff(
+      { managers: prevManagers },
+      { managers: valid }
+    );
+
+    const auditSlot: PreparedAuditSlot | null =
+      auditEnabled && hasMeaningfulChanges
+        ? await prepareAuditWriteInTransaction(tx, db, { kind: "org", orgId: input.orgId }, auditEventId)
+        : null;
+
+    tx.set(
+      settingsRef,
+      { managers: valid, updatedBy: input.actorUid, updateTime: FieldValue.serverTimestamp() },
+      { merge: true }
+    );
+
+    if (auditSlot) {
+      commitAuditWriteInTransaction(tx, auditSlot, {
+        orgId: input.orgId,
+        category: "role_transition",
+        action: "role.ai_managers_updated",
+        actor: { uid: input.actorUid, authType: "firebase_user", source: "callable_auth" },
+        resource: {
+          type: "org_ai_settings",
+          id: input.orgId,
+          modelId: null,
+          symbol: null,
+          name: null
+        },
+        diff,
+        metadata: {
+          traceId: getTraceId() ?? null,
+          triggerEventId: null,
+          modelAccessAction: null,
+          reason: null
+        }
+      });
+    }
+  });
+
+  return { managers: valid };
+}
+
 /** Admins choose which members may also change the AI settings. */
 export const setAiManagers = onCall(withCorrelation("setAiManagers", guardCallable("setAiManagers", async (request) => {
   const auth = requireAuth(request);
   const orgId = requireString(request.data?.orgId, "orgId");
-  const org = await loadOrg(orgId);
-  if (!hasOrgCapability(org, auth.uid, "manageAiSettings")) {
-    throw new HttpsError("permission-denied", "Only admins can do this.");
-  }
-  const managers = request.data?.managers;
-  if (!Array.isArray(managers) || managers.some((m) => typeof m != "string")) {
-    throw new HttpsError("invalid-argument", "managers must be a list of members.");
-  }
-  const members = new Set(org.users || []);
-  const valid = [...new Set(managers as string[])].filter(
-    (m) => members.has(m) && hasOrgCapability(org, m, "editModels")
-  );
-  await getFirestore().doc(`orgAiSettings/${orgId}`).set(
-    { managers: valid, updatedBy: auth.uid, updateTime: FieldValue.serverTimestamp() },
-    { merge: true }
-  );
-  return { managers: valid };
+  return executeSetAiManagers(getFirestore(), {
+    actorUid: auth.uid,
+    orgId,
+    managers: request.data?.managers
+  });
 })));

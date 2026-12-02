@@ -46,6 +46,14 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toContain("match /tensions/{tension}");
       expect(rulesContent).toContain("allow create: if canEditTensionsInOrg(request.resource.data.orgId);");
     });
+
+    it("enforces immutable client-write-denied org and model audit logs with actor provenance guards (todo565)", () => {
+      expect(rulesContent).toMatch(/match \/auditLogs\/\{eventId\}\s*\{\s*allow read: if isOrgAdmin\(org\);\s*allow write: if false;\s*\}/);
+      expect(rulesContent).toMatch(/match \/auditChain\/\{docId\}\s*\{\s*allow read: if isOrgAdmin\(org\);\s*allow write: if false;\s*\}/);
+      expect(rulesContent).toContain("function hasValidActorProvenanceOnCreate(incoming)");
+      expect(rulesContent).toContain("function hasValidActorProvenanceOnUpdate(existing, incoming)");
+      expect(rulesContent).toContain("hasValidActorProvenanceOnUpdate(resource.data, request.resource.data)");
+    });
   });
 
   describe("Public Dossier Route Security & Hardening (/m/:modelId)", () => {
