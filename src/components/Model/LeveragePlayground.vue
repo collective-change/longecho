@@ -1,25 +1,27 @@
 <template>
   <section
     v-if="isEnabled"
-    class="leverage-playground q-pa-md bg-white rounded-borders border-playground no-print"
+    class="leverage-playground no-print"
+    :class="{
+      'leverage-playground--hero': variant === 'hero',
+      'is-dark': isDark
+    }"
     data-testid="leverage-playground"
   >
     <!-- Header -->
-    <div class="row items-start justify-between q-col-gutter-sm q-mb-md">
+    <div class="row items-start justify-between q-col-gutter-sm q-mb-md playground-header">
       <div class="col-12 col-sm-9">
         <q-badge
-          color="blue-1"
-          text-color="primary"
-          class="q-px-sm q-py-xs text-caption text-weight-medium rounded-borders q-mb-xs"
+          class="playground-badge q-px-sm q-py-xs text-caption text-weight-medium q-mb-xs"
           data-testid="playground-badge"
         >
           <q-icon name="bolt" size="14px" class="q-mr-xs" />
-          {{ $t("playgroundBadge") }}
+          <span>{{ $t("playgroundBadge") }}</span>
         </q-badge>
-        <h2 class="text-h5 text-weight-bold text-grey-9 q-my-xs">
+        <h2 class="text-h5 text-weight-bold playground-title q-my-xs">
           {{ $t("playgroundTitle") }}
         </h2>
-        <p class="text-body2 text-grey-7 q-mb-none">
+        <p class="text-body2 playground-subtitle q-mb-none">
           {{ $t("playgroundSubtitle") }}
         </p>
       </div>
@@ -29,8 +31,8 @@
           dense
           no-caps
           size="sm"
-          color="grey-7"
           icon="restart_alt"
+          class="playground-reset-btn"
           :label="$t('playgroundResetBtn')"
           data-testid="playground-reset-btn"
           @click="resetScenario"
@@ -39,16 +41,16 @@
     </div>
 
     <!-- Preset Dilemma Selector -->
-    <div class="row q-gutter-sm q-mb-md" role="tablist">
+    <div class="scenario-tabs row q-gutter-sm q-mb-md" role="tablist">
       <q-btn
         v-for="scenario in scenarios"
         :key="scenario.id"
         :unelevated="activeScenarioId === scenario.id"
         :outline="activeScenarioId !== scenario.id"
-        :color="activeScenarioId === scenario.id ? 'primary' : 'grey-7'"
         no-caps
         dense
         class="q-px-md scenario-pill"
+        :class="activeScenarioId === scenario.id ? 'scenario-pill--active' : 'scenario-pill--idle'"
         :icon="scenario.icon"
         :label="$t(scenario.titleKey)"
         :data-testid="`playground-scenario-${scenario.id}`"
@@ -57,7 +59,7 @@
     </div>
 
     <!-- Active Dilemma Prompt -->
-    <div class="text-subtitle2 text-grey-9 q-mb-md playground-prompt">
+    <div class="text-subtitle2 q-mb-md playground-prompt">
       {{ $t(activeScenario.promptKey) }}
     </div>
 
@@ -67,7 +69,7 @@
       class="q-mb-md"
       data-testid="playground-factors"
     >
-      <div class="text-caption text-weight-medium text-grey-7 text-uppercase q-mb-xs">
+      <div class="text-caption text-weight-medium playground-section-label text-uppercase q-mb-xs">
         {{ $t("playgroundFactorsHeading") }}
       </div>
       <div class="row q-col-gutter-sm">
@@ -77,13 +79,13 @@
           class="col-6 col-sm-3"
         >
           <div
-            class="factor-chip q-pa-sm rounded-borders bg-grey-1"
+            class="factor-chip q-pa-sm"
             :data-testid="`playground-factor-${factor.id}`"
           >
-            <div class="text-caption text-grey-7 ellipsis">
+            <div class="text-caption playground-muted ellipsis">
               {{ $t(factor.labelKey) }}
             </div>
-            <div class="text-subtitle2 text-weight-bold text-grey-9">
+            <div class="text-subtitle2 text-weight-bold factor-value">
               {{ formatFactorValue(factor) }}
             </div>
           </div>
@@ -99,14 +101,14 @@
           <div
             v-for="slider in activeScenario.sliders"
             :key="`${activeScenario.id}-${slider.id}`"
-            class="slider-box q-pa-sm rounded-borders bg-grey-1"
+            class="slider-box"
           >
             <div class="row items-center justify-between q-mb-xs">
-              <span class="text-body2 text-weight-medium text-grey-9">
+              <span class="text-body2 text-weight-medium slider-label">
                 {{ $t(slider.labelKey) }}
               </span>
               <span
-                class="text-subtitle2 text-weight-bold text-primary"
+                class="text-subtitle2 text-weight-bold slider-value"
                 :data-testid="`playground-value-${slider.id}`"
               >
                 {{ formatSliderValue(slider, sliderValues[slider.id]) }}
@@ -117,8 +119,10 @@
               :min="slider.min"
               :max="slider.max"
               :step="slider.step"
+              thumb-size="22px"
+              track-size="6px"
               dense
-              color="primary"
+              color="teal-8"
               :aria-label="$t(slider.labelKey)"
               :data-testid="`playground-slider-${slider.id}`"
               @update:model-value="updateSlider(slider.id, $event)"
@@ -144,39 +148,36 @@
             >
               <q-card-section class="q-pa-md">
                 <div class="row items-center justify-between q-mb-xs q-gutter-xs">
-                  <div class="text-subtitle1 text-weight-bold text-grey-9">
+                  <div class="text-subtitle1 text-weight-bold option-title">
                     {{ $t(evaluation.optionA.titleKey) }}
                   </div>
                   <div class="row items-center q-gutter-xs">
                     <q-badge
                       outline
-                      color="grey-7"
-                      class="q-px-xs text-caption text-weight-medium"
+                      class="q-px-xs text-caption text-weight-medium option-rank-badge"
                       data-testid="playground-rank-a"
                     >
                       {{ $t("playgroundRankBadge", { rank: evaluation.optionA.rank }) }}
                     </q-badge>
                     <q-badge
                       v-if="evaluation.optionA.isWinner"
-                      color="positive"
-                      text-color="white"
-                      class="q-px-sm py-xs text-weight-bold"
+                      class="q-px-sm py-xs text-weight-bold winner-badge"
                       data-testid="playground-winner-a"
                     >
                       {{ $t("playgroundHigherLeverageBadge") }}
                     </q-badge>
                   </div>
                 </div>
-                <p class="text-caption text-grey-7 q-mb-md">
+                <p class="text-caption option-desc q-mb-md">
                   {{ $t(evaluation.optionA.descKey) }}
                 </p>
 
                 <div class="leverage-readout q-mb-sm">
-                  <div class="text-caption text-grey-7 text-uppercase">
+                  <div class="text-caption playground-muted text-uppercase">
                     {{ $t("playgroundLeverageLabel") }}
                   </div>
                   <div
-                    class="text-h4 text-weight-bolder"
+                    class="text-h4 text-weight-bolder leverage-score"
                     :class="leverageColorClass(evaluation.optionA.actionLeverage)"
                     data-testid="playground-leverage-a"
                   >
@@ -192,7 +193,7 @@
                   </div>
                 </div>
 
-                <div class="metrics-breakdown text-caption text-grey-8 q-mt-md">
+                <div class="metrics-breakdown text-caption q-mt-md">
                   <div class="row justify-between q-mb-xs">
                     <span>{{ $t("playgroundNetBenefitLabel") }}</span>
                     <span class="text-weight-bold">{{ formatMoney(evaluation.optionA.netBenefit) }}</span>
@@ -224,39 +225,36 @@
             >
               <q-card-section class="q-pa-md">
                 <div class="row items-center justify-between q-mb-xs q-gutter-xs">
-                  <div class="text-subtitle1 text-weight-bold text-grey-9">
+                  <div class="text-subtitle1 text-weight-bold option-title">
                     {{ $t(evaluation.optionB.titleKey) }}
                   </div>
                   <div class="row items-center q-gutter-xs">
                     <q-badge
                       outline
-                      color="grey-7"
-                      class="q-px-xs text-caption text-weight-medium"
+                      class="q-px-xs text-caption text-weight-medium option-rank-badge"
                       data-testid="playground-rank-b"
                     >
                       {{ $t("playgroundRankBadge", { rank: evaluation.optionB.rank }) }}
                     </q-badge>
                     <q-badge
                       v-if="evaluation.optionB.isWinner"
-                      color="positive"
-                      text-color="white"
-                      class="q-px-sm py-xs text-weight-bold"
+                      class="q-px-sm py-xs text-weight-bold winner-badge"
                       data-testid="playground-winner-b"
                     >
                       {{ $t("playgroundHigherLeverageBadge") }}
                     </q-badge>
                   </div>
                 </div>
-                <p class="text-caption text-grey-7 q-mb-md">
+                <p class="text-caption option-desc q-mb-md">
                   {{ $t(evaluation.optionB.descKey) }}
                 </p>
 
                 <div class="leverage-readout q-mb-sm">
-                  <div class="text-caption text-grey-7 text-uppercase">
+                  <div class="text-caption playground-muted text-uppercase">
                     {{ $t("playgroundLeverageLabel") }}
                   </div>
                   <div
-                    class="text-h4 text-weight-bolder"
+                    class="text-h4 text-weight-bolder leverage-score"
                     :class="leverageColorClass(evaluation.optionB.actionLeverage)"
                     data-testid="playground-leverage-b"
                   >
@@ -272,7 +270,7 @@
                   </div>
                 </div>
 
-                <div class="metrics-breakdown text-caption text-grey-8 q-mt-md">
+                <div class="metrics-breakdown text-caption q-mt-md">
                   <div class="row justify-between q-mb-xs">
                     <span>{{ $t("playgroundNetBenefitLabel") }}</span>
                     <span class="text-weight-bold">{{ formatMoney(evaluation.optionB.netBenefit) }}</span>
@@ -297,28 +295,28 @@
     <q-banner
       dense
       rounded
-      class="bg-blue-1 text-grey-9 q-mt-md"
+      class="playground-insight q-mt-md"
       data-testid="playground-insight"
     >
       <template v-slot:avatar>
-        <q-icon name="lightbulb" color="primary" size="20px" />
+        <q-icon name="lightbulb" class="playground-insight-icon" size="20px" />
       </template>
       <span class="text-body2">{{ insightText }}</span>
     </q-banner>
 
     <!-- CTA Footer Bar -->
     <div
-      class="row items-center justify-between q-col-gutter-sm q-mt-md"
+      class="playground-cta-bar row items-center justify-between q-col-gutter-sm q-mt-md"
       data-testid="playground-cta-bar"
     >
-      <div class="col-12 col-md-auto text-caption text-grey-7">
+      <div class="col-12 col-md-auto text-caption playground-muted">
         {{ $t("playgroundFooterNote") }}
       </div>
-      <div class="col-12 col-md-auto row items-center q-gutter-md justify-end">
+      <div class="col-12 col-md-auto playground-cta-actions row items-center q-gutter-sm justify-end">
         <router-link
           v-if="showPlaygroundLink"
           to="/playground"
-          class="text-primary text-weight-medium text-caption"
+          class="playground-inline-link text-weight-medium text-caption"
           data-testid="playground-fullscreen-link"
         >
           {{ $t("playgroundOpenFullscreenCta") }} →
@@ -326,7 +324,7 @@
         <router-link
           v-if="showSampleLink"
           to="/m/sample"
-          class="text-primary text-weight-medium text-caption"
+          class="playground-inline-link text-weight-medium text-caption"
           data-testid="playground-sample-link"
         >
           {{ $t("playgroundExploreSampleCta") }} →
@@ -334,11 +332,11 @@
         <q-btn
           v-if="showCreateCta"
           to="/auth?tab=register"
-          color="primary"
           unelevated
           no-caps
           size="md"
           icon-right="arrow_forward"
+          class="playground-create-btn"
           :label="$t('playgroundCreateModelCta')"
           data-testid="playground-create-cta"
         />
@@ -375,6 +373,11 @@ export default {
     showPlaygroundLink: {
       type: Boolean,
       default: false
+    },
+    variant: {
+      type: String,
+      default: "default",
+      validator: (val) => ["default", "hero"].includes(val)
     }
   },
   data() {
@@ -396,6 +399,9 @@ export default {
   computed: {
     isEnabled() {
       return isFeatureEnabled("onboardingLeveragePlayground", {}, true);
+    },
+    isDark() {
+      return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
     },
     scenarios() {
       return PLAYGROUND_SCENARIOS;
@@ -479,67 +485,303 @@ export default {
       return `${val.toFixed(2)}x`;
     },
     leverageColorClass(val) {
-      if (val === null || val === undefined) return "text-grey-6";
-      if (val > 0) return "text-primary";
-      if (val < 0) return "text-negative";
-      return "text-grey-7";
+      if (val === null || val === undefined) return "leverage-score--neutral";
+      if (val > 0) return "leverage-score--positive";
+      if (val < 0) return "leverage-score--negative";
+      return "leverage-score--neutral";
     },
     barColorClass(val) {
-      if (val === null || val === undefined || val === 0) return "bg-grey-4";
-      return val > 0 ? "bg-primary" : "bg-negative";
+      if (val === null || val === undefined || val === 0) return "bar-fill--neutral";
+      return val > 0 ? "bar-fill--positive" : "bar-fill--negative";
     }
   }
 };
 </script>
 
 <style scoped>
-.border-playground {
-  border: 1px solid #d6e4f0;
-  box-shadow: 0 2px 12px rgba(70, 130, 180, 0.06);
+.leverage-playground {
+  --pg-bg: rgba(255, 255, 255, 0.94);
+  --pg-glass-bg: rgba(255, 255, 255, 0.84);
+  --pg-surface-soft: #f7f5f0;
+  --pg-border: rgba(31, 111, 99, 0.14);
+  --pg-border-subtle: rgba(148, 163, 184, 0.28);
+  --pg-teal: #1f6f63;
+  --pg-teal-deep: #17544b;
+  --pg-teal-soft: #e7f3f0;
+  --pg-winner-bg: linear-gradient(180deg, rgba(231, 243, 240, 0.72) 0%, rgba(255, 255, 255, 0.96) 100%);
+  --pg-ink: #1e293b;
+  --pg-ink-muted: #5b6472;
+  --pg-negative: #b43e3e;
+  --pg-negative-border: rgba(180, 62, 62, 0.35);
+  --pg-track: #e6e3db;
+  --pg-shadow: 0 12px 32px rgba(24, 39, 36, 0.06);
+
+  background: var(--pg-bg);
+  border: 1px solid var(--pg-border);
+  border-radius: 18px;
+  padding: 24px;
+  box-shadow: var(--pg-shadow);
+  color: var(--pg-ink);
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.leverage-playground--hero {
+  background: var(--pg-glass-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: none;
+  border-color: rgba(31, 111, 99, 0.12);
+}
+
+.leverage-playground.is-dark,
+body.body--dark .leverage-playground {
+  --pg-bg: rgba(18, 25, 27, 0.92);
+  --pg-glass-bg: rgba(20, 29, 31, 0.84);
+  --pg-surface-soft: rgba(30, 41, 44, 0.85);
+  --pg-border: rgba(94, 194, 174, 0.24);
+  --pg-border-subtle: rgba(148, 163, 184, 0.22);
+  --pg-teal: #5ec2ae;
+  --pg-teal-deep: #3ca793;
+  --pg-teal-soft: rgba(31, 111, 99, 0.28);
+  --pg-winner-bg: linear-gradient(180deg, rgba(31, 111, 99, 0.24) 0%, rgba(20, 29, 31, 0.94) 100%);
+  --pg-ink: #f1f5f9;
+  --pg-ink-muted: #94a3b8;
+  --pg-negative: #f87171;
+  --pg-negative-border: rgba(248, 113, 113, 0.42);
+  --pg-track: rgba(148, 163, 184, 0.24);
+  --pg-shadow: 0 18px 40px rgba(0, 0, 0, 0.32);
+}
+
+.playground-badge {
+  background: var(--pg-teal-soft);
+  color: var(--pg-teal);
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  white-space: normal;
+  line-height: 1.35;
+}
+
+.playground-title {
+  color: var(--pg-ink);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.playground-subtitle,
+.playground-muted,
+.option-desc {
+  color: var(--pg-ink-muted);
+}
+
+.playground-reset-btn {
+  color: var(--pg-ink-muted);
+  min-height: 36px;
+}
+
+.scenario-tabs {
+  flex-wrap: wrap;
 }
 
 .scenario-pill {
-  border-radius: 20px;
+  border-radius: 999px;
+  min-height: 38px;
+  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease, transform 0.15s ease;
+}
+
+.scenario-pill--active {
+  background: var(--pg-teal);
+  color: #ffffff;
+}
+
+.leverage-playground.is-dark .scenario-pill--active,
+body.body--dark .leverage-playground .scenario-pill--active {
+  color: #0b1412;
+}
+
+.scenario-pill--idle {
+  color: var(--pg-ink);
+  border-color: var(--pg-border-subtle);
 }
 
 .playground-prompt {
-  line-height: 1.5;
+  color: var(--pg-ink);
+  line-height: 1.55;
+}
+
+.playground-section-label {
+  color: var(--pg-ink-muted);
+  letter-spacing: 0.04em;
 }
 
 .factor-chip {
-  border: 1px solid #e2e8f0;
+  background: var(--pg-surface-soft);
+  border: 1px solid var(--pg-border-subtle);
+  border-radius: 12px;
+}
+
+.factor-value,
+.slider-value,
+.leverage-score,
+.metrics-breakdown {
+  font-variant-numeric: tabular-nums;
+}
+
+.factor-value,
+.slider-label,
+.option-title {
+  color: var(--pg-ink);
 }
 
 .slider-box {
-  border: 1px solid #e2e8f0;
+  background: var(--pg-surface-soft);
+  border: 1px solid var(--pg-border-subtle);
+  border-radius: 14px;
+  padding: 12px 14px;
+  min-height: 70px;
+}
+
+.slider-value {
+  color: var(--pg-teal);
 }
 
 .option-card {
-  border-radius: 10px;
-  border-color: #e2e8f0;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  border-radius: 14px;
+  background: var(--pg-bg);
+  border-color: var(--pg-border-subtle);
+  transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.25s ease, background-color 0.2s ease;
 }
 
 .option-card-winner {
-  border-color: #4682b4;
-  background-color: #f7fbff;
+  border-color: var(--pg-teal);
+  background: var(--pg-winner-bg);
+  box-shadow: 0 8px 22px rgba(31, 111, 99, 0.1);
 }
 
 .option-card-negative {
-  border-color: #f5c2c7;
+  border-color: var(--pg-negative-border);
+}
+
+.option-rank-badge {
+  color: var(--pg-ink-muted);
+  border-color: var(--pg-border-subtle);
+}
+
+.winner-badge {
+  background: var(--pg-teal);
+  color: #ffffff;
+  border-radius: 999px;
+}
+
+.leverage-playground.is-dark .winner-badge,
+body.body--dark .leverage-playground .winner-badge {
+  color: #0b1412;
+}
+
+.leverage-score--positive {
+  color: var(--pg-teal);
+}
+
+.leverage-score--negative {
+  color: var(--pg-negative);
+}
+
+.leverage-score--neutral {
+  color: var(--pg-ink-muted);
 }
 
 .leverage-bar-track {
   width: 100%;
   height: 8px;
   border-radius: 999px;
-  background-color: #e2e8f0;
+  background-color: var(--pg-track);
   overflow: hidden;
 }
 
 .leverage-bar-fill {
   height: 100%;
   border-radius: 999px;
-  transition: width 0.08s linear;
+  transition: width 0.24s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+
+.bar-fill--positive {
+  background-color: var(--pg-teal);
+}
+
+.bar-fill--negative {
+  background-color: var(--pg-negative);
+}
+
+.bar-fill--neutral {
+  background-color: var(--pg-ink-muted);
+}
+
+.metrics-breakdown {
+  color: var(--pg-ink-muted);
+}
+
+.playground-insight {
+  background: var(--pg-teal-soft);
+  color: var(--pg-ink);
+  border: 1px solid var(--pg-border);
+  border-radius: 12px;
+}
+
+.playground-insight-icon {
+  color: var(--pg-teal);
+}
+
+.playground-cta-actions {
+  flex-wrap: wrap;
+}
+
+.playground-inline-link {
+  color: var(--pg-teal);
+  text-decoration: none;
+  padding: 6px 4px;
+}
+
+.playground-inline-link:hover {
+  text-decoration: underline;
+}
+
+.playground-create-btn {
+  background: var(--pg-teal);
+  color: #ffffff;
+  border-radius: 10px;
+  min-height: 42px;
+  padding: 0 18px;
+  font-weight: 600;
+}
+
+.leverage-playground.is-dark .playground-create-btn,
+body.body--dark .leverage-playground .playground-create-btn {
+  color: #0b1412;
+}
+
+@media (max-width: 599px) {
+  .leverage-playground {
+    padding: 16px;
+    border-radius: 14px;
+  }
+
+  .playground-cta-actions {
+    justify-content: flex-start;
+    width: 100%;
+  }
+
+  .playground-create-btn {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenario-pill,
+  .option-card,
+  .leverage-bar-fill {
+    transition: none;
+  }
 }
 </style>

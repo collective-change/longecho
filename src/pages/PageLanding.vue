@@ -1,142 +1,161 @@
 <template>
-  <q-page class="landing-page">
-    <!-- Hero Section -->
-    <section class="landing-hero q-py-xl q-px-md">
-      <div class="landing-container text-center">
-        <div class="q-mb-md">
-          <img
-            :src="'/longecho/longecho-wordmark.svg'"
-            alt="Longecho"
-            class="landing-wordmark"
-            style="height: 40px; max-width: 100%;"
-          />
+  <q-page
+    class="landing-page"
+    :class="{
+      'landing-zen': isZenRedesign,
+      'is-dark': isDark
+    }"
+  >
+    <!-- Section 1: Empathy-First Hero + Seamlessly Embedded 30-Second Simulator -->
+    <section class="landing-hero" data-testid="landing-hero">
+      <div class="landing-container hero-inner">
+        <div class="hero-editorial text-center">
+          <div class="hero-wordmark-wrap">
+            <img
+              :src="wordmarkSrc"
+              alt="Longecho"
+              class="landing-wordmark"
+            />
+          </div>
+
+          <q-badge
+            data-testid="landing-hero-badge"
+            class="hero-badge q-px-md q-py-xs text-subtitle2 text-weight-medium q-mb-md"
+          >
+            <q-icon name="spa" size="16px" class="q-mr-xs" />
+            <span>{{ $t("landingHeroBadge") }}</span>
+          </q-badge>
+
+          <h1 class="hero-title q-my-sm">
+            {{ $t("landingHeroTitle") }}
+          </h1>
+
+          <p class="hero-subtitle q-mt-md q-mb-lg">
+            {{ $t("landingHeroSubtitle") }}
+          </p>
+
+          <!-- Primary & Secondary Instant CTAs -->
+          <div class="hero-cta-row row items-center justify-center q-gutter-sm q-mb-md">
+            <q-btn
+              to="/auth?tab=register"
+              unelevated
+              size="lg"
+              no-caps
+              icon-right="arrow_forward"
+              :label="$t('landingGetStarted')"
+              class="cta-btn cta-btn--primary"
+              data-testid="landing-primary-cta"
+              @click="trackCta('hero_primary')"
+            />
+            <q-btn
+              flat
+              size="lg"
+              no-caps
+              icon="tune"
+              :label="$t('landingJumpToDemo')"
+              class="cta-btn cta-btn--glass"
+              data-testid="landing-jump-demo-btn"
+              @click="scrollToSimulator"
+            />
+            <q-btn
+              to="/auth?tab=login"
+              flat
+              size="lg"
+              no-caps
+              icon="login"
+              :label="$t('Login')"
+              class="cta-btn cta-btn--ghost"
+              @click="trackCta('hero_login')"
+            />
+          </div>
+
+          <!-- Quick Explorer Links -->
+          <div class="hero-quick-links row items-center justify-center q-gutter-x-sm q-gutter-y-xs q-mb-lg text-caption">
+            <router-link
+              to="/playground"
+              data-testid="landing-playground-link"
+              class="quick-link text-weight-medium"
+            >
+              {{ $t("landingTryPlayground") }}
+            </router-link>
+            <span class="quick-sep" aria-hidden="true">·</span>
+            <router-link
+              to="/m/sample"
+              data-testid="landing-demo-link"
+              class="quick-link text-weight-medium"
+            >
+              {{ $t("landingViewDemo") }}
+            </router-link>
+            <span class="quick-sep" aria-hidden="true">·</span>
+            <a
+              href="https://github.com/collective-change/mipa"
+              target="_blank"
+              rel="noopener"
+              class="quick-link text-weight-medium"
+            >
+              {{ $t("landingViewSource") }}
+            </a>
+          </div>
         </div>
 
-        <q-badge
-          color="blue-1"
-          text-color="primary"
-          data-testid="landing-hero-badge"
-          class="hero-badge q-px-md q-py-xs text-subtitle2 text-weight-medium rounded-borders q-mb-md"
+        <!-- Seamlessly Embedded 30-Second Leverage Simulator -->
+        <div
+          id="hero-simulator"
+          ref="heroSimulator"
+          class="hero-simulator-stage"
+          data-testid="landing-hero-simulator"
         >
-          <q-icon name="hub" class="q-mr-xs" />
-          <span>{{ $t("landingHeroBadge") }}</span>
-        </q-badge>
-
-        <h1 class="text-h3 text-weight-bolder text-grey-9 q-my-sm hero-title">
-          {{ $t("landingHeroTitle") }}
-        </h1>
-
-        <p class="text-h6 text-grey-8 text-weight-regular hero-subtitle q-mt-md q-mb-lg">
-          {{ $t("landingHeroSubtitle") }}
-        </p>
-
-        <div class="row items-center justify-center q-gutter-md q-mb-sm">
-          <q-btn
-            to="/auth?tab=register"
-            color="primary"
-            unelevated
-            size="lg"
-            no-caps
-            icon-right="arrow_forward"
-            :label="$t('landingGetStarted')"
-            class="cta-btn"
-          />
-          <q-btn
-            to="/auth?tab=login"
-            color="primary"
-            flat
-            size="lg"
-            no-caps
-            icon="login"
-            :label="$t('Login')"
-          />
-          <q-btn
-            href="https://github.com/collective-change/mipa"
-            target="_blank"
-            rel="noopener"
-            flat
-            color="grey-8"
-            size="lg"
-            no-caps
-            icon="code"
-            :label="$t('landingViewSource')"
-          />
+          <div class="hero-simulator-frame">
+            <leverage-playground
+              variant="hero"
+              :show-sample-link="true"
+              :show-create-cta="true"
+              :show-playground-link="true"
+            />
+          </div>
         </div>
 
-        <div class="row items-center justify-center q-gutter-x-sm q-mb-xl text-caption text-grey-7">
-          <router-link
-            to="/playground"
-            data-testid="landing-playground-link"
-            class="text-primary text-weight-medium"
-          >
-            {{ $t("landingTryPlayground") }}
-          </router-link>
-          <span>·</span>
-          <router-link
-            to="/m/sample"
-            data-testid="landing-demo-link"
-            class="text-primary text-weight-medium"
-          >
-            {{ $t("landingViewDemo") }}
-          </router-link>
-          <span>·</span>
-          <router-link to="/auth?tab=register" class="text-primary text-weight-medium">
-            {{ $t("Create account") }}
-          </router-link>
-        </div>
-
-        <!-- Highlight Pills -->
-        <div class="row justify-center q-gutter-sm">
+        <!-- Subtle Highlight Micro-Pills -->
+        <div class="hero-feature-pills row justify-center q-gutter-sm q-mt-lg">
           <div class="feature-pill">
-            <q-icon name="memory" color="primary" size="18px" class="q-mr-xs" />
+            <q-icon name="memory" size="18px" class="feature-pill-icon q-mr-xs" />
             <span>{{ $t("landingFeatureBrowser") }}</span>
           </div>
           <div class="feature-pill">
-            <q-icon name="format_quote" color="primary" size="18px" class="q-mr-xs" />
+            <q-icon name="format_quote" size="18px" class="feature-pill-icon q-mr-xs" />
             <span>{{ $t("landingFeatureLanguage") }}</span>
           </div>
           <div class="feature-pill">
-            <q-icon name="balance" color="primary" size="18px" class="q-mr-xs" />
+            <q-icon name="balance" size="18px" class="feature-pill-icon q-mr-xs" />
             <span>{{ $t("landingFeatureLeverage") }}</span>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Interactive 30-Second Leverage Playground (todo483 / todo530) -->
-    <section class="q-py-lg q-px-md bg-white">
+    <!-- Section 2: Decision Relief Comparison -->
+    <section class="landing-section landing-section--paper" data-testid="landing-why-section">
       <div class="landing-container">
-        <leverage-playground
-          :show-sample-link="true"
-          :show-create-cta="true"
-          :show-playground-link="true"
-        />
-      </div>
-    </section>
-
-    <!-- Why Systemic Leverage Matters -->
-    <section class="q-py-xl q-px-md bg-white">
-      <div class="landing-container">
-        <div class="text-center q-mb-xl">
-          <h2 class="text-h4 text-weight-bold text-grey-9 q-my-none">
+        <div class="section-header text-center q-mb-xl">
+          <h2 class="section-title q-my-none">
             {{ $t("landingWhyTitle") }}
           </h2>
-          <p class="text-subtitle1 text-grey-7 q-mt-sm q-mb-none">
+          <p class="section-subtitle q-mt-sm q-mb-none">
             {{ $t("landingWhySubtitle") }}
           </p>
         </div>
 
         <div class="row q-col-gutter-lg justify-center">
           <div class="col-12 col-md-6">
-            <q-card flat bordered class="concept-card full-height">
-              <q-card-section>
+            <q-card flat bordered class="zen-card comparison-card comparison-card--before full-height">
+              <q-card-section class="q-pa-lg">
                 <div class="row items-center q-mb-md">
-                  <q-avatar color="red-1" text-color="negative" icon="history_edu" />
-                  <div class="text-h6 text-grey-9 q-ml-md">
+                  <q-avatar class="comparison-avatar comparison-avatar--before" icon="history_edu" />
+                  <div class="text-h6 card-heading q-ml-md">
                     {{ $t("landingTraditionalPlanning") }}
                   </div>
                 </div>
-                <p class="text-body1 text-grey-8 leading-relaxed q-mb-none">
+                <p class="text-body1 card-body leading-relaxed q-mb-none">
                   {{ $t("landingWhyP1") }}
                 </p>
               </q-card-section>
@@ -144,83 +163,68 @@
           </div>
 
           <div class="col-12 col-md-6">
-            <q-card flat bordered class="concept-card full-height border-primary">
-              <q-card-section>
+            <q-card flat bordered class="zen-card comparison-card comparison-card--after full-height">
+              <q-card-section class="q-pa-lg">
                 <div class="row items-center q-mb-md">
-                  <q-avatar color="blue-1" text-color="primary" icon="auto_graph" />
-                  <div class="text-h6 text-primary q-ml-md">
+                  <q-avatar class="comparison-avatar comparison-avatar--after" icon="auto_graph" />
+                  <div class="text-h6 card-heading card-heading--accent q-ml-md">
                     {{ $t("landingMipaApproach") }}
                   </div>
                 </div>
-                <p class="text-body1 text-grey-8 leading-relaxed q-mb-none">
+                <p class="text-body1 card-body leading-relaxed q-mb-none">
                   {{ $t("landingWhyP2") }}
                 </p>
               </q-card-section>
             </q-card>
           </div>
         </div>
+
+        <!-- Quiet Relief Aside: Sharing & Transparency as Convenience, Never Bureaucracy -->
+        <div class="relief-aside q-mt-lg" data-testid="landing-relief-aside">
+          <q-icon name="volunteer_activism" size="20px" class="relief-aside-icon" />
+          <p class="relief-aside-text q-mb-none">
+            {{ $t("landingReliefAside") }}
+          </p>
+        </div>
       </div>
     </section>
 
-    <!-- How Longecho Works: 3 Steps -->
-    <section class="q-py-xl q-px-md bg-grey-1" id="how-it-works">
+    <!-- Section 3: Three Calm Steps -->
+    <section
+      id="how-it-works"
+      class="landing-section landing-section--warm"
+      data-testid="landing-steps-section"
+    >
       <div class="landing-container">
-        <div class="text-center q-mb-xl">
-          <h2 class="text-h4 text-weight-bold text-grey-9 q-my-none">
+        <div class="section-header text-center q-mb-xl">
+          <h2 class="section-title q-my-none">
             {{ $t("landingStepsHeading") }}
           </h2>
+          <p class="section-subtitle q-mt-sm q-mb-none">
+            {{ $t("landingStepsSubtitle") }}
+          </p>
         </div>
 
         <div class="row q-col-gutter-lg">
-          <!-- Step 1 -->
-          <div class="col-12 col-md-4">
-            <q-card flat bordered class="step-card full-height bg-white">
-              <q-card-section>
-                <div class="step-number text-primary text-weight-bolder">01</div>
-                <div class="text-h5 text-weight-bold text-grey-9 q-mt-sm">
-                  {{ $t("landingStep1Title") }}
+          <div
+            v-for="step in stepItems"
+            :key="step.num"
+            class="col-12 col-md-4"
+          >
+            <q-card flat bordered class="zen-card step-card full-height">
+              <q-card-section class="q-pa-lg">
+                <div class="row items-center justify-between q-mb-md">
+                  <span class="step-medallion">{{ step.num }}</span>
+                  <q-icon :name="step.icon" size="22px" class="step-icon" />
                 </div>
-                <div class="text-caption text-primary text-weight-medium q-mb-md">
-                  {{ $t("landingStep1Subtitle") }}
+                <div class="text-h5 text-weight-bold card-heading">
+                  {{ $t(step.titleKey) }}
                 </div>
-                <p class="text-body2 text-grey-8 leading-relaxed q-mb-none">
-                  {{ $t("landingStep1Desc") }}
-                </p>
-              </q-card-section>
-            </q-card>
-          </div>
-
-          <!-- Step 2 -->
-          <div class="col-12 col-md-4">
-            <q-card flat bordered class="step-card full-height bg-white">
-              <q-card-section>
-                <div class="step-number text-primary text-weight-bolder">02</div>
-                <div class="text-h5 text-weight-bold text-grey-9 q-mt-sm">
-                  {{ $t("landingStep2Title") }}
+                <div class="text-caption card-eyebrow text-weight-medium q-mt-xs q-mb-md">
+                  {{ $t(step.subtitleKey) }}
                 </div>
-                <div class="text-caption text-primary text-weight-medium q-mb-md">
-                  {{ $t("landingStep2Subtitle") }}
-                </div>
-                <p class="text-body2 text-grey-8 leading-relaxed q-mb-none">
-                  {{ $t("landingStep2Desc") }}
-                </p>
-              </q-card-section>
-            </q-card>
-          </div>
-
-          <!-- Step 3 -->
-          <div class="col-12 col-md-4">
-            <q-card flat bordered class="step-card full-height bg-white">
-              <q-card-section>
-                <div class="step-number text-primary text-weight-bolder">03</div>
-                <div class="text-h5 text-weight-bold text-grey-9 q-mt-sm">
-                  {{ $t("landingStep3Title") }}
-                </div>
-                <div class="text-caption text-primary text-weight-medium q-mb-md">
-                  {{ $t("landingStep3Subtitle") }}
-                </div>
-                <p class="text-body2 text-grey-8 leading-relaxed q-mb-none">
-                  {{ $t("landingStep3Desc") }}
+                <p class="text-body2 card-body leading-relaxed q-mb-none">
+                  {{ $t(step.descKey) }}
                 </p>
               </q-card-section>
             </q-card>
@@ -229,48 +233,70 @@
       </div>
     </section>
 
-    <!-- Trust, Privacy & Independence -->
-    <section class="q-py-xl q-px-md bg-white">
+    <!-- Section 4: Real-World Relief & 1:1 Ethical Parity (Social Proof) -->
+    <section class="landing-section landing-section--paper" data-testid="landing-proof-section">
       <div class="landing-container">
-        <div class="text-center q-mb-xl">
-          <h2 class="text-h4 text-weight-bold text-grey-9 q-my-none">
+        <div class="section-header text-center q-mb-xl">
+          <h2 class="section-title q-my-none">
+            {{ $t("landingProofHeading") }}
+          </h2>
+          <p class="section-subtitle q-mt-sm q-mb-none">
+            {{ $t("landingProofSubtitle") }}
+          </p>
+        </div>
+
+        <div class="row q-col-gutter-lg">
+          <div
+            v-for="card in proofItems"
+            :key="card.id"
+            class="col-12 col-md-4"
+          >
+            <q-card flat bordered class="zen-card proof-card full-height">
+              <q-card-section class="q-pa-lg">
+                <div class="row items-center justify-between q-mb-md">
+                  <span class="proof-tag text-caption text-weight-medium">
+                    {{ $t(card.tagKey) }}
+                  </span>
+                  <q-icon :name="card.icon" size="20px" class="proof-icon" />
+                </div>
+                <h3 class="text-h6 text-weight-bold card-heading q-mt-none q-mb-sm">
+                  {{ $t(card.titleKey) }}
+                </h3>
+                <p class="text-body2 card-body leading-relaxed q-mb-none">
+                  {{ $t(card.descKey) }}
+                </p>
+              </q-card-section>
+            </q-card>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 5: Privacy, Sovereignty & Open Source -->
+    <section class="landing-section landing-section--warm" data-testid="landing-trust-section">
+      <div class="landing-container">
+        <div class="section-header text-center q-mb-xl">
+          <h2 class="section-title q-my-none">
             {{ $t("landingTrustHeading") }}
           </h2>
+          <p class="section-subtitle q-mt-sm q-mb-none">
+            {{ $t("landingTrustSubtitle") }}
+          </p>
         </div>
 
         <div class="row q-col-gutter-lg">
-          <div class="col-12 col-md-4">
-            <div class="trust-item q-pa-md">
-              <q-avatar color="blue-1" text-color="primary" icon="laptop_chromebook" class="q-mb-md" />
-              <div class="text-h6 text-grey-9 text-weight-bold q-mb-xs">
-                {{ $t("landingTrustP1Title") }}
+          <div
+            v-for="item in trustItems"
+            :key="item.id"
+            class="col-12 col-md-4"
+          >
+            <div class="zen-card trust-card full-height q-pa-lg">
+              <q-avatar :class="item.avatarClass" :icon="item.icon" class="q-mb-md" />
+              <div class="text-h6 card-heading text-weight-bold q-mb-xs">
+                {{ $t(item.titleKey) }}
               </div>
-              <p class="text-body2 text-grey-8 leading-relaxed">
-                {{ $t("landingTrustP1Desc") }}
-              </p>
-            </div>
-          </div>
-
-          <div class="col-12 col-md-4">
-            <div class="trust-item q-pa-md">
-              <q-avatar color="green-1" text-color="positive" icon="vpn_key" class="q-mb-md" />
-              <div class="text-h6 text-grey-9 text-weight-bold q-mb-xs">
-                {{ $t("landingTrustP2Title") }}
-              </div>
-              <p class="text-body2 text-grey-8 leading-relaxed">
-                {{ $t("landingTrustP2Desc") }}
-              </p>
-            </div>
-          </div>
-
-          <div class="col-12 col-md-4">
-            <div class="trust-item q-pa-md">
-              <q-avatar color="purple-1" text-color="accent" icon="volunteer_activism" class="q-mb-md" />
-              <div class="text-h6 text-grey-9 text-weight-bold q-mb-xs">
-                {{ $t("landingTrustP3Title") }}
-              </div>
-              <p class="text-body2 text-grey-8 leading-relaxed">
-                {{ $t("landingTrustP3Desc") }}
+              <p class="text-body2 card-body leading-relaxed q-mb-none">
+                {{ $t(item.descKey) }}
               </p>
             </div>
           </div>
@@ -278,66 +304,69 @@
       </div>
     </section>
 
-    <!-- Call To Action Banner -->
-    <section class="q-py-xl q-px-md cta-section">
-      <div class="landing-container text-center">
-        <h2 class="text-h4 text-weight-bolder text-grey-9 q-my-none">
-          {{ $t("landingCtaTitle") }}
-        </h2>
-        <p class="text-subtitle1 text-grey-8 q-mt-md q-mb-lg">
-          {{ $t("landingCtaSubtitle") }}
-        </p>
-        <div class="row justify-center q-gutter-md">
-          <q-btn
-            to="/auth?tab=register"
-            color="primary"
-            unelevated
-            size="lg"
-            no-caps
-            icon-right="arrow_forward"
-            :label="$t('landingCtaBtn')"
-            class="cta-btn"
-          />
-          <q-btn
-            href="https://github.com/collective-change/mipa"
-            target="_blank"
-            rel="noopener"
-            flat
-            color="grey-9"
-            size="lg"
-            no-caps
-            icon="code"
-            :label="$t('landingViewSource')"
-          />
+    <!-- Section 6: Calm Closing CTA -->
+    <section class="landing-section cta-section" data-testid="landing-cta-section">
+      <div class="landing-container">
+        <div class="cta-glass-panel text-center">
+          <h2 class="section-title q-my-none">
+            {{ $t("landingCtaTitle") }}
+          </h2>
+          <p class="section-subtitle cta-subtitle q-mt-md q-mb-lg">
+            {{ $t("landingCtaSubtitle") }}
+          </p>
+          <div class="hero-cta-row row justify-center q-gutter-sm">
+            <q-btn
+              to="/auth?tab=register"
+              unelevated
+              size="lg"
+              no-caps
+              icon-right="arrow_forward"
+              :label="$t('landingCtaBtn')"
+              class="cta-btn cta-btn--primary"
+              data-testid="landing-footer-cta"
+              @click="trackCta('footer_cta')"
+            />
+            <q-btn
+              href="https://github.com/collective-change/mipa"
+              target="_blank"
+              rel="noopener"
+              flat
+              size="lg"
+              no-caps
+              icon="code"
+              :label="$t('landingViewSource')"
+              class="cta-btn cta-btn--ghost"
+            />
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- Footer -->
-    <footer class="landing-footer q-py-lg q-px-md bg-grey-2 text-grey-8">
+    <!-- Section 7: Editorial Footer -->
+    <footer class="landing-footer q-py-lg q-px-md" data-testid="landing-footer">
       <div class="landing-container">
         <div class="row items-center justify-between q-col-gutter-md">
           <div class="col-12 col-md-6 text-center text-md-left">
-            <span class="text-weight-bold text-primary">Longecho</span>
-            <span class="q-mx-xs">·</span>
-            <span class="text-caption text-grey-7">{{ $t("landingFooterMission") }}</span>
+            <span class="text-weight-bold footer-brand">Longecho</span>
+            <span class="q-mx-xs footer-sep" aria-hidden="true">·</span>
+            <span class="text-caption footer-mission">{{ $t("landingFooterMission") }}</span>
           </div>
-          <div class="col-12 col-md-6 text-center text-md-right">
-            <router-link to="/about" class="footer-link q-mx-sm">{{ $t("About") }}</router-link>
-            <router-link to="/coverage" class="footer-link q-mx-sm">{{ $t("missionCoverageLink") || "Mission Coverage" }}</router-link>
-            <router-link to="/privacy" class="footer-link q-mx-sm">{{ $t("Privacy") }}</router-link>
-            <router-link to="/terms" class="footer-link q-mx-sm">{{ $t("Terms") }}</router-link>
+          <div class="col-12 col-md-6 text-center text-md-right footer-links-wrap">
+            <router-link to="/about" class="footer-link">{{ $t("About") }}</router-link>
+            <router-link to="/coverage" class="footer-link">{{ $t("missionCoverageLink") || "Mission Coverage" }}</router-link>
+            <router-link to="/privacy" class="footer-link">{{ $t("Privacy") }}</router-link>
+            <router-link to="/terms" class="footer-link">{{ $t("Terms") }}</router-link>
             <a
               href="https://github.com/collective-change/mipa#readme"
               target="_blank"
               rel="noopener"
-              class="footer-link q-mx-sm"
+              class="footer-link"
             >{{ $t("Documentation") }}</a>
             <a
               href="https://github.com/collective-change/mipa"
               target="_blank"
               rel="noopener"
-              class="footer-link q-mx-sm"
+              class="footer-link"
             >GitHub</a>
           </div>
         </div>
@@ -348,30 +377,209 @@
 
 <script>
 import LeveragePlayground from "@/components/Model/LeveragePlayground.vue";
+import { isFeatureEnabled } from "@/utils/featureFlags";
+import { logger } from "@/utils/logger";
 
 export default {
   name: "PageLanding",
   components: {
     LeveragePlayground
+  },
+  data() {
+    return {
+      stepItems: [
+        {
+          num: "01",
+          icon: "account_tree",
+          titleKey: "landingStep1Title",
+          subtitleKey: "landingStep1Subtitle",
+          descKey: "landingStep1Desc"
+        },
+        {
+          num: "02",
+          icon: "timeline",
+          titleKey: "landingStep2Title",
+          subtitleKey: "landingStep2Subtitle",
+          descKey: "landingStep2Desc"
+        },
+        {
+          num: "03",
+          icon: "insights",
+          titleKey: "landingStep3Title",
+          subtitleKey: "landingStep3Subtitle",
+          descKey: "landingStep3Desc"
+        }
+      ],
+      proofItems: [
+        {
+          id: "care",
+          icon: "volunteer_activism",
+          tagKey: "landingProof1Tag",
+          titleKey: "landingProof1Title",
+          descKey: "landingProof1Desc"
+        },
+        {
+          id: "founders",
+          icon: "trending_up",
+          tagKey: "landingProof2Tag",
+          titleKey: "landingProof2Title",
+          descKey: "landingProof2Desc"
+        },
+        {
+          id: "parity",
+          icon: "balance",
+          tagKey: "landingProof3Tag",
+          titleKey: "landingProof3Title",
+          descKey: "landingProof3Desc"
+        }
+      ],
+      trustItems: [
+        {
+          id: "local",
+          icon: "laptop_chromebook",
+          avatarClass: "trust-avatar trust-avatar--teal",
+          titleKey: "landingTrustP1Title",
+          descKey: "landingTrustP1Desc"
+        },
+        {
+          id: "byok",
+          icon: "vpn_key",
+          avatarClass: "trust-avatar trust-avatar--sage",
+          titleKey: "landingTrustP2Title",
+          descKey: "landingTrustP2Desc"
+        },
+        {
+          id: "opensource",
+          icon: "public",
+          avatarClass: "trust-avatar trust-avatar--stone",
+          titleKey: "landingTrustP3Title",
+          descKey: "landingTrustP3Desc"
+        }
+      ]
+    };
+  },
+  computed: {
+    isZenRedesign() {
+      return isFeatureEnabled("landingPageZenRedesign", {}, true);
+    },
+    isDark() {
+      return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
+    },
+    wordmarkSrc() {
+      return this.isDark
+        ? "/longecho/longecho-wordmark-dark.svg"
+        : "/longecho/longecho-wordmark.svg";
+    }
+  },
+  methods: {
+    scrollToSimulator() {
+      logger.debug("Landing jump to simulator", { action: "landing_jump_simulator" });
+      const target = this.$refs.heroSimulator || document.getElementById("hero-simulator");
+      if (target && typeof target.scrollIntoView === "function") {
+        const reduced =
+          typeof window !== "undefined" &&
+          typeof window.matchMedia === "function" &&
+          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        target.scrollIntoView({
+          behavior: reduced ? "auto" : "smooth",
+          block: "start"
+        });
+      }
+    },
+    trackCta(source) {
+      logger.debug("Landing CTA clicked", {
+        action: "landing_cta_click",
+        source
+      });
+    }
   }
 };
 </script>
 
 <style scoped>
 .landing-page {
-  background-color: #ffffff;
+  --zen-paper: #fcfbf8;
+  --zen-warm: #f5f2eb;
+  --zen-surface: rgba(255, 255, 255, 0.86);
+  --zen-surface-solid: #ffffff;
+  --zen-border: rgba(31, 111, 99, 0.14);
+  --zen-border-subtle: rgba(120, 113, 108, 0.18);
+  --zen-ink: #1e2423;
+  --zen-ink-soft: #4b5553;
+  --zen-ink-muted: #677270;
+  --zen-teal: #1f6f63;
+  --zen-teal-hover: #185a50;
+  --zen-teal-soft: #e7f3f0;
+  --zen-terracotta: #b45348;
+  --zen-terracotta-soft: #faeae7;
+  --zen-amber-soft: #f5efe3;
+  --zen-shadow-sm: 0 4px 16px rgba(28, 36, 34, 0.04);
+  --zen-shadow-lg: 0 20px 50px rgba(24, 48, 44, 0.08);
+
+  background-color: var(--zen-paper);
+  color: var(--zen-ink);
+  overflow-x: clip;
+}
+
+.landing-page.is-dark,
+body.body--dark .landing-page {
+  --zen-paper: #0f1514;
+  --zen-warm: #151d1c;
+  --zen-surface: rgba(22, 31, 30, 0.86);
+  --zen-surface-solid: #172120;
+  --zen-border: rgba(94, 194, 174, 0.22);
+  --zen-border-subtle: rgba(148, 163, 184, 0.2);
+  --zen-ink: #f1f5f4;
+  --zen-ink-soft: #cbd5d3;
+  --zen-ink-muted: #9aa7a5;
+  --zen-teal: #5ec2ae;
+  --zen-teal-hover: #76d1bf;
+  --zen-teal-soft: rgba(31, 111, 99, 0.28);
+  --zen-terracotta: #f89389;
+  --zen-terracotta-soft: rgba(180, 83, 72, 0.22);
+  --zen-amber-soft: rgba(180, 140, 80, 0.16);
+  --zen-shadow-sm: 0 6px 20px rgba(0, 0, 0, 0.28);
+  --zen-shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.42);
 }
 
 .landing-container {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
 }
 
+/* Hero Section */
 .landing-hero {
-  background: linear-gradient(180deg, #f0f7fc 0%, #ffffff 100%);
+  position: relative;
+  padding: 36px 24px 56px;
+  background:
+    radial-gradient(900px 420px at 14% -6%, rgba(31, 111, 99, 0.09), transparent 65%),
+    radial-gradient(760px 380px at 88% 8%, rgba(214, 186, 140, 0.14), transparent 68%),
+    linear-gradient(180deg, var(--zen-warm) 0%, var(--zen-paper) 58%);
+}
+
+.landing-page.is-dark .landing-hero,
+body.body--dark .landing-hero {
+  background:
+    radial-gradient(900px 420px at 14% -6%, rgba(94, 194, 174, 0.12), transparent 65%),
+    radial-gradient(760px 380px at 88% 8%, rgba(214, 186, 140, 0.08), transparent 68%),
+    linear-gradient(180deg, #131c1a 0%, var(--zen-paper) 60%);
+}
+
+.hero-wordmark-wrap {
+  margin-bottom: 12px;
+}
+
+.landing-wordmark {
+  height: 36px;
+  max-width: 100%;
+  width: auto;
 }
 
 .hero-badge {
+  background: var(--zen-teal-soft);
+  color: var(--zen-teal);
+  border: 1px solid var(--zen-border);
+  border-radius: 999px;
   max-width: 100%;
   white-space: normal;
   flex-wrap: wrap;
@@ -383,81 +591,383 @@ export default {
 }
 
 .hero-title {
-  line-height: 1.2;
-  letter-spacing: -0.5px;
+  font-size: clamp(1.9rem, 4.1vw, 3.25rem);
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -0.025em;
+  color: var(--zen-ink);
+  max-width: 880px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
 .hero-subtitle {
-  max-width: 760px;
+  font-size: clamp(1rem, 1.5vw, 1.18rem);
+  line-height: 1.65;
+  color: var(--zen-ink-soft);
+  max-width: 720px;
   margin-left: auto;
   margin-right: auto;
-  line-height: 1.5;
+}
+
+.hero-cta-row {
+  flex-wrap: wrap;
 }
 
 .cta-btn {
-  padding-left: 28px;
-  padding-right: 28px;
+  min-height: 48px;
+  padding: 0 24px;
+  border-radius: 12px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.cta-btn--primary {
+  background: var(--zen-teal);
+  color: #ffffff;
+  box-shadow: 0 8px 20px rgba(31, 111, 99, 0.22);
+}
+
+.cta-btn--primary:hover {
+  background: var(--zen-teal-hover);
+  transform: translateY(-1px);
+}
+
+.landing-page.is-dark .cta-btn--primary,
+body.body--dark .landing-page .cta-btn--primary {
+  color: #0b1412;
+}
+
+.cta-btn--glass {
+  background: var(--zen-surface);
+  color: var(--zen-teal);
+  border: 1px solid var(--zen-border);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.cta-btn--ghost {
+  color: var(--zen-ink-soft);
+}
+
+.hero-quick-links {
+  flex-wrap: wrap;
+}
+
+.quick-link {
+  color: var(--zen-teal);
+  text-decoration: none;
+  padding: 4px 2px;
+}
+
+.quick-link:hover {
+  text-decoration: underline;
+}
+
+.quick-sep {
+  color: var(--zen-ink-muted);
+}
+
+/* Embedded 30-Second Simulator Stage */
+.hero-simulator-stage {
+  scroll-margin-top: 72px;
+}
+
+.hero-simulator-frame {
+  padding: 8px;
+  border-radius: 22px;
+  background: linear-gradient(135deg, rgba(31, 111, 99, 0.14), rgba(214, 186, 140, 0.2));
+  box-shadow: var(--zen-shadow-lg);
+}
+
+.hero-feature-pills {
+  flex-wrap: wrap;
 }
 
 .feature-pill {
   display: inline-flex;
   align-items: center;
-  background-color: #ffffff;
-  border: 1px solid #e0e0e0;
-  border-radius: 20px;
-  padding: 6px 14px;
+  background: var(--zen-surface);
+  border: 1px solid var(--zen-border-subtle);
+  border-radius: 999px;
+  padding: 7px 14px;
   font-size: 13px;
-  color: #424242;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+  color: var(--zen-ink-soft);
+  box-shadow: var(--zen-shadow-sm);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
-.concept-card {
-  border-radius: 12px;
-  padding: 8px;
+.feature-pill-icon {
+  color: var(--zen-teal);
 }
 
-.border-primary {
-  border-color: #4682b4;
-  background-color: #fafcfe;
+/* Sections */
+.landing-section {
+  padding: 72px 24px;
 }
 
-.step-card {
-  border-radius: 12px;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+.landing-section--paper {
+  background-color: var(--zen-paper);
 }
 
-.step-card:hover {
-  transform: translateY(-4px);
-  box-shadow: 0 8px 24px rgba(70, 130, 180, 0.12);
+.landing-section--warm {
+  background-color: var(--zen-warm);
+  border-top: 1px solid var(--zen-border-subtle);
+  border-bottom: 1px solid var(--zen-border-subtle);
 }
 
-.step-number {
-  font-size: 32px;
-  line-height: 1;
+.section-header {
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
 }
 
-.trust-item {
-  text-align: left;
+.section-title {
+  font-size: clamp(1.5rem, 2.8vw, 2.15rem);
+  font-weight: 800;
+  line-height: 1.24;
+  letter-spacing: -0.02em;
+  color: var(--zen-ink);
 }
 
-.cta-section {
-  background: linear-gradient(180deg, #ffffff 0%, #f0f7fc 100%);
-  border-top: 1px solid #eef2f6;
+.section-subtitle {
+  font-size: 1.05rem;
+  line-height: 1.65;
+  color: var(--zen-ink-soft);
+}
+
+.zen-card {
+  background: var(--zen-surface);
+  border: 1px solid var(--zen-border-subtle);
+  border-radius: 16px;
+  box-shadow: var(--zen-shadow-sm);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: transform 0.22s ease, box-shadow 0.22s ease, border-color 0.22s ease;
+}
+
+.zen-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--zen-shadow-lg);
+}
+
+.card-heading {
+  color: var(--zen-ink);
+  line-height: 1.3;
+}
+
+.card-heading--accent,
+.card-eyebrow {
+  color: var(--zen-teal);
+}
+
+.card-body {
+  color: var(--zen-ink-soft);
 }
 
 .leading-relaxed {
-  line-height: 1.6;
+  line-height: 1.7;
+}
+
+/* Comparison Cards */
+.comparison-card--before {
+  border-color: rgba(180, 83, 72, 0.24);
+}
+
+.comparison-card--after {
+  border-color: var(--zen-border);
+  background: linear-gradient(180deg, var(--zen-teal-soft) 0%, var(--zen-surface) 42%);
+}
+
+.comparison-avatar--before {
+  background: var(--zen-terracotta-soft);
+  color: var(--zen-terracotta);
+}
+
+.comparison-avatar--after {
+  background: var(--zen-teal-soft);
+  color: var(--zen-teal);
+}
+
+.relief-aside {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: var(--zen-amber-soft);
+  border: 1px solid var(--zen-border-subtle);
+}
+
+.relief-aside-icon {
+  color: var(--zen-teal);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.relief-aside-text {
+  font-size: 0.95rem;
+  line-height: 1.65;
+  font-style: italic;
+  color: var(--zen-ink-soft);
+}
+
+/* Steps */
+.step-medallion {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: var(--zen-teal-soft);
+  color: var(--zen-teal);
+  font-size: 1.05rem;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.step-icon,
+.proof-icon {
+  color: var(--zen-teal);
+}
+
+/* Social Proof Cards */
+.proof-tag {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--zen-teal-soft);
+  color: var(--zen-teal);
+}
+
+/* Trust Cards */
+.trust-card {
+  border: 1px solid var(--zen-border-subtle);
+  border-radius: 16px;
+}
+
+.trust-avatar--teal {
+  background: var(--zen-teal-soft);
+  color: var(--zen-teal);
+}
+
+.trust-avatar--sage {
+  background: var(--zen-amber-soft);
+  color: var(--zen-teal);
+}
+
+.trust-avatar--stone {
+  background: var(--zen-terracotta-soft);
+  color: var(--zen-terracotta);
+}
+
+/* Closing CTA */
+.cta-section {
+  background:
+    radial-gradient(780px 320px at 50% 100%, rgba(31, 111, 99, 0.1), transparent 70%),
+    var(--zen-paper);
+}
+
+.cta-glass-panel {
+  padding: 48px 32px;
+  border-radius: 22px;
+  background: var(--zen-surface);
+  border: 1px solid var(--zen-border);
+  box-shadow: var(--zen-shadow-lg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.cta-subtitle {
+  max-width: 760px;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Footer */
+.landing-footer {
+  background: var(--zen-warm);
+  border-top: 1px solid var(--zen-border-subtle);
+  color: var(--zen-ink-soft);
+}
+
+.footer-brand {
+  color: var(--zen-teal);
+}
+
+.footer-sep,
+.footer-mission {
+  color: var(--zen-ink-muted);
+}
+
+.footer-links-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 16px;
 }
 
 .footer-link {
-  color: #616161;
+  color: var(--zen-ink-soft);
   text-decoration: none;
   font-size: 13px;
 }
 
 .footer-link:hover {
-  color: #4682b4;
+  color: var(--zen-teal);
   text-decoration: underline;
+}
+
+/* Responsive Breakpoints: Mobile (390px) & Tablet (768px) */
+@media (max-width: 1023px) {
+  .footer-links-wrap {
+    justify-content: center;
+  }
+}
+
+@media (max-width: 599px) {
+  .landing-hero {
+    padding: 24px 14px 40px;
+  }
+
+  .landing-section {
+    padding: 48px 14px;
+  }
+
+  .hero-cta-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .cta-btn {
+    width: 100%;
+  }
+
+  .hero-simulator-frame {
+    padding: 5px;
+    border-radius: 16px;
+  }
+
+  .cta-glass-panel {
+    padding: 32px 18px;
+    border-radius: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cta-btn,
+  .zen-card {
+    transition: none;
+  }
+
+  .cta-btn--primary:hover,
+  .zen-card:hover {
+    transform: none;
+  }
 }
 </style>
