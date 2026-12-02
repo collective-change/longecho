@@ -175,7 +175,7 @@ describe("resilient business unit handling (todo481)", () => {
     expect(r.nodesUnit.maxMetric).toBe("max");
   });
 
-  it("handles imported time series and situation overrides on factors with business units", async () => {
+  it("handles imported time series and tension overrides on factors with business units", async () => {
     const startS = Math.floor(FIXED_NOW.getTime() / 1000);
     const r = await baseline(
       [
@@ -190,7 +190,7 @@ describe("resilient business unit handling (todo481)", () => {
         node("overrideTickets", "5", { unit: "tickets" })
       ],
       {
-        situationBaselineValues: {
+        tensionBaselineOverrides: {
           overridePrs: 35,
           overrideTickets: 18
         }

@@ -1605,5 +1605,7 @@ export default {
   "playgroundPageBackHome": "トップへ戻る",
   "playgroundFormulaTitle": "レバレッジの算出方法",
   "playgroundFormulaDesc": "各施策は、直接コストと総負担に対してどれだけの純便益を生み出すかで評価され、少ない投資で大きな成果を生む施策が上位になります。",
-  "landingTryPlayground": "プレイグラウンドを試す"
+  "landingTryPlayground": "プレイグラウンドを試す",
+  "Tensions": "テンション",
+  "Tension": "テンション"
 };

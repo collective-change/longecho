@@ -71,6 +71,11 @@ const routes = [
         component: () => import("@/pages/PageBulkUpdateNodes.vue")
       },
       {
+        path: "/org/:orgNameSlug/ideate/tensions/:orgId",
+        name: "tensions",
+        component: () => import("@/pages/PageTensions.vue")
+      },
+      {
         path: "/org/:orgNameSlug/ideate/actions/:orgId",
         name: "actions",
         component: () => import("@/pages/PageActions.vue")

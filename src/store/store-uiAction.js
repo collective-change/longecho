@@ -23,12 +23,20 @@ function initializeNewlyAddedProperties(uiAction) {
     climatePressure: null,
     sdgTargets: [],
     counterfactual: null,
-    targetSituationId: null
+    respondsToTensionIds: []
   };
   for (const newProperty in newProperties) {
     if (!Object.prototype.hasOwnProperty.call(uiAction, newProperty)) {
-      const defaultVal = newProperties[newProperty];
-      uiAction[newProperty] = Array.isArray(defaultVal) ? [...defaultVal] : defaultVal;
+      if (
+        newProperty === "respondsToTensionIds" &&
+        typeof uiAction.targetSituationId === "string" &&
+        uiAction.targetSituationId.trim().length > 0
+      ) {
+        uiAction.respondsToTensionIds = [uiAction.targetSituationId.trim()];
+      } else {
+        const defaultVal = newProperties[newProperty];
+        uiAction[newProperty] = Array.isArray(defaultVal) ? [...defaultVal] : defaultVal;
+      }
     }
   }
 }

@@ -32,7 +32,7 @@ describe("store-ui (Pinia)", () => {
       uiNodeChangedFields: [],
       selectedIssueId: null,
       selectedActionId: null,
-      selectedSituationId: null,
+      selectedTensionId: null,
       expandedNodeGroups: null,
       circularNodeIds: null
     });
@@ -80,21 +80,21 @@ describe("store-ui (Pinia)", () => {
     expect(store.uiNodeChangedFields).toEqual([]);
   });
 
-  it("updates node groups, circularNodeIds, and selected action/issue/situation IDs", () => {
+  it("updates node groups, circularNodeIds, and selected action/issue/tension IDs", () => {
     const { store } = makeTestStore();
 
     store.setSelectedNodeGroupId("grp-1");
     store.setExpandedNodeGroups(["grp-1", "grp-2"]);
     store.setSelectedIssueId("iss-1");
     store.setSelectedActionId("act-1");
-    store.setSelectedSituationId("sit-1");
+    store.setSelectedTensionId("ten-1");
     store.setCircularNodeIds(["n1", "n2"]);
 
     expect(store.selectedNodeGroupId).toBe("grp-1");
     expect(store.expandedNodeGroups).toEqual(["grp-1", "grp-2"]);
     expect(store.selectedIssueId).toBe("iss-1");
     expect(store.selectedActionId).toBe("act-1");
-    expect(store.selectedSituationId).toBe("sit-1");
+    expect(store.selectedTensionId).toBe("ten-1");
     expect(store.circularNodeIds).toEqual(["n1", "n2"]);
   });
 });

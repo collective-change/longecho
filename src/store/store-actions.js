@@ -24,18 +24,39 @@ import { showErrorMessage } from "@/utils/util-show-error-message";
 import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
 import { i18n } from "@/boot/i18n";
 import { measure } from "@/utils/measure";
+import { logger } from "@/utils/logger";
+import { normalizeIdArray } from "@/models/tension";
 import { useUiStore } from "./store-ui";
 import { useUiActionStore } from "./store-uiAction";
+import { useTensionsStore } from "./store-tensions";
 
 export const DEFAULT_ACTIONS_LIMIT = 50;
 
-export function filterActionsForSituation(actions, situationId) {
-  if (!situationId || !actions) {
+export function normalizeActionTensionIds(actionOrIds) {
+  if (Array.isArray(actionOrIds)) {
+    return normalizeIdArray(actionOrIds);
+  }
+  if (actionOrIds && typeof actionOrIds === "object") {
+    if (Array.isArray(actionOrIds.respondsToTensionIds)) {
+      return normalizeIdArray(actionOrIds.respondsToTensionIds);
+    }
+    if (
+      typeof actionOrIds.targetSituationId === "string" &&
+      actionOrIds.targetSituationId.trim().length > 0
+    ) {
+      return [actionOrIds.targetSituationId.trim()];
+    }
+  }
+  return [];
+}
+
+export function filterActionsForTension(actions, tensionId) {
+  if (!tensionId || !actions) {
     return [];
   }
   const list = Array.isArray(actions) ? actions : Object.values(actions);
   return list
-    .filter((action) => action && action.targetSituationId === situationId)
+    .filter((action) => action && normalizeActionTensionIds(action).includes(tensionId))
     .map((action) => ({ ...action, id: action.id }));
 }
 
@@ -60,8 +81,20 @@ export const useActionsStore = defineStore("actions", {
       return state.actions.map((action) => ({ ...action, id: action.id }));
     },
 
-    actionsForSituation: (state) => (situationId) => {
-      return filterActionsForSituation(state.actions, situationId);
+    actionsForTension: (state) => (tensionId) => {
+      return filterActionsForTension(state.actions, tensionId);
+    },
+
+    unlinkedActions: (state) => {
+      if (!state.actions) {
+        return [];
+      }
+      const list = Array.isArray(state.actions)
+        ? state.actions
+        : Object.values(state.actions);
+      return list
+        .filter((action) => action && normalizeActionTensionIds(action).length === 0)
+        .map((action) => ({ ...action, id: action.id }));
     },
 
     actionsSorted: (state) => {
@@ -312,13 +345,17 @@ export const useActionsStore = defineStore("actions", {
     },
 
     addAction(action, options = {}) {
-      const targetSituationId =
-        options && Object.prototype.hasOwnProperty.call(options, "targetSituationId")
-          ? options.targetSituationId ?? null
-          : Object.prototype.hasOwnProperty.call(action, "targetSituationId")
-            ? action.targetSituationId ?? null
-            : null;
-      action.targetSituationId = targetSituationId;
+      const resolvedTensionIds =
+        options && Object.prototype.hasOwnProperty.call(options, "respondsToTensionIds")
+          ? normalizeIdArray(options.respondsToTensionIds)
+          : Object.prototype.hasOwnProperty.call(action, "respondsToTensionIds")
+            ? normalizeIdArray(action.respondsToTensionIds)
+            : typeof action.targetSituationId === "string" &&
+                action.targetSituationId.trim().length > 0
+              ? normalizeIdArray([action.targetSituationId])
+              : [];
+      action.respondsToTensionIds = resolvedTensionIds;
+      delete action.targetSituationId;
       action.initiator = firebaseAuth.currentUser.uid;
       action.responsiblePerson = firebaseAuth.currentUser.uid;
       action.accountablePerson = firebaseAuth.currentUser.uid;
@@ -334,6 +371,20 @@ export const useActionsStore = defineStore("actions", {
           Notify.create(i18n.global.t("toastActionAdded"));
           useUiStore(pinia).setSelectedActionId(docRef.id);
           measure("goal_created");
+          if (docRef && docRef.id && resolvedTensionIds.length > 0) {
+            try {
+              const tensionsStore = useTensionsStore(pinia);
+              for (const tensionId of resolvedTensionIds) {
+                tensionsStore._addRelatedActionIdLocal(tensionId, docRef.id);
+              }
+            } catch (err) {
+              logger.warn("Unable to sync newly created action to tensions store", {
+                action: "actions.addAction",
+                actionId: docRef.id,
+                error: err
+              });
+            }
+          }
           return docRef;
         })
         .catch(function (error) {
@@ -376,23 +427,24 @@ export const useActionsStore = defineStore("actions", {
         "childrenActionIds",
         "parentActionId",
         "blockerActionIds",
-        "blockeeActionIds"
+        "blockeeActionIds",
+        "targetSituationId"
       ];
       fieldsToStrip.forEach((field) => {
         delete cloned[field];
       });
 
-      const resolvedTargetSituationId = Object.prototype.hasOwnProperty.call(
+      const resolvedTensionIds = Object.prototype.hasOwnProperty.call(
         overrides,
-        "targetSituationId"
+        "respondsToTensionIds"
       )
-        ? overrides.targetSituationId ?? null
-        : source.targetSituationId ?? null;
+        ? normalizeIdArray(overrides.respondsToTensionIds)
+        : normalizeActionTensionIds(source);
 
       const duplicated = {
         ...cloned,
         ...overrides,
-        targetSituationId: resolvedTargetSituationId
+        respondsToTensionIds: resolvedTensionIds
       };
 
       if (!Object.prototype.hasOwnProperty.call(overrides, "title") && cloned.title) {
@@ -403,7 +455,7 @@ export const useActionsStore = defineStore("actions", {
       }
 
       return this.addAction(duplicated, {
-        targetSituationId: resolvedTargetSituationId
+        respondsToTensionIds: resolvedTensionIds
       });
     },
 
@@ -456,9 +508,9 @@ export const useActionsStore = defineStore("actions", {
           where("accountablePerson", "==", payload.accountablePersonToSearch)
         );
       }
-      if (payload.targetSituationId) {
+      if (payload.tensionId) {
         filters.push(
-          where("targetSituationId", "==", payload.targetSituationId)
+          where("respondsToTensionIds", "array-contains", payload.tensionId)
         );
       }
 
@@ -523,6 +575,211 @@ export const useActionsStore = defineStore("actions", {
             `"${payload.type}" not recognized`
           );
       }
+    },
+
+    _findActionById(actionId) {
+      if (!actionId) return null;
+      if (Array.isArray(this.actions)) {
+        const hit = this.actions.find((a) => a && a.id === actionId);
+        if (hit) return hit;
+      } else if (this.actions && typeof this.actions === "object") {
+        const hit =
+          this.actions[actionId] ||
+          Object.values(this.actions).find((a) => a && a.id === actionId);
+        if (hit) return hit;
+      }
+      if (Array.isArray(this.matchingActions)) {
+        const hit = this.matchingActions.find((a) => a && a.id === actionId);
+        if (hit) return hit;
+      }
+      if (this.currentAction && this.currentAction.id === actionId) {
+        return this.currentAction;
+      }
+      try {
+        const uiAction = useUiActionStore(this.$pinia).uiAction;
+        if (uiAction && uiAction.id === actionId) {
+          return uiAction;
+        }
+      } catch {
+        // uiAction store not available
+      }
+      return null;
+    },
+
+    _applyActionTensionIdsLocal(actionId, nextIds, options = {}) {
+      const normalized = normalizeIdArray(nextIds);
+      if (Array.isArray(this.actions)) {
+        this.actions = this.actions.map((a) => {
+          if (!a || a.id !== actionId) return a;
+          const updated = { ...a, respondsToTensionIds: normalized };
+          delete updated.targetSituationId;
+          return updated;
+        });
+      } else if (this.actions && typeof this.actions === "object") {
+        const updatedMap = { ...this.actions };
+        for (const [k, a] of Object.entries(updatedMap)) {
+          if (a && a.id === actionId) {
+            const updated = { ...a, respondsToTensionIds: normalized };
+            delete updated.targetSituationId;
+            updatedMap[k] = updated;
+          }
+        }
+        this.actions = updatedMap;
+      }
+      if (Array.isArray(this.matchingActions)) {
+        this.matchingActions = this.matchingActions.map((a) => {
+          if (!a || a.id !== actionId) return a;
+          const updated = { ...a, respondsToTensionIds: normalized };
+          delete updated.targetSituationId;
+          return updated;
+        });
+      }
+      if (this.currentAction && this.currentAction.id === actionId) {
+        const updated = { ...this.currentAction, respondsToTensionIds: normalized };
+        delete updated.targetSituationId;
+        this.currentAction = updated;
+      }
+      try {
+        const uiActionStore = useUiActionStore(this.$pinia);
+        if (uiActionStore.uiAction && uiActionStore.uiAction.id === actionId) {
+          uiActionStore.uiAction.respondsToTensionIds = [...normalized];
+          delete uiActionStore.uiAction.targetSituationId;
+        }
+      } catch {
+        // uiAction store not available
+      }
+      if (options.persist === true) {
+        this.updateAction({
+          id: actionId,
+          updates: { respondsToTensionIds: normalized }
+        });
+      }
+      return normalized;
+    },
+
+    _addRespondsToTensionIdLocal(actionId, tensionId, options = {}) {
+      if (!actionId || !tensionId) {
+        return null;
+      }
+      const existing = this._findActionById(actionId);
+      if (!existing) {
+        return null;
+      }
+      const current = normalizeActionTensionIds(existing);
+      const next = current.includes(tensionId) ? current : [...current, tensionId];
+      return this._applyActionTensionIdsLocal(actionId, next, options);
+    },
+
+    _removeRespondsToTensionIdLocal(actionId, tensionId, options = {}) {
+      if (!actionId || !tensionId) {
+        return null;
+      }
+      const existing = this._findActionById(actionId);
+      if (!existing) {
+        return null;
+      }
+      const current = normalizeActionTensionIds(existing);
+      const next = current.filter((id) => id !== tensionId);
+      return this._applyActionTensionIdsLocal(actionId, next, options);
+    },
+
+    linkActionToTension(actionId, tensionId, options = {}) {
+      if (!actionId || !tensionId) {
+        return null;
+      }
+      const existing = this._findActionById(actionId);
+      const current = existing ? normalizeActionTensionIds(existing) : [];
+      const next = current.includes(tensionId) ? current : [...current, tensionId];
+      if (existing) {
+        this._applyActionTensionIdsLocal(actionId, next, options);
+      } else if (options.persist === true) {
+        this.updateAction({
+          id: actionId,
+          updates: { respondsToTensionIds: next }
+        });
+      }
+      if (options._skipTensionSync !== true) {
+        try {
+          useTensionsStore(this.$pinia)._addRelatedActionIdLocal(
+            tensionId,
+            actionId,
+            options
+          );
+        } catch (err) {
+          logger.warn("Unable to sync linked action to tensions store", {
+            action: "actions.linkActionToTension",
+            actionId,
+            tensionId,
+            error: err
+          });
+        }
+      }
+      return next;
+    },
+
+    unlinkActionFromTension(actionId, tensionId, options = {}) {
+      if (!actionId || !tensionId) {
+        return null;
+      }
+      const existing = this._findActionById(actionId);
+      const current = existing ? normalizeActionTensionIds(existing) : [];
+      const next = current.filter((id) => id !== tensionId);
+      if (existing) {
+        this._applyActionTensionIdsLocal(actionId, next, options);
+      } else if (options.persist === true) {
+        this.updateAction({
+          id: actionId,
+          updates: { respondsToTensionIds: next }
+        });
+      }
+      if (options._skipTensionSync !== true) {
+        try {
+          useTensionsStore(this.$pinia)._removeRelatedActionIdLocal(
+            tensionId,
+            actionId,
+            options
+          );
+        } catch (err) {
+          logger.warn("Unable to sync unlinked action to tensions store", {
+            action: "actions.unlinkActionFromTension",
+            actionId,
+            tensionId,
+            error: err
+          });
+        }
+      }
+      return next;
+    },
+
+    setActionTensions(actionId, tensionIds, options = {}) {
+      if (!actionId) {
+        return [];
+      }
+      const nextIds = normalizeIdArray(tensionIds);
+      const existing = this._findActionById(actionId);
+      if (existing) {
+        this._applyActionTensionIdsLocal(actionId, nextIds, options);
+      } else if (options.persist === true) {
+        this.updateAction({
+          id: actionId,
+          updates: { respondsToTensionIds: nextIds }
+        });
+      }
+      if (options._skipTensionSync !== true) {
+        try {
+          useTensionsStore(this.$pinia).syncActionTensions(actionId, nextIds, {
+            ...options,
+            _skipActionSync: true
+          });
+        } catch (err) {
+          logger.warn("Unable to sync action tensions to tensions store", {
+            action: "actions.setActionTensions",
+            actionId,
+            error: err
+          });
+        }
+      }
+      return nextIds;
     }
   }
 });
