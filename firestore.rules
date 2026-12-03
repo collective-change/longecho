@@ -234,6 +234,15 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // Synthetic launch-funnel monitor state and production alert records (MIPA-36, todo586):
+    // written exclusively by Cloud Functions via Admin SDK; closed to browsers.
+    match /system_monitor/{docId} {
+      allow read, write: if false;
+    }
+    match /system_alerts/{docId} {
+      allow read, write: if false;
+    }
+
     match /actions/{action} {
       allow create: if canCreateAction(request.resource.data);
       allow update: if canUpdateAction(resource.data, request.resource.data);

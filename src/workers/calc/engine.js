@@ -21,6 +21,11 @@ import {
   computeCumulativeCashSeries,
   evaluateRunwayFromCashFlows
 } from "@/utils/runwayInvariant";
+import {
+  MIPA_IDB_NAME,
+  MIPA_IDB_VERSION,
+  upgradeMipaIdbSchema
+} from "@/utils/idbSchema";
 
 /**
  * @param {object} ports
@@ -40,7 +45,7 @@ export function createCalcEngine(ports) {
   let prevItem, nodes, unitRegistry;
 
   const parser = math.parser();
-  const mipaIdbVersion = 3;
+  const mipaIdbVersion = MIPA_IDB_VERSION;
 
   var modelNodes = [];
   var workerGlobalActions = [];
@@ -3058,22 +3063,34 @@ export function createCalcEngine(ports) {
     }
   }
 
+  function openMipaIdb() {
+    let request;
+    try {
+      request = ports.openIdb(MIPA_IDB_NAME, mipaIdbVersion);
+    } catch (err) {
+      logger.warn("Could not invoke indexedDB.open", {
+        action: "calcWorker.idb.open",
+        error: err?.message || String(err)
+      });
+      return null;
+    }
+    if (request && typeof request === "object") {
+      request.onupgradeneeded = function(e) {
+        upgradeMipaIdbSchema((e && e.target && e.target.result) || request.result);
+      };
+    }
+    return request;
+  }
+
   function testInitializeIdb() {
-    let idb; //placeholder for IndexedDB
-    let request = ports.openIdb("mipa", mipaIdbVersion);
-    /*request.onupgradeneeded = function(e) {
-      idb = request.result;
-      idb.createObjectStore("baselines");
-      idb.createObjectStore("resultsOfActions");
-      console.log("Successfully upgraded idb");
-    }; */
-    request.onsuccess = function(e) {
-      //idb = request.result;
-      //console.log("Initialized idb");
+    let request = openMipaIdb();
+    if (!request || typeof request !== "object") return;
+    request.onsuccess = function() {
+      const idb = request.result;
+      if (idb && typeof idb.close === "function") idb.close();
     };
-    request.onerror = function(e) {
-      //ports.post("error");
-      console.log("Error initializing idb");
+    request.onerror = function() {
+      logger.warn("Error initializing idb", { action: "calcWorker.idb.init" });
     };
   }
   function putBaselineResultsInIdb(baselineResults, modelId) {
@@ -3093,23 +3110,61 @@ export function createCalcEngine(ports) {
   }
 
   function putDataInIdb(payload) {
-    let request = ports.openIdb("mipa", mipaIdbVersion);
-    request.onsuccess = function(event) {
+    let request = openMipaIdb();
+    if (!request || typeof request !== "object") return;
+    request.onsuccess = function() {
       let idb = request.result;
-      let requesttrans = idb
-        .transaction([payload.objectStore], "readwrite")
-        .objectStore(payload.objectStore)
-        .put(payload.data, payload.key);
-      requesttrans.onerror = function(event) {
-        console.log(
-          `Error putting ${payload.key} to idb store ${payload.objectStore}`
-        );
+      const closeIdb = () => {
+        if (idb && typeof idb.close === "function") idb.close();
       };
-
-      requesttrans.onsuccess = function(event) {};
+      if (idb && typeof idb.close === "function") {
+        idb.onversionchange = closeIdb;
+      }
+      if (
+        !idb ||
+        !idb.objectStoreNames ||
+        !idb.objectStoreNames.contains(payload.objectStore)
+      ) {
+        logger.warn("IndexedDB object store missing; skipping result cache write", {
+          action: "calcWorker.idb.put",
+          objectStore: payload.objectStore,
+          key: payload.key
+        });
+        closeIdb();
+        return;
+      }
+      try {
+        const tx = idb.transaction([payload.objectStore], "readwrite");
+        tx.oncomplete = closeIdb;
+        tx.onerror = closeIdb;
+        tx.onabort = closeIdb;
+        let requesttrans = tx
+          .objectStore(payload.objectStore)
+          .put(payload.data, payload.key);
+        requesttrans.onerror = function() {
+          logger.warn("Error putting calculation result in idb", {
+            action: "calcWorker.idb.put",
+            objectStore: payload.objectStore,
+            key: payload.key
+          });
+        };
+        requesttrans.onsuccess = function() {};
+      } catch (err) {
+        logger.warn("Failed to cache calculation result in idb", {
+          action: "calcWorker.idb.put",
+          objectStore: payload.objectStore,
+          key: payload.key,
+          error: err?.message || String(err)
+        });
+        closeIdb();
+      }
     };
-    request.onerror = function(event) {
-      ports.post("Couldn't open idb");
+    request.onerror = function() {
+      logger.warn("Could not open idb for calculation result cache", {
+        action: "calcWorker.idb.open",
+        objectStore: payload.objectStore,
+        key: payload.key
+      });
     };
   }
 

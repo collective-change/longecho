@@ -8,3 +8,4 @@ export * from "./machines/calcRun";
 export * from "./machines/mailTask";
 export * from "./machines/tension";
 export * from "./machines/checkout";
+export * from "./machines/launchSmoke";

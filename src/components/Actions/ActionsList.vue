@@ -171,7 +171,7 @@
             >
               <q-tooltip>{{ $t("explainRankingShort") }}</q-tooltip>
             </q-btn>
-            <span>{{ props.value }}</span>
+            <span data-testid="action-leverage-value">{{ props.value }}</span>
           </div>
         </q-td>
       </template>

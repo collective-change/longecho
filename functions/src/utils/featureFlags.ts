@@ -41,6 +41,7 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   immutableAuditLog: { enabled: true, default: true },
   publicApiRateLimit: { enabled: true, default: true },
   opsClockDeltaProjection: { enabled: true, default: true },
+  launchFunnelSmokeV2: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

@@ -1,6 +1,11 @@
 import { toPlain } from "@/utils/util-toPlain";
-const DB_NAME = "mipa";
-const DB_VERSION = 3;
+import {
+  MIPA_IDB_NAME,
+  MIPA_IDB_VERSION,
+  upgradeMipaIdbSchema
+} from "@/utils/idbSchema";
+import { logger } from "@/utils/logger";
+
 let DB;
 
 export default {
@@ -9,56 +14,44 @@ export default {
       if (DB) {
         return resolve(DB);
       }
-      //console.log("OPENING DB", DB);
-      let request = window.indexedDB.open(DB_NAME, DB_VERSION);
+      let request = window.indexedDB.open(MIPA_IDB_NAME, MIPA_IDB_VERSION);
 
       request.onerror = e => {
-        console.log("Error opening db", e);
+        logger.warn("Error opening IndexedDB", {
+          action: "idb.open",
+          error: e?.target?.error?.message || "unknown"
+        });
         reject("Error");
       };
 
       request.onsuccess = e => {
-        DB = e.target.result;
-        resolve(DB);
+        const openedDb = e.target.result;
+        DB = openedDb;
+        if (openedDb && typeof openedDb === "object") {
+          openedDb.onversionchange = () => {
+            if (typeof openedDb.close === "function") openedDb.close();
+            if (DB === openedDb) DB = null;
+          };
+        }
+        resolve(openedDb);
       };
 
-      /*request.onupgradeneeded = e => {
-        console.log("onupgradeneeded");
-        let db = e.target.result;
-        db.createObjectStore("baselines");
-        db.createObjectStore("resultsOfActions");
-        db.createObjectStore("dependencyGraphDisplay");
-      };*/
-
       request.onupgradeneeded = function(event) {
-        //db = request.result;
-        console.log("event.oldVersion", event.oldVersion);
+        logger.debug("Upgrading IndexedDB schema", {
+          action: "idb.upgrade",
+          oldVersion: event.oldVersion,
+          newVersion: MIPA_IDB_VERSION
+        });
         let db = event.target.result;
 
         db.onerror = function(errorEvent) {
-          console.error("Error loading database.", errorEvent);
+          logger.error("Error loading database", {
+            action: "idb.dbError",
+            error: errorEvent?.target?.error?.message || "unknown"
+          });
         };
 
-        if (event.oldVersion < 1) {
-          // Version 1 is the first version of the database.
-          db.createObjectStore("baselines");
-          db.createObjectStore("resultsOfActions");
-          /*var store = db.createObjectStore("books", { keyPath: "isbn" });
-          var titleIndex = store.createIndex("by_title", "title", { unique: true });
-          var authorIndex = store.createIndex("by_author", "author");*/
-        }
-        if (event.oldVersion < 2) {
-          db.createObjectStore("dependencyGraphDisplay", {
-            keyPath: "modelId"
-          });
-          /*var bookStore = request.transaction.objectStore("books");
-          var yearIndex = bookStore.createIndex("by_year", "year");*/
-        }
-        if (event.oldVersion < 3) {
-          db.createObjectStore("adHocDocs");
-          /*var bookStore = request.transaction.objectStore("books");
-          var yearIndex = bookStore.createIndex("by_year", "year");*/
-        }
+        upgradeMipaIdbSchema(db);
       };
     });
   },
