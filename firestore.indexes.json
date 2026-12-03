@@ -50,6 +50,20 @@
       ]
     },
     {
+      "collectionGroup": "invitations",
+      "fieldPath": "inviteTokenHash",
+      "indexes": [
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION"
+        },
+        {
+          "order": "ASCENDING",
+          "queryScope": "COLLECTION_GROUP"
+        }
+      ]
+    },
+    {
       "collectionGroup": "aiDrafts",
       "fieldPath": "expireAt",
       "ttl": true,

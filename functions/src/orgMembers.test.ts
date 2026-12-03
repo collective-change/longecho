@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import * as assert from "node:assert/strict";
-import { HttpsError } from "firebase-functions/v2/https";
+import { HttpsError, CallableRequest } from "firebase-functions/v2/https";
 import {
   checkSeatCapacity,
   evaluateUserAccess,
@@ -10,10 +10,14 @@ import {
   executeAcceptInvitation,
   executeSetMemberRole,
   executeRemoveMember,
+  executeValidateInviteAccess,
+  extractClientIp,
   generateInviteToken,
   hashInviteToken,
-  INVITE_RATE_LIMIT_MAX_ATTEMPTS
+  INVITE_RATE_LIMIT_MAX_ATTEMPTS,
+  EMAIL_INVITE_LOOKUP_LIMIT
 } from "./orgMembers";
+import { initFeatureFlags, resetFeatureFlags } from "./utils/featureFlags";
 import {
   AuditChainHead,
   AuditEventRecord,
@@ -655,4 +659,196 @@ test("executeAcceptInvitation, executeSetMemberRole, and executeRemoveMember ato
     valid: true,
     checkedCount: 4
   });
+});
+
+test("MIPA-18: evaluateInviteAccess email-only lookup skips expired invites when an active invite exists", async () => {
+  assert.equal(EMAIL_INVITE_LOOKUP_LIMIT, 10);
+  const { db } = createInviteTestDb({
+    "orgs/org-expired/invitations/inv-old": {
+      email: "multi@tzuchi.org.tw",
+      orgId: "org-expired",
+      role: "editor",
+      expiresAt: "2020-01-01T00:00:00.000Z"
+    },
+    "orgs/org-active/invitations/inv-new": {
+      email: "multi@tzuchi.org.tw",
+      orgId: "org-active",
+      role: "editor",
+      expiresAt: "2099-01-01T00:00:00.000Z"
+    },
+    "orgs/org-only-expired/invitations/inv-dead": {
+      email: "onlyexpired@tzuchi.org.tw",
+      orgId: "org-only-expired",
+      role: "editor",
+      expiresAt: "2020-01-01T00:00:00.000Z"
+    }
+  });
+
+  const activeRes = await evaluateInviteAccess(db, { email: "multi@tzuchi.org.tw" });
+  assert.equal(activeRes.allowed, true);
+  assert.equal(activeRes.hasInvite, true);
+  assert.equal(activeRes.reason, "valid_email_invite");
+
+  const expiredRes = await evaluateInviteAccess(db, { email: "onlyexpired@tzuchi.org.tw" });
+  assert.equal(expiredRes.allowed, false);
+  assert.equal(expiredRes.hasInvite, false);
+  assert.equal(expiredRes.reason, "invite_expired");
+});
+
+test("MIPA-18: executeAcceptInvitation rejects expired invitations and accepts unexpired ones", async () => {
+  const { db } = createInviteTestDb({
+    "orgs/org-exp": {
+      name: "Exp Org",
+      users: ["admin-1"],
+      superAdmins: ["admin-1"],
+      roles: { "admin-1": "admin" },
+      seatLimit: 5
+    },
+    "orgs/org-exp/invitations/inv-expired": {
+      email: "invitee@tzuchi.org.tw",
+      role: "editor",
+      orgId: "org-exp",
+      expiresAt: 1_000_000
+    },
+    "orgs/org-exp/invitations/inv-valid": {
+      email: "invitee@tzuchi.org.tw",
+      role: "editor",
+      orgId: "org-exp",
+      expiresAt: 2_000_000_000_000
+    }
+  });
+
+  await assert.rejects(
+    () =>
+      executeAcceptInvitation(db, {
+        uid: "user-1",
+        email: "invitee@tzuchi.org.tw",
+        emailVerified: true,
+        orgId: "org-exp",
+        invitationId: "inv-expired",
+        nowMs: 1_700_000_000_000
+      }),
+    (err: unknown) => err instanceof HttpsError && err.code === "failed-precondition"
+  );
+
+  const okRes = await executeAcceptInvitation(db, {
+    uid: "user-1",
+    email: "invitee@tzuchi.org.tw",
+    emailVerified: true,
+    orgId: "org-exp",
+    invitationId: "inv-valid",
+    nowMs: 1_700_000_000_000
+  });
+  assert.equal(okRes.orgId, "org-exp");
+  assert.equal(okRes.role, "editor");
+});
+
+test("MIPA-18: extractClientIp normalizes x-forwarded-for and strips ::ffff: IPv4-mapped IPv6 prefixes", () => {
+  const mkReq = (rawRequest: unknown) => ({ rawRequest } as unknown as CallableRequest);
+  assert.equal(
+    extractClientIp(mkReq({ headers: { "x-forwarded-for": "::ffff:203.0.113.42, 10.0.0.1" } })),
+    "203.0.113.42"
+  );
+  assert.equal(extractClientIp(mkReq({ ip: "::FFFF:198.51.100.7" })), "198.51.100.7");
+  assert.equal(extractClientIp(mkReq(undefined)), "unknown");
+});
+
+test("MIPA-18: executeValidateInviteAccess enforces rate limits, blocks auth-without-email probing, and honors feature flag", async () => {
+  const { db } = createInviteTestDb({
+    "orgs/org-1/invitations/inv-1": {
+      email: "invited@tzuchi.org.tw",
+      orgId: "org-1",
+      role: "editor"
+    }
+  });
+  const now = () => 1_700_000_000_000;
+
+  try {
+    // 1. Unauthenticated caller with valid invite succeeds server-side
+    const allowedRes = await executeValidateInviteAccess(
+      db,
+      {
+        isAuthenticated: false,
+        clientIp: "203.0.113.99",
+        data: { email: "invited@tzuchi.org.tw" }
+      },
+      { now }
+    );
+    assert.equal(allowedRes.allowed, true);
+    assert.equal(allowedRes.hasInvite, true);
+
+    // 2. Unauthenticated caller with uninvited email is denied
+    const deniedRes = await executeValidateInviteAccess(
+      db,
+      {
+        isAuthenticated: false,
+        clientIp: "203.0.113.99",
+        data: { email: "stranger@example.com" }
+      },
+      { now }
+    );
+    assert.equal(deniedRes.allowed, false);
+    assert.equal(deniedRes.reason, "not_invited");
+
+    // 3. Authenticated caller WITHOUT email claim CANNOT probe another user's invited email
+    const probeRes = await executeValidateInviteAccess(
+      db,
+      {
+        authUid: "anon-or-no-email-uid",
+        authEmail: "",
+        isAuthenticated: true,
+        clientIp: "203.0.113.99",
+        data: { email: "invited@tzuchi.org.tw" }
+      },
+      { now }
+    );
+    assert.equal(probeRes.allowed, false);
+    assert.equal(probeRes.reason, "invalid_input");
+
+    // 4. Rate limit exhausts after remaining unauthenticated attempts
+    for (let i = 2; i < INVITE_RATE_LIMIT_MAX_ATTEMPTS; i++) {
+      await executeValidateInviteAccess(
+        db,
+        {
+          isAuthenticated: false,
+          clientIp: "203.0.113.99",
+          data: { email: "invited@tzuchi.org.tw" }
+        },
+        { now }
+      );
+    }
+    await assert.rejects(
+      () =>
+        executeValidateInviteAccess(
+          db,
+          {
+            isAuthenticated: false,
+            clientIp: "203.0.113.99",
+            data: { email: "invited@tzuchi.org.tw" }
+          },
+          { now }
+        ),
+      (err: unknown) => err instanceof HttpsError && err.code === "resource-exhausted"
+    );
+
+    // 5. Feature flag disabled fails closed with failed-precondition
+    initFeatureFlags({
+      flags: { controlledInviteValidation: { enabled: false, default: false } }
+    });
+    await assert.rejects(
+      () =>
+        executeValidateInviteAccess(
+          db,
+          {
+            isAuthenticated: false,
+            clientIp: "203.0.113.100",
+            data: { email: "invited@tzuchi.org.tw" }
+          },
+          { now }
+        ),
+      (err: unknown) => err instanceof HttpsError && err.code === "failed-precondition"
+    );
+  } finally {
+    resetFeatureFlags();
+  }
 });

@@ -1,5 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createPiniaInstance } from "@/store/index";
+import { initFeatureFlags, resetFeatureFlags } from "@/utils/featureFlags";
 
 const {
   mockLocalStorageSet,
@@ -125,6 +126,7 @@ describe("MIPA-18 + todo536: store-auth controlled invite registration & OAuth g
 
   beforeEach(() => {
     vi.clearAllMocks();
+    resetFeatureFlags();
     mockFirebaseAuth.currentUser = null;
     mockRouter = {
       push: vi.fn(),
@@ -133,6 +135,10 @@ describe("MIPA-18 + todo536: store-auth controlled invite registration & OAuth g
     };
     const pinia = createPiniaInstance(mockRouter);
     authStore = useAuthStore(pinia);
+  });
+
+  afterEach(() => {
+    resetFeatureFlags();
   });
 
   describe("registerUser action", () => {
@@ -350,6 +356,92 @@ describe("MIPA-18 + todo536: store-auth controlled invite registration & OAuth g
 
       expect(midFlightUser.delete).toHaveBeenCalledTimes(1);
       expect(authStore.loggedIn).toBe(false);
+      expect(mockRouter.push).not.toHaveBeenCalledWith("/orgs");
+      expect(mockSetDoc).not.toHaveBeenCalled();
+    });
+
+    it("handles rateLimited pre-check response without creating Auth user or redirecting", async () => {
+      mockValidateInviteAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "rate_limited",
+        serviceUnavailable: false,
+        rateLimited: true
+      });
+
+      await authStore.registerUser({
+        email: "invited@tzuchi.org.tw",
+        password: "Password123!"
+      });
+
+      expect(mockCreateUser).not.toHaveBeenCalled();
+      expect(authStore.registrationGateState).toBe("denied");
+      expect(mockNotifyCreate).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "authValidationRateLimited", type: "warning" })
+      );
+      expect(mockRouter.push).not.toHaveBeenCalled();
+    });
+
+    it("admits invited users via post-auth verifyUserAccess when controlledInviteValidation flag is disabled", async () => {
+      initFeatureFlags({
+        flags: { controlledInviteValidation: { enabled: false, default: false } }
+      });
+
+      mockCreateUser.mockResolvedValueOnce({ user: mockUser });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: true,
+        hasInvite: true,
+        isMember: false,
+        reason: "valid_email_invite"
+      });
+
+      await authStore.registerUser({
+        email: "invited@tzuchi.org.tw",
+        password: "Password123!"
+      });
+
+      expect(mockValidateInviteAccess).not.toHaveBeenCalled();
+      expect(mockCreateUser).toHaveBeenCalledTimes(1);
+      expect(mockVerifyUserAccess).toHaveBeenCalledWith(mockUser, {
+        email: "invited@tzuchi.org.tw"
+      });
+      expect(authStore.registrationGateState).toBe("admitted");
+      expect(mockRouter.push).toHaveBeenCalledWith("/orgs");
+    });
+
+    it("keeps Ted A-15 invite-only gate intact by rolling back uninvited strangers when controlledInviteValidation flag is disabled", async () => {
+      initFeatureFlags({
+        flags: { controlledInviteValidation: { enabled: false, default: false } }
+      });
+
+      const strangerUser = {
+        uid: "stranger-flag-off",
+        email: "stranger@unknown.com",
+        delete: vi.fn().mockResolvedValue(undefined)
+      };
+      mockCreateUser.mockResolvedValueOnce({ user: strangerUser });
+      mockVerifyUserAccess.mockResolvedValueOnce({
+        allowed: false,
+        hasInvite: false,
+        isMember: false,
+        reason: "not_invited",
+        serviceUnavailable: false,
+        rateLimited: false
+      });
+
+      await authStore.registerUser({
+        email: "stranger@unknown.com",
+        password: "Password123!"
+      });
+
+      expect(mockValidateInviteAccess).not.toHaveBeenCalled();
+      expect(mockVerifyUserAccess).toHaveBeenCalledWith(strangerUser, {
+        email: "stranger@unknown.com"
+      });
+      expect(strangerUser.delete).toHaveBeenCalledTimes(1);
+      expect(authStore.loggedIn).toBe(false);
+      expect(authStore.registrationGateState).toBe("denied");
       expect(mockRouter.push).not.toHaveBeenCalledWith("/orgs");
       expect(mockSetDoc).not.toHaveBeenCalled();
     });

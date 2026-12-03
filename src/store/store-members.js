@@ -173,7 +173,8 @@ export const useMembersStore = defineStore("members", {
     },
 
     bindMyInvitations: firestoreAction(({ bindFirestoreRef }) => {
-      const email = (firebaseAuth.currentUser.email || "").toLowerCase();
+      const email = (firebaseAuth.currentUser?.email || "").trim().toLowerCase();
+      if (!email) return Promise.resolve([]);
       return bindFirestoreRef(
         "myInvitations",
         query(collectionGroup(firebaseDb, "invitations"), where("email", "==", email)),
