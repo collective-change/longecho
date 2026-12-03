@@ -1,6 +1,6 @@
 <template>
   <q-card flat bordered class="no-orgs q-pa-lg text-center">
-    <q-icon name="groups" color="primary" size="64px" />
+    <q-icon name="groups" class="no-orgs-icon" size="64px" />
     <div class="text-h6 q-mt-md">{{ $t("noOrgsTitle") }}</div>
     <p class="text-body1 text-grey-8 q-mt-sm">{{ $t("noOrgsText") }}</p>
     <q-btn
@@ -48,5 +48,9 @@ export default {
 .no-orgs {
   max-width: 560px;
   margin: 48px auto 0;
+}
+
+.no-orgs-icon {
+  color: var(--le-primary, #0f766e);
 }
 </style>

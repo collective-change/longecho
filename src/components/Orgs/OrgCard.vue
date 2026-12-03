@@ -1,9 +1,9 @@
 <template>
-  <q-card class="org-card column">
-    <q-card-section class="bg-primary text-white">
-      <div class="text-h6 ellipsis">{{ org.name }}</div>
-      <q-badge v-if="org.isSample" color="white" text-color="primary" :label="$t('sampleChip')" />
-      <div v-if="org.goal" class="text-body2 org-goal">{{ org.goal }}</div>
+  <q-card class="org-card mipa-card-hover column" data-testid="org-card">
+    <q-card-section class="org-card-header text-white" data-testid="org-card-header">
+      <div class="text-h6 ellipsis org-card-title">{{ org.name }}</div>
+      <q-badge v-if="org.isSample" class="org-sample-badge q-mt-xs" :label="$t('sampleChip')" />
+      <div v-if="org.goal" class="text-body2 org-goal q-mt-xs">{{ org.goal }}</div>
     </q-card-section>
 
     <q-card-section class="q-pa-sm col-grow">
@@ -11,10 +11,10 @@
         <q-item
           clickable
           :to="`/org/${org.nameSlug}/model/${id}/${id}`"
-          class="rounded-borders"
+          class="rounded-borders org-nav-item"
         >
           <q-item-section avatar>
-            <q-icon name="share" class="rotate-90" color="primary" />
+            <q-icon name="share" class="rotate-90 org-nav-icon" />
           </q-item-section>
           <q-item-section>{{ $t("ModelNoun") }}</q-item-section>
         </q-item>
@@ -24,10 +24,10 @@
             name: 'actions',
             params: { orgNameSlug: org.nameSlug, orgId: id },
           }"
-          class="rounded-borders"
+          class="rounded-borders org-nav-item"
         >
           <q-item-section avatar>
-            <q-icon name="wb_incandescent" class="flip-vertical" color="primary" />
+            <q-icon name="wb_incandescent" class="flip-vertical org-nav-icon" />
           </q-item-section>
           <q-item-section>{{ $t("Actions") }}</q-item-section>
         </q-item>
@@ -37,10 +37,10 @@
             name: 'my-todo',
             params: { orgNameSlug: org.nameSlug, orgId: id },
           }"
-          class="rounded-borders"
+          class="rounded-borders org-nav-item"
         >
           <q-item-section avatar>
-            <q-icon name="checklist" color="primary" />
+            <q-icon name="checklist" class="org-nav-icon" />
           </q-item-section>
           <q-item-section>{{ $t("My todo") }}</q-item-section>
         </q-item>
@@ -50,10 +50,10 @@
             name: 'members',
             params: { orgNameSlug: org.nameSlug, orgId: id },
           }"
-          class="rounded-borders"
+          class="rounded-borders org-nav-item"
         >
           <q-item-section avatar>
-            <q-icon name="group" color="primary" />
+            <q-icon name="group" class="org-nav-icon" />
           </q-item-section>
           <q-item-section>{{ $t("Members") }}</q-item-section>
         </q-item>
@@ -69,7 +69,7 @@
 
     <q-separator />
 
-    <q-card-actions align="right">
+    <q-card-actions align="right" class="org-card-actions">
       <q-btn
         v-if="isOrgAdmin"
         @click.stop="showEditOrgModal"
@@ -156,17 +156,76 @@ export default {
 .org-card {
   width: 100%;
   height: 100%;
+  overflow: hidden;
+  background: var(--le-surface, #ffffff);
+}
+
+.org-card-header {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border-bottom: 3px solid #0f766e;
+  color: #f8fafc;
+  padding: 16px 18px;
+}
+
+.org-card-title {
+  color: #f8fafc;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.org-sample-badge {
+  background: rgba(15, 118, 110, 0.32);
+  color: #5eead4;
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  padding: 3px 8px;
 }
 
 .org-goal {
-  opacity: 0.9;
+  color: #cbd5e1;
+  opacity: 0.96;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.q-card__actions .q-btn {
-  color: $grey-7;
+.org-nav-item {
+  color: var(--le-text-primary, #0f172a);
+  transition: background-color 0.16s ease, color 0.16s ease;
+
+  &:hover {
+    background-color: rgba(15, 118, 110, 0.08);
+  }
+}
+
+.org-nav-icon {
+  color: #0f766e;
+}
+
+.org-card-actions .q-btn {
+  color: var(--le-text-secondary, #475569);
+
+  &:hover {
+    color: #0f766e;
+  }
+}
+
+:global(body.body--dark) .org-card-header {
+  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+  border-bottom-color: #14b8a6;
+}
+
+:global(body.body--dark) .org-nav-icon {
+  color: #2dd4bf;
+}
+
+:global(body.body--dark) .org-nav-item:hover {
+  background-color: rgba(45, 212, 191, 0.12);
+}
+
+:global(body.body--dark) .org-card-actions .q-btn:hover {
+  color: #2dd4bf;
 }
 </style>

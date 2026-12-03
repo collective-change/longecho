@@ -8,6 +8,7 @@ import { createI18n } from "vue-i18n";
 import messages from "@/i18n";
 import Layout from "@/layouts/Layout.vue";
 import PageLanding from "@/pages/PageLanding.vue";
+import OrgCard from "@/components/Orgs/OrgCard.vue";
 import { useAuthStore } from "@/store/store-auth";
 import { useUsersStore } from "@/store/store-users";
 import { useOrgsStore } from "@/store/store-orgs";
@@ -206,14 +207,12 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
       expect(svg, `${relPath} should use #0F766E Coastal Teal`).toContain("#0F766E");
     }
 
-    for (const slateTealSvg of [
+    for (const slateBoxSvg of [
       "public/longecho/longecho-mark.svg",
-      "public/longecho/longecho-wordmark.svg",
-      "public/longecho/longecho-lockup-horizontal.svg",
-      "public/longecho/longecho-lockup-stacked.svg"
+      "public/favicon.svg"
     ]) {
-      const svg = fs.readFileSync(path.join(rootDir, slateTealSvg), "utf8");
-      expect(svg, `${slateTealSvg} should pair #1E293B Slate Indigo`).toContain("#1E293B");
+      const svg = fs.readFileSync(path.join(rootDir, slateBoxSvg), "utf8");
+      expect(svg, `${slateBoxSvg} should pair #1E293B Slate Indigo frame`).toContain("#1E293B");
     }
 
     const waveMarkSvg = fs.readFileSync(path.join(rootDir, "public/longecho/longecho-mark.svg"), "utf8");
@@ -221,6 +220,22 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(waveMarkSvg).toContain("M114.32 90.21");
     expect(waveMarkSvg).toContain('stroke="#1E293B"');
     expect(waveMarkSvg).toContain('stroke="#0F766E"');
+    // todo600: corner knockout <line> must render AFTER the square box path and BEFORE the causal wave path
+    const boxIdx = waveMarkSvg.indexOf("M114.32 90.21");
+    const cornerLineIdx = waveMarkSvg.indexOf('<line x1="406.72"');
+    const waveIdx = waveMarkSvg.indexOf("M120.71 252.98");
+    expect(boxIdx).toBeGreaterThan(-1);
+    expect(cornerLineIdx).toBeGreaterThan(boxIdx);
+    expect(waveIdx).toBeGreaterThan(cornerLineIdx);
+
+    const faviconSvg = fs.readFileSync(path.join(rootDir, "public/favicon.svg"), "utf8");
+    expect(faviconSvg).toContain("M114.32 90.21");
+    expect(faviconSvg).toContain('stroke="#1E293B"');
+    expect(faviconSvg).toContain('stroke="#0F766E"');
+    expect(faviconSvg).not.toContain('cx="256" cy="256" r="150"');
+    expect(faviconSvg.indexOf('<line x1="406.72"')).toBeGreaterThan(
+      faviconSvg.indexOf("M114.32 90.21")
+    );
 
     const waveMarkInvSvg = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-mark-inverted.svg"),
@@ -230,12 +245,26 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(waveMarkInvSvg).toContain("M114.32 90.21");
     expect(waveMarkInvSvg).toContain('fill="#0F172A"');
     expect(waveMarkInvSvg).toContain('stroke="#14B8A6"');
+    expect(waveMarkInvSvg.indexOf('<line x1="406.72"')).toBeGreaterThan(
+      waveMarkInvSvg.indexOf("M114.32 90.21")
+    );
+    expect(waveMarkInvSvg.indexOf("M120.71 252.98")).toBeGreaterThan(
+      waveMarkInvSvg.indexOf('<line x1="406.72"')
+    );
     expect(contrastRatio("#14B8A6", "#0F172A")).toBeGreaterThanOrEqual(7.0);
 
     const markSvg = fs.readFileSync(path.join(rootDir, "public/longecho/mipa-mark-icon.svg"), "utf8");
     expect(markSvg).toContain('viewBox="0 0 512 512"');
     expect(markSvg).toContain('<circle cx="256" cy="256" r="150"');
     expect(markSvg).toContain('rx="104" fill="#0F766E"');
+
+    // todo600: Unified Coastal Teal wordmarks & lockups (no split-color clash)
+    const lightWordmark = fs.readFileSync(
+      path.join(rootDir, "public/longecho/longecho-wordmark.svg"),
+      "utf8"
+    );
+    expect(lightWordmark).toContain('fill="#0F766E"');
+    expect(lightWordmark.toUpperCase()).not.toContain('FILL="#1E293B"');
 
     const lockupH = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-lockup-horizontal.svg"),
@@ -244,6 +273,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(lockupH).toContain('viewBox="0 0 1012 220"');
     expect(lockupH).toContain('stroke="#0F766E"');
     expect(lockupH).toContain('fill="#F2A63B"');
+    expect(lockupH.toUpperCase()).not.toContain('FILL="#1E293B"');
 
     const lockupS = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-lockup-stacked.svg"),
@@ -252,13 +282,14 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(lockupS).toContain('viewBox="0 0 822 400"');
     expect(lockupS).toContain('stroke="#0F766E"');
     expect(lockupS).toContain('fill="#F2A63B"');
+    expect(lockupS.toUpperCase()).not.toContain('FILL="#1E293B"');
 
     const darkWordmark = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-wordmark-dark.svg"),
       "utf8"
     );
-    expect(darkWordmark).toContain('fill="#FFFFFF"');
     expect(darkWordmark).toContain('fill="#2DD4BF"');
+    expect(darkWordmark.toUpperCase()).not.toContain('FILL="#FFFFFF"');
     expect(darkWordmark.toUpperCase()).not.toContain("#4DB6AC");
     expect(darkWordmark).toContain('viewBox="0 34 830 178"');
   });
@@ -447,8 +478,18 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     const headers = firebaseJson.hosting?.headers || [];
     const longechoHeaders = headers.find((h) => h.source === "/longecho/**");
+    const faviconHeaders = headers.find((h) => h.source === "/favicon.svg");
+    const iconsHeaders = headers.find((h) => h.source === "/icons/**");
     const manifestHeaders = headers.find((h) => h.source === "/manifest.json");
     expect(longechoHeaders?.headers?.[0]).toEqual({
+      key: "Cache-Control",
+      value: "public, max-age=0, must-revalidate"
+    });
+    expect(faviconHeaders?.headers?.[0]).toEqual({
+      key: "Cache-Control",
+      value: "public, max-age=0, must-revalidate"
+    });
+    expect(iconsHeaders?.headers?.[0]).toEqual({
       key: "Cache-Control",
       value: "public, max-age=0, must-revalidate"
     });
@@ -456,5 +497,58 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
       key: "Cache-Control",
       value: "public, max-age=0, must-revalidate"
     });
+  });
+
+  it("todo600: renders OrgCard.vue with Modern Slate Indigo header & Coastal Teal icons (no bg-primary or dull pine green)", () => {
+    const store = createPinia();
+    setActivePinia(store);
+    useAuthStore(store).$patch({ loggedIn: true, userId: "u1" });
+
+    const wrapper = mount(OrgCard, {
+      props: {
+        id: "org-1",
+        org: {
+          name: "Mipa Ops",
+          nameSlug: "mipa-ops",
+          goal: "Maximize mission impact per dollar deployed",
+          isSample: true,
+          users: ["u1"],
+          superAdmins: ["u1"]
+        }
+      },
+      global: {
+        plugins: [
+          [Quasar, { components }],
+          store,
+          createI18n({ legacy: true, locale: "en-us", messages })
+        ],
+        stubs: {
+          "router-link": { template: "<a><slot /></a>" },
+          "edit-org": true,
+          "ai-usage-meter": true
+        }
+      }
+    });
+
+    const cardHeader = wrapper.find('[data-testid="org-card-header"]');
+    expect(cardHeader.exists()).toBe(true);
+    expect(cardHeader.classes()).toContain("org-card-header");
+    expect(cardHeader.classes()).not.toContain("bg-primary");
+    expect(cardHeader.text()).toContain("Mipa Ops");
+    expect(wrapper.find(".org-sample-badge").exists()).toBe(true);
+    expect(wrapper.findAll(".org-nav-icon").length).toBe(4);
+    wrapper.unmount();
+
+    for (const relPath of ["src/components/Orgs/OrgCard.vue", "src/pages/PageOrgs.vue"]) {
+      const content = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+      expect(content.toLowerCase(), `${relPath} must use Slate Indigo #0f172a`).toContain("#0f172a");
+      expect(content.toLowerCase(), `${relPath} must use Slate Indigo #1e293b`).toContain("#1e293b");
+      expect(content.toLowerCase(), `${relPath} must use Coastal Teal #0f766e`).toContain("#0f766e");
+      expect(content.toLowerCase(), `${relPath} must not retain #1f6f63`).not.toContain("#1f6f63");
+      expect(content.toLowerCase(), `${relPath} must not retain #26a69a`).not.toContain("#26a69a");
+      expect(content.toLowerCase(), `${relPath} must not retain #4682b4`).not.toContain("#4682b4");
+    }
+    const orgCardSrc = fs.readFileSync(path.join(rootDir, "src/components/Orgs/OrgCard.vue"), "utf8");
+    expect(orgCardSrc).not.toContain("bg-primary");
   });
 });
