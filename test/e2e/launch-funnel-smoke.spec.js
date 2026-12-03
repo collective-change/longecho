@@ -94,6 +94,7 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
 
     const denialFeedback = page.locator(".q-notification").first();
     await expect(denialFeedback).toBeVisible({ timeout: 15000 });
+    await expect(denialFeedback).toContainText(/not open yet|尚未全面開放/i);
     await expect(page).toHaveURL(/\/auth\b/);
     expect(errorCollector.getErrors()).toEqual([]);
   });

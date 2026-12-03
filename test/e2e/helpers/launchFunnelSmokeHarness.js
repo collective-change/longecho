@@ -766,6 +766,48 @@ export async function handleLocalEmulatorCallable({
   };
 }
 
+const BASE_CALLABLE_ALLOW_HEADERS = Object.freeze([
+  "content-type",
+  "authorization",
+  "firebase-instance-id-token",
+  "x-firebase-appcheck",
+  "x-correlation-id"
+]);
+
+const LOCAL_CORS_ORIGIN_PATTERN = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i;
+
+/**
+ * Builds CORS headers for the local emulator callable bridge, including x-correlation-id
+ * and any requested preflight headers.
+ */
+export function buildLocalCallableCorsHeaders(requestHeaders = {}) {
+  const headers = requestHeaders && typeof requestHeaders === "object" ? requestHeaders : {};
+  const rawOrigin = String(headers.origin || headers.Origin || "").trim();
+  const allowedOrigin = LOCAL_CORS_ORIGIN_PATTERN.test(rawOrigin) ? rawOrigin : "*";
+  const requestedRaw =
+    headers["access-control-request-headers"] || headers["Access-Control-Request-Headers"] || "";
+  const allowedHeaders = [...BASE_CALLABLE_ALLOW_HEADERS];
+  const seen = new Set(allowedHeaders);
+
+  for (const part of String(requestedRaw).split(",")) {
+    const normalized = part.trim().toLowerCase();
+    if (/^[a-z0-9-]+$/.test(normalized) && !seen.has(normalized)) {
+      seen.add(normalized);
+      allowedHeaders.push(normalized);
+    }
+  }
+
+  const corsHeaders = {
+    "access-control-allow-origin": allowedOrigin,
+    "access-control-allow-methods": "POST, OPTIONS",
+    "access-control-allow-headers": allowedHeaders.join(", ")
+  };
+  if (allowedOrigin !== "*") {
+    corsHeaders.vary = "Origin";
+  }
+  return corsHeaders;
+}
+
 /**
  * Intercepts callable requests to the local Functions emulator origin and routes them
  * through handleLocalEmulatorCallable against the live Firestore emulator.
@@ -782,12 +824,8 @@ export async function installLocalCallableBridge(
   const cleanFunctionsOrigin = String(functionsOrigin).replace(/\/+$/, "");
   await page.route(`${cleanFunctionsOrigin}/**`, async (route) => {
     const request = route.request();
-    const corsHeaders = {
-      "access-control-allow-origin": "*",
-      "access-control-allow-methods": "POST, OPTIONS",
-      "access-control-allow-headers":
-        "content-type, authorization, firebase-instance-id-token, x-firebase-appcheck"
-    };
+    const requestHeaders = (typeof request.headers === "function" ? request.headers() : {}) || {};
+    const corsHeaders = buildLocalCallableCorsHeaders(requestHeaders);
 
     if (request.method() === "OPTIONS") {
       await route.fulfill({ status: 204, headers: corsHeaders });
@@ -805,15 +843,28 @@ export async function installLocalCallableBridge(
       bodyJson = {};
     }
 
-    const authHeader = request.headers().authorization || "";
-    const response = await handleLocalEmulatorCallable({
-      fnName,
-      data: bodyJson?.data || {},
-      authHeader,
-      firestoreOrigin,
-      projectId,
-      fetchImpl
-    });
+    const authHeader = requestHeaders.authorization || requestHeaders.Authorization || "";
+    let response;
+    try {
+      response = await handleLocalEmulatorCallable({
+        fnName,
+        data: bodyJson?.data || {},
+        authHeader,
+        firestoreOrigin,
+        projectId,
+        fetchImpl
+      });
+    } catch (err) {
+      response = {
+        status: 500,
+        body: {
+          error: {
+            status: "INTERNAL",
+            message: err instanceof Error ? err.message : String(err)
+          }
+        }
+      };
+    }
 
     await route.fulfill({
       status: response.status,

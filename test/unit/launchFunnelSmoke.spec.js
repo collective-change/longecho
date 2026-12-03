@@ -1,3 +1,4 @@
+// @vitest-environment node
 import { describe, it, expect } from "vitest";
 import { Buffer } from "node:buffer";
 import fs from "node:fs";
@@ -33,7 +34,9 @@ import {
   seedEmulatorInvitation,
   completeEmulatorEmailVerification,
   isFunctionsEmulatorReachable,
-  handleLocalEmulatorCallable
+  handleLocalEmulatorCallable,
+  buildLocalCallableCorsHeaders,
+  installLocalCallableBridge
 } from "../e2e/helpers/launchFunnelSmokeHarness.js";
 
 describe("todo586: Launch-Funnel Smoke Parity & Regression Guards", () => {
@@ -557,15 +560,156 @@ describe("todo586 / C-5 (MIPA-5): E2E Launch-Funnel Smoke Harness & Static Guard
     ).toBe(false);
   });
 
+  it("buildLocalCallableCorsHeaders & installLocalCallableBridge allow x-correlation-id and handle bridge errors", async () => {
+    const defaultHeaders = buildLocalCallableCorsHeaders();
+    expect(defaultHeaders["access-control-allow-origin"]).toBe("*");
+    expect(defaultHeaders.vary).toBeUndefined();
+    expect(defaultHeaders["access-control-allow-headers"]).toContain("x-correlation-id");
+
+    const customHeaders = buildLocalCallableCorsHeaders({
+      Origin: "http://127.0.0.1:9000",
+      "Access-Control-Request-Headers": "content-type, X-Correlation-Id, X-Extra-Header"
+    });
+    expect(customHeaders["access-control-allow-origin"]).toBe("http://127.0.0.1:9000");
+    expect(customHeaders.vary).toBe("Origin");
+    expect(customHeaders["access-control-allow-headers"].split(",").map((h) => h.trim())).toEqual([
+      "content-type",
+      "authorization",
+      "firebase-instance-id-token",
+      "x-firebase-appcheck",
+      "x-correlation-id",
+      "x-extra-header"
+    ]);
+
+    const untrustedHeaders = buildLocalCallableCorsHeaders({
+      Origin: "https://untrusted.example",
+      "Access-Control-Request-Headers": "x-valid-token, bad header, evil\r\nheader"
+    });
+    expect(untrustedHeaders["access-control-allow-origin"]).toBe("*");
+    expect(untrustedHeaders.vary).toBeUndefined();
+    expect(untrustedHeaders["access-control-allow-headers"].split(",").map((h) => h.trim())).toEqual([
+      "content-type",
+      "authorization",
+      "firebase-instance-id-token",
+      "x-firebase-appcheck",
+      "x-correlation-id",
+      "x-valid-token"
+    ]);
+
+    const injectedOriginHeaders = buildLocalCallableCorsHeaders({
+      Origin: "http://127.0.0.1:9000/evil\r\nX-Injected: 1"
+    });
+    expect(injectedOriginHeaders["access-control-allow-origin"]).toBe("*");
+    expect(injectedOriginHeaders.vary).toBeUndefined();
+
+    const routes = [];
+    const mockPage = {
+      route: async (pattern, handler) => {
+        routes.push({ pattern, handler });
+      }
+    };
+
+    const store = createMemoryFirestoreFetch({});
+    await installLocalCallableBridge(mockPage, {
+      firestoreOrigin: "http://127.0.0.1:5002",
+      functionsOrigin: "http://127.0.0.1:5001",
+      projectId: "demo-mipa",
+      fetchImpl: store.fetchImpl
+    });
+
+    expect(routes).toHaveLength(1);
+    expect(routes[0].pattern).toBe("http://127.0.0.1:5001/**");
+
+    const preflightResponses = [];
+    await routes[0].handler({
+      request: () => ({
+        method: () => "OPTIONS",
+        url: () => "http://127.0.0.1:5001/demo-mipa/us-central1/validateInviteAccess",
+        headers: () => ({
+          origin: "http://127.0.0.1:9000",
+          "access-control-request-headers": "content-type, authorization, x-correlation-id, X-Custom-Test"
+        })
+      }),
+      fulfill: async (res) => {
+        preflightResponses.push(res);
+      }
+    });
+
+    expect(preflightResponses).toHaveLength(1);
+    expect(preflightResponses[0].status).toBe(204);
+    expect(preflightResponses[0].headers["access-control-allow-origin"]).toBe("http://127.0.0.1:9000");
+    expect(preflightResponses[0].headers.vary).toBe("Origin");
+    const allowedHeaders = preflightResponses[0].headers["access-control-allow-headers"]
+      .split(",")
+      .map((h) => h.trim().toLowerCase());
+    expect(allowedHeaders).toContain("x-correlation-id");
+    expect(allowedHeaders).toContain("x-custom-test");
+
+    const postResponses = [];
+    await routes[0].handler({
+      request: () => ({
+        method: () => "POST",
+        url: () => "http://127.0.0.1:5001/demo-mipa/us-central1/validateInviteAccess",
+        headers: () => ({
+          origin: "http://127.0.0.1:9000",
+          "x-correlation-id": "trace-smoke-1"
+        }),
+        postDataJSON: () => ({ data: { email: "uninvited@demo-mipa.local" } })
+      }),
+      fulfill: async (res) => {
+        postResponses.push(res);
+      }
+    });
+
+    expect(postResponses).toHaveLength(1);
+    expect(postResponses[0].status).toBe(200);
+    expect(postResponses[0].headers["access-control-allow-origin"]).toBe("http://127.0.0.1:9000");
+    expect(postResponses[0].headers["access-control-allow-headers"]).toContain("x-correlation-id");
+    expect(JSON.parse(postResponses[0].body)).toMatchObject({
+      result: { allowed: false, reason: "not_invited" }
+    });
+
+    const failingRoutes = [];
+    await installLocalCallableBridge(
+      { route: async (pattern, handler) => failingRoutes.push({ pattern, handler }) },
+      {
+        fetchImpl: async () => {
+          throw new Error("emulator network down");
+        }
+      }
+    );
+    const errorResponses = [];
+    await failingRoutes[0].handler({
+      request: () => ({
+        method: () => "POST",
+        url: () => "http://127.0.0.1:5001/demo-mipa/us-central1/validateInviteAccess",
+        headers: () => ({ origin: "http://127.0.0.1:9000" }),
+        postDataJSON: () => ({ data: { email: "uninvited@demo-mipa.local", orgId: "o1", invitationId: "i1" } })
+      }),
+      fulfill: async (res) => {
+        errorResponses.push(res);
+      }
+    });
+    expect(errorResponses).toHaveLength(1);
+    expect(errorResponses[0].status).toBe(500);
+    expect(errorResponses[0].headers["access-control-allow-headers"]).toContain("x-correlation-id");
+    expect(JSON.parse(errorResponses[0].body)).toMatchObject({
+      error: { status: "INTERNAL", message: "emulator network down" }
+    });
+  });
+
   it("enforces all 5 launch-funnel stages, fail-loud assertions, and npm script wiring", () => {
     const root = process.cwd();
     const spec = fs.readFileSync(path.join(root, "test/e2e/launch-funnel-smoke.spec.js"), "utf8");
+    const harness = fs.readFileSync(path.join(root, "test/e2e/helpers/launchFunnelSmokeHarness.js"), "utf8");
     const pkg = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
 
     for (const stage of LAUNCH_FUNNEL_E2E_STAGES) {
       expect(spec).toContain(`"${stage}"`);
     }
     expect(spec).toContain("not.toHaveURL(/\\/auth\\b/");
+    expect(spec).toContain("not open yet|尚未全面開放");
+    expect(harness).toContain('"x-correlation-id"');
     expect(spec).not.toContain("#dependencyGraph svg");
     expect(spec).toContain("svg#dependencyGraph");
     expect(spec).not.toContain('leverageCell?.querySelector("span")');
