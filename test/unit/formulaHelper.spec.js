@@ -462,6 +462,30 @@ describe("Formula Helper Utilities for Model Builders", () => {
       );
       expect(preservedRes.sysFormula).toBe("$n_tickets * 12 USD / tickets");
       expect(preservedRes.referencedNodeIds).toEqual(["n_tickets"]);
+
+      // Unit-rate denominator without $ is also preserved as a unit token
+      const noDollarUnitRes = toSysFormula(
+        "12 USD / tickets",
+        unitNodes,
+        { id: "n_cost", symbol: "ticketCost", unit: "USD" }
+      );
+      expect(noDollarUnitRes.sysFormula).toBe("12 USD / tickets");
+      expect(noDollarUnitRes.referencedNodeIds).toEqual([]);
+
+      // Bare factor short name matching a unit name on another factor still resolves in factor position
+      const mealsNodes = [
+        { id: "node_a", symbol: "volunteers", name: "Volunteers", unit: "people" },
+        { id: "node_meals", symbol: "meals", name: "Meals Per Volunteer", unit: "meals" },
+        { id: "node_summary", symbol: "summary", name: "Summary", unit: "meals" }
+      ];
+      const mixedFactorRes = toSysFormula(
+        "$node_a * meals",
+        mealsNodes,
+        { id: "node_total", symbol: "totalMeals", unit: "meals" },
+        { preserveUnitTokensWhenDollarPresent: true }
+      );
+      expect(mixedFactorRes.sysFormula).toBe("$node_a * $node_meals");
+      expect(mixedFactorRes.referencedNodeIds).toEqual(["node_a", "node_meals"]);
     });
 
     it("preserves custom variables and string literals without rewriting them", () => {

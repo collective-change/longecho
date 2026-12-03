@@ -20,7 +20,7 @@ import { showErrorMessage } from "@/utils/util-show-error-message";
 import { classifyInfluencers } from "@/utils/util-node-operations";
 import { i18n } from "@/boot/i18n";
 import { camelize } from "@/utils/util-camelize";
-import { reconcileNodeFormula } from "@/utils/formulaHelper";
+import { reconcileNodeFormula, reconcileModelFormulas } from "@/utils/formulaHelper";
 import { isCurrencyRoleNode, CURRENCY_ROLE_KEYS } from "@/utils/util-model-draft";
 import { getShippedCountryModel } from "@/utils/worldModel";
 import { stampSchemaVersion } from "@/utils/schemaVersion";
@@ -456,7 +456,15 @@ export const useModelStore = defineStore("model", {
       node.createTime = serverTimestamp();
       node.createdBy = firebaseAuth.currentUser ? firebaseAuth.currentUser.uid : "system";
 
-      const allNodes = this.nodesList || this.nodes || [];
+      const storeNodes = this.nodesList || this.nodes || [];
+      const contextNodes = Array.isArray(payload.contextNodes) ? payload.contextNodes : [];
+      const allNodes =
+        contextNodes.length === 0
+          ? storeNodes
+          : [
+              ...storeNodes.filter(n => !n?.id || !contextNodes.some(c => c?.id === n.id)),
+              ...contextNodes
+            ];
       const formulaOpts = {
         customVariables: this.currentModel?.customVariables || [],
         customUnitConversions: this.currentModel?.customUnitConversions || []
@@ -548,6 +556,118 @@ export const useModelStore = defineStore("model", {
         .catch(function(error) {
           showErrorMessage("Error adding node", error.message);
         });
+    },
+
+    async addNodes(payload = {}) {
+      const {
+        modelId,
+        nodes = [],
+        recomputeClass = true,
+        silent = false
+      } = payload;
+      if (!modelId || !Array.isArray(nodes) || nodes.length === 0) {
+        return [];
+      }
+
+      const orgCurrency =
+        payload.orgCurrency ||
+        currentOrgCurrency(this) ||
+        this.currentModel?.currency ||
+        "USD";
+      const roleNodes = payload.roleNodes || this.currentModel?.roleNodes || {};
+      const createdBy = firebaseAuth.currentUser ? firebaseAuth.currentUser.uid : "system";
+
+      const preparedNewNodes = nodes.map(rawNode => {
+        const safeId =
+          rawNode?.id && /^[A-Za-z0-9_]+$/.test(rawNode.id)
+            ? rawNode.id
+            : uid().replace(/-/g, "");
+        const prepared = {
+          ...rawNode,
+          id: safeId
+        };
+        if (isCurrencyRoleNode(prepared, roleNodes)) {
+          prepared.unit = orgCurrency;
+        }
+        return prepared;
+      });
+
+      const newIds = new Set(preparedNewNodes.map(n => n.id));
+      const existingNodes = this.nodesList || this.nodes || [];
+      const filteredExisting = existingNodes.filter(n => n && n.id && !newIds.has(n.id));
+      const existingById = new Map(filteredExisting.map(n => [n.id, n]));
+
+      const reconciledAll = reconcileModelFormulas(
+        [...filteredExisting, ...preparedNewNodes],
+        {
+          recomputeClass,
+          customVariables: this.currentModel?.customVariables || [],
+          customUnitConversions: this.currentModel?.customUnitConversions || []
+        }
+      );
+
+      const reconciledNewNodes = reconciledAll.filter(n => newIds.has(n.id));
+      const reconciledExistingNodes = reconciledAll.filter(n => existingById.has(n.id));
+
+      const nodesRef = collection(firebaseDb, "models", modelId, "nodes");
+      const batchArray = [writeBatch(firebaseDb)];
+      let operationCounter = 0;
+      let batchIndex = 0;
+
+      const nextBatch = () => {
+        if (operationCounter === 499) {
+          batchArray.push(writeBatch(firebaseDb));
+          batchIndex++;
+          operationCounter = 0;
+        }
+        return batchArray[batchIndex];
+      };
+
+      reconciledNewNodes.forEach(reconciledNode => {
+        const batch = nextBatch();
+        batch.set(
+          doc(nodesRef, reconciledNode.id),
+          {
+            ...reconciledNode,
+            createTime: serverTimestamp(),
+            createdBy
+          },
+          { merge: true }
+        );
+        operationCounter++;
+      });
+
+      reconciledExistingNodes.forEach(reconciledExisting => {
+        const original = existingById.get(reconciledExisting.id);
+        const origInfluencees = new Set(
+          Array.isArray(original?.influencees) ? original.influencees : []
+        );
+        const addedInfluenceeIds = (reconciledExisting.influencees || []).filter(
+          id => newIds.has(id) && !origInfluencees.has(id)
+        );
+        if (addedInfluenceeIds.length > 0) {
+          const batch = nextBatch();
+          const updatePayload = {
+            influencees: arrayUnion(...addedInfluenceeIds)
+          };
+          if (recomputeClass && reconciledExisting.class !== original.class) {
+            updatePayload.class = reconciledExisting.class;
+          }
+          batch.update(doc(nodesRef, reconciledExisting.id), updatePayload);
+          operationCounter++;
+        }
+      });
+
+      try {
+        await Promise.all(batchArray.map(batch => batch.commit()));
+        if (!silent) {
+          Notify.create(i18n.global.t("toastFactorsUpdated"));
+        }
+        return reconciledNewNodes;
+      } catch (error) {
+        showErrorMessage("Error adding nodes", error.message);
+        throw error;
+      }
     },
 
     async importCountryModel(payload = {}) {
@@ -946,6 +1066,7 @@ export const useModelStore = defineStore("model", {
         influenceeIds.forEach(function(influenceeId) {
           //get influencee node
           let influenceeNode = store.nodes.find(node => node.id == influenceeId);
+          if (!influenceeNode) return;
           //run classifyInfluencers
           let classifiedInfluencers = classifyInfluencers({
             thisNode: influenceeNode
@@ -957,7 +1078,8 @@ export const useModelStore = defineStore("model", {
             updates: {
               id: influenceeId,
               unusedInfluencers: classifiedInfluencers.unused,
-              blockingInfluencers: classifiedInfluencers.blocking
+              blockingInfluencers: classifiedInfluencers.blocking,
+              isSelfBlocking: Boolean(classifiedInfluencers.isSelfBlocking)
             },
             successNotice: payload.successNotice
               ? payload.successNotice

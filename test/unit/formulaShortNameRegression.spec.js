@@ -9,7 +9,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { node, message, runCalc, mockFirebaseModules, FIXED_NOW } from "./calc/harness.js";
-import { toSysFormula } from "@/utils/formulaHelper";
+import { toSysFormula, reconcileModelFormulas, toFormulaSafeNodeId } from "@/utils/formulaHelper";
+import { PUBLIC_MODEL_TEMPLATES } from "@/utils/modelTemplates";
 import { i18n } from "@/boot/i18n";
 
 const fb = mockFirebaseModules(() => []);
@@ -250,5 +251,65 @@ describe("MIPA-8 Formula Short Names & Auto-Linking Regression", () => {
     const { error } = await runCalc(message([selfCycle], { calculationType: "baseline" }));
     expect(error).toBeDefined();
     expect(error.errorType).toBe("Circular dependency detected");
+  });
+
+  it("calculates mixed $<id> + bare short name even when the short name also matches another factor's unit", async () => {
+    const volunteers = node("node_vol", "10", {
+      symbol: "volunteers",
+      name: "Volunteers",
+      unit: ""
+    });
+    const mealsPerVol = node("node_meals", "5", {
+      symbol: "meals",
+      name: "Meals Per Volunteer",
+      unit: "meals"
+    });
+    const total = node("node_total", "$node_vol * meals", {
+      symbol: "totalMeals",
+      name: "Total Meals",
+      unit: "meals",
+      symbolFormula: "$node_vol * meals"
+    });
+
+    const { results, error } = await runCalc(
+      message([volunteers, mealsPerVol, total], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_total"]).toEqual([50, 50, 50, 50, 50]);
+  });
+
+  it("clones and reconciles PUBLIC_MODEL_TEMPLATES (community_healthcare_clinic) and runs calc engine to baseline", async () => {
+    const clinicTpl = PUBLIC_MODEL_TEMPLATES.find((t) => t.id === "community_healthcare_clinic");
+    expect(clinicTpl).toBeDefined();
+
+    const rawNodes = clinicTpl.nodes.map((tplNode, idx) =>
+      node(toFormulaSafeNodeId(`tpl_${idx}_${tplNode.symbol}`), "", {
+        symbol: tplNode.symbol,
+        name: tplNode.name,
+        unit: "",
+        symbolFormula: tplNode.formula || "",
+        latestValue: tplNode.initialValue ?? 0
+      })
+    );
+
+    const reconciled = reconcileModelFormulas(rawNodes, { recomputeClass: true });
+    reconciled.forEach((n) => {
+      expect(n.id).toMatch(/^[A-Za-z0-9_]+$/);
+    });
+
+    const { results, error } = await runCalc(
+      message(reconciled, { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline).toBeDefined();
+
+    const bySymbol = Object.fromEntries(reconciled.map((n) => [n.symbol, n]));
+    expect(baseline.nodesValues[bySymbol.mobileClinics.id][0]).toBe(4);
+    expect(baseline.nodesValues[bySymbol.screeningsConducted.id][0]).toBe(1200);
+    expect(baseline.nodesValues[bySymbol.earlyDetections.id][0]).toBeCloseTo(144, 5);
+    expect(baseline.nodesValues[bySymbol.emergencyAdmissionsAvoided.id][0]).toBeCloseTo(50.4, 5);
+    expect(baseline.nodesValues[bySymbol.healthyLifeYearsSaved.id][0]).toBeCloseTo(181.44, 5);
   });
 });

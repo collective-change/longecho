@@ -525,6 +525,49 @@ export function collectModelUnitTokens(allNodes = [], customUnitConversions = []
 }
 
 /**
+ * Normalizes a raw ID (such as a hyphenated UUID) into a formula-safe identifier
+ * containing only [A-Za-z0-9_] so `$<id>` always parses as a single mathjs SymbolNode.
+ *
+ * @param {string} [rawId]
+ * @returns {string}
+ */
+export function toFormulaSafeNodeId(rawId = "") {
+  const cleaned = String(rawId || "").replace(/[^a-zA-Z0-9_]/g, "");
+  if (cleaned) return cleaned;
+  return "n_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+}
+
+function endsWithImplicitUnitLiteral(expr) {
+  if (!expr) return false;
+  if (expr.isParenthesisNode && expr.content) {
+    return endsWithImplicitUnitLiteral(expr.content);
+  }
+  if (!expr.isOperatorNode) return false;
+  if (expr.implicit && expr.op === "*" && expr.args?.[0]?.isConstantNode && expr.args?.[1]?.isSymbolNode) {
+    return true;
+  }
+  if (expr.op === "*" && expr.args?.[1]) {
+    return endsWithImplicitUnitLiteral(expr.args[1]);
+  }
+  return false;
+}
+
+function isUnitTokenPosition(node, parent) {
+  if (!node || !node.isSymbolNode || !parent || !parent.isOperatorNode) {
+    return false;
+  }
+  // e.g. "10 runs", "12 USD"
+  if (parent.implicit && parent.op === "*" && parent.args[1] === node && parent.args[0]?.isConstantNode) {
+    return true;
+  }
+  // e.g. "10 runs / month", "12 USD / tickets", "$n_tickets * 12 USD / tickets"
+  if (parent.op === "/" && parent.args[1] === node && endsWithImplicitUnitLiteral(parent.args[0])) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Resolves a formula written with factor short names into a sysFormula with $<nodeId> references.
  * Also returns the referenced factor IDs and unlinked factors for auto-linking.
  *
@@ -664,15 +707,7 @@ export function toSysFormula(formula = "", allNodes = [], currentNode = null, op
         return node;
       }
 
-      const isImplicitUnitAfterNumber = Boolean(
-        parent &&
-          parent.isOperatorNode &&
-          parent.implicit &&
-          parent.op === "*" &&
-          parent.args[1] === node &&
-          parent.args[0]?.isConstantNode
-      );
-      if (unitTokens.has(sym) && (isImplicitUnitAfterNumber || preserveUnitsWithDollar)) {
+      if (unitTokens.has(sym) && isUnitTokenPosition(node, parent)) {
         return node;
       }
 

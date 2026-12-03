@@ -304,7 +304,6 @@
 import { uid } from "quasar";
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useModelStore } from "@/store/store-model";
-import { reconcileModelFormulas } from "@/utils/formulaHelper";
 import {
   PUBLIC_MODEL_TEMPLATES,
   getPublicTemplates,
@@ -390,7 +389,7 @@ export default {
     }
   },
   methods: {
-    ...pickActions(useModelStore, ["addNode"]),
+    ...pickActions(useModelStore, ["addNode", "addNodes"]),
 
     async confirmClone(template) {
       const modelId = this.model?.id || this.currentModel?.id || this.$route?.params?.modelId;
@@ -412,8 +411,12 @@ export default {
               (n.name && node.name && n.name.toLowerCase() === node.name.toLowerCase())
           );
           if (!exists) {
+            const safeId =
+              node.id && /^[a-zA-Z0-9_]+$/.test(node.id)
+                ? node.id
+                : uid().replace(/-/g, "");
             newNodes.push({
-              id: node.id || uid(),
+              id: safeId,
               name: node.name,
               symbol: node.symbol,
               unit: node.unit || "",
@@ -435,24 +438,16 @@ export default {
           }
         }
 
-        const newIds = new Set(newNodes.map((n) => n.id));
-        const reconciledAll = reconcileModelFormulas(
-          [...existingNodes, ...newNodes],
-          {
-            recomputeClass: true,
-            customVariables: this.currentModel?.customVariables || [],
-            customUnitConversions: this.currentModel?.customUnitConversions || []
-          }
-        );
-        const reconciledNewNodes = reconciledAll.filter((n) => newIds.has(n.id));
-
-        for (const reconciledNode of reconciledNewNodes) {
-          await this.addNode({
-            modelId,
-            node: reconciledNode
-          });
-        }
-        const addedCount = reconciledNewNodes.length;
+        const createdNodes =
+          newNodes.length > 0
+            ? await this.addNodes({
+                modelId,
+                nodes: newNodes,
+                recomputeClass: true,
+                silent: true
+              })
+            : [];
+        const addedCount = Array.isArray(createdNodes) ? createdNodes.length : newNodes.length;
 
         this.$q?.notify?.({
           type: "positive",

@@ -1,10 +1,39 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { mount } from "@vue/test-utils";
 import { createPinia, setActivePinia } from "pinia";
-import ModelTemplateLibraryModal from "../../src/components/Model/Modals/ModelTemplateLibraryModal.vue";
-import { useModelStore } from "../../src/store/store-model";
+import { parse } from "mathjs";
 import { createI18n } from "vue-i18n";
 import enUs from "../../src/i18n/en-us";
+
+const batchOps = [];
+
+vi.mock("@/boot/firebase", () => ({
+  firebaseDb: {},
+  firebaseAuth: { currentUser: { uid: "test-user" } }
+}));
+
+vi.mock("firebase/firestore", () => ({
+  collection: (_db, ...segments) => ({ type: "collection", path: segments.join("/") }),
+  doc: (first, ...rest) => {
+    if (first && first.type === "collection") {
+      const id = rest[0] || "doc_id";
+      return { path: `${first.path}/${id}`, id };
+    }
+    return { path: rest.join("/"), id: rest[rest.length - 1] };
+  },
+  serverTimestamp: () => "SERVER_TS",
+  arrayUnion: (...items) => ({ __op: "arrayUnion", items }),
+  writeBatch: () => ({
+    set: (ref, data, options) => batchOps.push({ type: "set", ref, data, options }),
+    update: (ref, data) => batchOps.push({ type: "update", ref, data }),
+    commit: async () => {}
+  })
+}));
+
+const { default: ModelTemplateLibraryModal } = await import(
+  "../../src/components/Model/Modals/ModelTemplateLibraryModal.vue"
+);
+const { useModelStore } = await import("../../src/store/store-model");
 
 describe("ModelTemplateLibraryModal.vue", () => {
   let i18n;
@@ -94,16 +123,16 @@ describe("ModelTemplateLibraryModal.vue", () => {
     expect(wrapper.text()).toContain(enUs.templateFactorsTitle);
   });
 
-  it("reconciles formulas, links, and classes when cloning a template (todo583)", async () => {
+  it("reconciles formulas, links, and classes via real modelStore.addNodes when cloning a template (todo583)", async () => {
+    batchOps.length = 0;
     const pinia = createPinia();
     setActivePinia(pinia);
     const modelStore = useModelStore(pinia);
-    modelStore.$patch({ currentModel: { id: "test_m1", customVariables: [], customUnitConversions: [] } });
-    const addedNodes = [];
-    modelStore.addNode = vi.fn(async ({ node }) => {
-      addedNodes.push(node);
-      return node.id;
+    modelStore.$patch({
+      currentModel: { id: "test_m1", currency: "USD", customVariables: [], customUnitConversions: [] },
+      nodes: []
     });
+    const addNodesSpy = vi.spyOn(modelStore, "addNodes");
 
     const wrapper = mount(ModelTemplateLibraryModal, {
       props: {
@@ -120,8 +149,19 @@ describe("ModelTemplateLibraryModal.vue", () => {
     const disasterTpl = wrapper.vm.templates.find((t) => t.id === "disaster_relief_surge");
     await wrapper.vm.confirmClone(disasterTpl);
 
-    expect(addedNodes.length).toBe(disasterTpl.nodes.length);
-    const bySymbol = Object.fromEntries(addedNodes.map((n) => [n.symbol, n]));
+    expect(addNodesSpy).toHaveBeenCalledTimes(1);
+    const setOps = batchOps.filter((op) => op.type === "set");
+    expect(setOps.length).toBe(disasterTpl.nodes.length);
+    const persistedNodes = setOps.map((op) => op.data);
+    const bySymbol = Object.fromEntries(persistedNodes.map((n) => [n.symbol, n]));
+
+    // Every generated ID is mathjs-safe (no hyphens) and every sysFormula parses cleanly
+    for (const n of persistedNodes) {
+      expect(n.id).toMatch(/^[A-Za-z0-9_]+$/);
+      if (n.sysFormula) {
+        expect(() => parse(n.sysFormula)).not.toThrow();
+      }
+    }
 
     // Every formula referencing factors has resolved $<id> references (never bare short names)
     expect(bySymbol.suppliesStock.sysFormula).toBe(

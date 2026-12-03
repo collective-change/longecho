@@ -666,6 +666,98 @@ describe("store-model characterization (current behavior)", () => {
       expect(reciprocalUpdate).toBeDefined();
       expect(reciprocalUpdate.data.influencees).toEqual({ __op: "arrayUnion", items: ["n_b"] });
     });
+
+    it("addNodes atomically reconciles a batch with safe IDs, sibling refs, existing refs, and reciprocal influencees", async () => {
+      const store = makeTestStore({
+        currentModel: { id: "m1", currency: "USD", roleNodes: {} },
+        nodes: [
+          {
+            id: "n_existing",
+            name: "Existing Rate",
+            symbol: "existingRate",
+            symbolFormula: "5",
+            sysFormula: "5",
+            influencers: [],
+            influencees: [],
+            class: "unlinked"
+          }
+        ]
+      });
+
+      const created = await store.addNodes({
+        modelId: "m1",
+        nodes: [
+          {
+            id: "hyphenated-id-1",
+            name: "Base Factor",
+            symbol: "baseFactor",
+            symbolFormula: "10"
+          },
+          {
+            name: "Derived Factor",
+            symbol: "derivedFactor",
+            symbolFormula: "delay(derivedFactor, dt, 0) + baseFactor * existingRate"
+          }
+        ]
+      });
+
+      expect(created).toHaveLength(2);
+      created.forEach(n => {
+        expect(n.id).toMatch(/^[A-Za-z0-9_]+$/);
+      });
+
+      const baseNode = created.find(n => n.symbol === "baseFactor");
+      const derivedNode = created.find(n => n.symbol === "derivedFactor");
+      expect(derivedNode.sysFormula).toBe(
+        `delay($${derivedNode.id}, dt, 0) + $${baseNode.id} * $n_existing`
+      );
+      expect(derivedNode.influencers).toEqual(
+        expect.arrayContaining([baseNode.id, "n_existing"])
+      );
+      expect(derivedNode.blockingInfluencers).toEqual(
+        expect.arrayContaining([baseNode.id, "n_existing"])
+      );
+      expect(derivedNode.unusedInfluencers).toEqual([]);
+      expect(derivedNode.isSelfBlocking).toBe(false);
+      expect(derivedNode.class).toBe("output");
+      expect(baseNode.influencees).toEqual([derivedNode.id]);
+      expect(baseNode.class).toBe("input");
+
+      expect(batchInstances).toHaveLength(1);
+      const ops = batchInstances[0].ops;
+      const existingUpdate = ops.find(o => o.type === "update" && o.ref.id === "n_existing");
+      expect(existingUpdate).toBeDefined();
+      expect(existingUpdate.data.influencees).toEqual({
+        __op: "arrayUnion",
+        items: [derivedNode.id]
+      });
+      expect(existingUpdate.data.class).toBe("input");
+    });
+
+    it("addNode with contextNodes resolves sibling references without clobbering sysFormula", async () => {
+      const store = makeTestStore({
+        currentModel: { id: "m1", currency: "USD", roleNodes: {} },
+        nodes: []
+      });
+
+      const sibling = { id: "sib_1", name: "Sibling", symbol: "siblingFactor" };
+      const createdId = await store.addNode({
+        modelId: "m1",
+        node: {
+          id: "child_1",
+          name: "Child",
+          symbol: "childFactor",
+          symbolFormula: "siblingFactor * 4"
+        },
+        contextNodes: [sibling]
+      });
+      await flushMicrotasks();
+
+      expect(createdId).toBe("child_1");
+      expect(setDocCalls[0].data.sysFormula).toBe("$sib_1 * 4");
+      expect(setDocCalls[0].data.influencers).toEqual(["sib_1"]);
+      expect(setDocCalls[0].data.blockingInfluencers).toEqual(["sib_1"]);
+    });
   });
 
   describe("links, relax/restore, reDetermineNodeClass, node groups, batch updateNodes & getters", () => {
