@@ -10,7 +10,14 @@
     <section class="landing-hero" data-testid="landing-hero">
       <div class="landing-container hero-inner">
         <div class="hero-editorial text-center">
-          <div class="hero-wordmark-wrap">
+          <div class="hero-wordmark-wrap" data-testid="landing-brand-lockup">
+            <img
+              :src="markSrc"
+              alt=""
+              aria-hidden="true"
+              class="landing-brand-mark"
+              data-testid="landing-brand-mark"
+            />
             <img
               :src="wordmarkSrc"
               alt="Longecho"
@@ -466,6 +473,11 @@ export default {
     isDark() {
       return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
     },
+    markSrc() {
+      return this.isDark
+        ? "/longecho/longecho-mark-inverted.svg"
+        : "/longecho/longecho-mark.svg";
+    },
     wordmarkSrc() {
       return this.isDark
         ? "/longecho/longecho-wordmark-dark.svg"
@@ -567,7 +579,19 @@ body.body--dark .landing-hero {
 }
 
 .hero-wordmark-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   margin-bottom: 12px;
+}
+
+.landing-brand-mark {
+  height: 40px;
+  width: 40px;
+  border-radius: 10px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .landing-wordmark {

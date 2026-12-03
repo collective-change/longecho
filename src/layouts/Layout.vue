@@ -37,12 +37,24 @@
         >
           <span class="text-weight-bold text-grey-9 q-mr-sm header-org-identity">Collective Change</span>
           <span class="text-grey-5 q-mr-sm header-org-separator" aria-hidden="true">·</span>
-          <img
-            :src="headerWordmarkSrc"
-            alt="Longecho"
-            class="header-wordmark vertical-middle"
-            style="height: 24px; max-width: 140px;"
-          />
+          <span
+            class="header-brand-lockup row items-center no-wrap"
+            data-testid="header-brand-lockup"
+          >
+            <img
+              :src="headerMarkSrc"
+              alt=""
+              aria-hidden="true"
+              class="header-brand-mark vertical-middle"
+              data-testid="header-brand-mark"
+            />
+            <img
+              :src="headerWordmarkSrc"
+              alt="Longecho"
+              class="header-wordmark vertical-middle"
+              style="height: 24px; max-width: 140px;"
+            />
+          </span>
           <q-toolbar-title shrink class="text-weight-bold text-primary sr-only"
             >Longecho</q-toolbar-title
           >
@@ -420,6 +432,12 @@ export default {
         return this.localThemeMode === "dark";
       }
       return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
+    },
+
+    headerMarkSrc() {
+      return this.isDarkMode
+        ? "/longecho/longecho-mark-inverted.svg"
+        : "/longecho/longecho-mark.svg";
     },
 
     headerWordmarkSrc() {
@@ -904,6 +922,20 @@ export default {
     letter-spacing: -0.01em;
     border-radius: 8px;
   }
+}
+
+.header-brand-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.header-brand-mark {
+  height: 26px;
+  width: 26px;
+  border-radius: 6px;
+  object-fit: contain;
+  flex-shrink: 0;
 }
 
 .le-drawer-surface {

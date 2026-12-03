@@ -7,6 +7,7 @@ import { createPinia, setActivePinia } from "pinia";
 import { createI18n } from "vue-i18n";
 import messages from "@/i18n";
 import Layout from "@/layouts/Layout.vue";
+import PageLanding from "@/pages/PageLanding.vue";
 import { useAuthStore } from "@/store/store-auth";
 import { useUsersStore } from "@/store/store-users";
 import { useOrgsStore } from "@/store/store-orgs";
@@ -131,7 +132,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
   it("upgrades quasar.variables.scss to Coastal Slate / Deep Teal tokens without legacy #4682b4", () => {
     const varsScss = fs.readFileSync(path.join(rootDir, "src/css/quasar.variables.scss"), "utf8");
     expect(varsScss).toContain("$primary   : #0F766E;");
-    expect(varsScss).toContain("$secondary : #335C67;");
+    expect(varsScss).toContain("$secondary : #1E293B;");
     expect(varsScss).toContain("$accent    : #D98A2B;");
     expect(varsScss).toContain("$dark      : #0F172A;");
     expect(varsScss).toContain("$dark-page : #0B1219;");
@@ -175,7 +176,24 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
   });
 
   it("aligns all public/longecho/*.svg and favicon.svg chromatically while preserving exact symbol geometry", () => {
+    const longechoDir = path.join(rootDir, "public/longecho");
+    const allLongechoSvgs = fs
+      .readdirSync(longechoDir)
+      .filter((name) => name.endsWith(".svg"))
+      .map((name) => `public/longecho/${name}`);
+
+    expect(allLongechoSvgs).toContain("public/longecho/longecho-mark.svg");
+    expect(allLongechoSvgs).toContain("public/longecho/longecho-mark-inverted.svg");
+
+    for (const relPath of [...allLongechoSvgs, "public/favicon.svg"]) {
+      const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
+      expect(svg.toUpperCase(), `${relPath} must not retain old #1F6F63`).not.toContain("#1F6F63");
+      expect(svg.toUpperCase(), `${relPath} must not contain #4682B4`).not.toContain("#4682B4");
+      expect(svg).not.toMatch(/<text[\s>]/i);
+    }
+
     const lightSvgs = [
+      "public/longecho/longecho-mark.svg",
       "public/longecho/mipa-mark-icon.svg",
       "public/longecho/longecho-wordmark.svg",
       "public/longecho/longecho-lockup-horizontal.svg",
@@ -185,11 +203,34 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
 
     for (const relPath of lightSvgs) {
       const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
-      expect(svg, `${relPath} should use new #0F766E primary tone`).toContain("#0F766E");
-      expect(svg.toUpperCase(), `${relPath} must not retain old #1F6F63`).not.toContain("#1F6F63");
-      expect(svg.toUpperCase(), `${relPath} must not contain #4682B4`).not.toContain("#4682B4");
-      expect(svg).not.toMatch(/<text[\s>]/i);
+      expect(svg, `${relPath} should use #0F766E Coastal Teal`).toContain("#0F766E");
     }
+
+    for (const slateTealSvg of [
+      "public/longecho/longecho-mark.svg",
+      "public/longecho/longecho-wordmark.svg",
+      "public/longecho/longecho-lockup-horizontal.svg",
+      "public/longecho/longecho-lockup-stacked.svg"
+    ]) {
+      const svg = fs.readFileSync(path.join(rootDir, slateTealSvg), "utf8");
+      expect(svg, `${slateTealSvg} should pair #1E293B Slate Indigo`).toContain("#1E293B");
+    }
+
+    const waveMarkSvg = fs.readFileSync(path.join(rootDir, "public/longecho/longecho-mark.svg"), "utf8");
+    expect(waveMarkSvg).toContain('viewBox="0 0 512 512"');
+    expect(waveMarkSvg).toContain("M114.32 90.21");
+    expect(waveMarkSvg).toContain('stroke="#1E293B"');
+    expect(waveMarkSvg).toContain('stroke="#0F766E"');
+
+    const waveMarkInvSvg = fs.readFileSync(
+      path.join(rootDir, "public/longecho/longecho-mark-inverted.svg"),
+      "utf8"
+    );
+    expect(waveMarkInvSvg).toContain('viewBox="0 0 512 512"');
+    expect(waveMarkInvSvg).toContain("M114.32 90.21");
+    expect(waveMarkInvSvg).toContain('fill="#0F172A"');
+    expect(waveMarkInvSvg).toContain('stroke="#14B8A6"');
+    expect(contrastRatio("#14B8A6", "#0F172A")).toBeGreaterThanOrEqual(7.0);
 
     const markSvg = fs.readFileSync(path.join(rootDir, "public/longecho/mipa-mark-icon.svg"), "utf8");
     expect(markSvg).toContain('viewBox="0 0 512 512"');
@@ -280,6 +321,10 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     const toggleBtn = wrapper.find('[data-testid="header-theme-toggle-btn"]');
     expect(toggleBtn.exists()).toBe(true);
     expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.find('[data-testid="header-brand-lockup"]').exists()).toBe(true);
+    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
+      "/longecho/longecho-mark.svg"
+    );
     expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
       "/longecho/longecho-wordmark.svg"
     );
@@ -287,6 +332,9 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     await toggleBtn.trigger("click");
     expect(darkMock.set).toHaveBeenCalledWith(true);
     expect(toggleBtn.attributes("aria-pressed")).toBe("true");
+    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
+      "/longecho/longecho-mark-inverted.svg"
+    );
     expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
       "/longecho/longecho-wordmark-dark.svg"
     );
@@ -294,6 +342,9 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     await toggleBtn.trigger("click");
     expect(darkMock.set).toHaveBeenCalledWith(false);
     expect(toggleBtn.attributes("aria-pressed")).toBe("false");
+    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
+      "/longecho/longecho-mark.svg"
+    );
     expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
       "/longecho/longecho-wordmark.svg"
     );
@@ -335,5 +386,75 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
       expect(content.toLowerCase(), `${relPath} must not contain #1f6f63`).not.toContain("#1f6f63");
       expect(content, `${relPath} must not contain 31, 111, 99`).not.toMatch(/31,\s*111,\s*99/);
     }
+  });
+
+  it("todo590: renders reactive Coastal Teal / Slate Indigo wave mark on PageLanding.vue hero", () => {
+    const mountLandingWithTheme = (dark) => {
+      const store = createPinia();
+      setActivePinia(store);
+      useAuthStore(store).$patch({ loggedIn: false });
+      return mount(PageLanding, {
+        global: {
+          plugins: [
+            [Quasar, { components }],
+            store,
+            createI18n({ legacy: true, locale: "en-us", messages })
+          ],
+          mocks: {
+            $q: {
+              dark: { isActive: dark },
+              screen: { gt: { xs: true, sm: true, md: true }, lt: { md: false, sm: false } }
+            }
+          },
+          stubs: {
+            "q-page": { template: "<div class='q-page'><slot /></div>" },
+            "router-link": { template: "<a><slot /></a>" },
+            "q-slider": { template: "<input type='range' />" }
+          }
+        }
+      });
+    };
+
+    const lightLanding = mountLandingWithTheme(false);
+    expect(lightLanding.find('[data-testid="landing-brand-lockup"]').exists()).toBe(true);
+    expect(lightLanding.find('[data-testid="landing-brand-mark"]').attributes("src")).toBe(
+      "/longecho/longecho-mark.svg"
+    );
+    expect(lightLanding.find("img.landing-wordmark").attributes("src")).toBe(
+      "/longecho/longecho-wordmark.svg"
+    );
+    lightLanding.unmount();
+
+    const darkLanding = mountLandingWithTheme(true);
+    expect(darkLanding.find('[data-testid="landing-brand-mark"]').attributes("src")).toBe(
+      "/longecho/longecho-mark-inverted.svg"
+    );
+    expect(darkLanding.find("img.landing-wordmark").attributes("src")).toBe(
+      "/longecho/longecho-wordmark-dark.svg"
+    );
+    darkLanding.unmount();
+  });
+
+  it("todo590: configures PWA manifest and hosting cache-busting headers for Longecho assets", () => {
+    const pwaManifest = JSON.parse(
+      fs.readFileSync(path.join(rootDir, "src-pwa/manifest.json"), "utf8")
+    );
+    expect(pwaManifest.theme_color).toBe("#0F766E");
+    expect(pwaManifest.icons.some((icon) => icon.src === "longecho/longecho-mark.svg")).toBe(true);
+
+    const firebaseJson = JSON.parse(
+      fs.readFileSync(path.join(rootDir, "firebase.json"), "utf8")
+    );
+    const headers = firebaseJson.hosting?.headers || [];
+    const longechoHeaders = headers.find((h) => h.source === "/longecho/**");
+    const manifestHeaders = headers.find((h) => h.source === "/manifest.json");
+    expect(longechoHeaders?.headers?.[0]).toEqual({
+      key: "Cache-Control",
+      value: "public, max-age=0, must-revalidate"
+    });
+    expect(manifestHeaders?.headers?.[0]).toEqual({
+      key: "Cache-Control",
+      value: "public, max-age=0, must-revalidate"
+    });
   });
 });
