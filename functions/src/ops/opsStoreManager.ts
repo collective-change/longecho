@@ -35,6 +35,7 @@ import {
   QuerySnapshot
 } from "firebase-admin/firestore";
 import { withCorrelation } from "../utils/logger";
+import { claimCardOnActorRequest } from "./opsClock";
 
 export const OPS_ITEMS_COLLECTION = "ops/items/all";
 export const OPS_TRANSITIONS_COLLECTION = "ops/transitions/log";
@@ -236,12 +237,22 @@ export interface OpsReadBoardViewPayload {
   limit?: number;
 }
 
+export interface OpsClaimPayload {
+  op: "claim";
+  code: string;
+  holder?: string;
+  note?: string;
+  ttlSeconds?: number;
+  force?: boolean;
+}
+
 export type OpsManagerRequestPayload =
   | OpsPutPayload
   | OpsClosePayload
   | OpsTransitionPayload
   | OpsPollDigestPayload
-  | OpsReadBoardViewPayload;
+  | OpsReadBoardViewPayload
+  | OpsClaimPayload;
 
 /**
  * Named error raised when an offline caller attempts an ops write without retry
@@ -955,6 +966,20 @@ export async function handleOpsCallable(
   const db = dbOverride || getFirestore();
 
   switch (data.op) {
+    case "claim":
+      return claimCardOnActorRequest(db, {
+        code: String((data as Record<string, unknown>).code || ""),
+        actor,
+        holder: String((data as Record<string, unknown>).holder || actor),
+        note: (data as Record<string, unknown>).note
+          ? String((data as Record<string, unknown>).note)
+          : undefined,
+        ttlSeconds:
+          typeof (data as Record<string, unknown>).ttlSeconds === "number"
+            ? ((data as Record<string, unknown>).ttlSeconds as number)
+            : undefined,
+        force: Boolean((data as Record<string, unknown>).force)
+      });
     case "put":
     case "close":
     case "transition":
