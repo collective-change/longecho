@@ -808,6 +808,7 @@ import {
   getFactorSuggestions,
   insertSnippetIntoFormula,
   toSysFormula,
+  reconcileNodeFormula,
   getInvalidFormulaCharacters
 } from "@/utils/formulaHelper";
 import {
@@ -1224,28 +1225,23 @@ export default {
       this.submitNode();
     },
     submitNode() {
-      // 1. Resolve sysFormula and referenced factors from bare short names
-      const { sysFormula, referencedNodeIds } = toSysFormula(
-        this.nodeToSubmit.symbolFormula,
+      // 1. Reconcile sysFormula, influencers, and dependency classifications
+      const reconciled = reconcileNodeFormula(
+        this.nodeToSubmit,
         this.nodes,
-        this.nodeToSubmit
-      );
-      this.nodeToSubmit.sysFormula = sysFormula;
-
-      // 2. Auto-link any referenced factors as inputs so "not yet linked" banner is not needed
-      if (!Array.isArray(this.nodeToSubmit.influencers)) {
-        this.nodeToSubmit.influencers = [];
-      }
-      const newlyLinkedIds = [];
-      referencedNodeIds.forEach((refId) => {
-        if (!this.nodeToSubmit.influencers.includes(refId)) {
-          this.nodeToSubmit.influencers.push(refId);
-          newlyLinkedIds.push(refId);
+        {
+          customVariables: this.currentModel?.customVariables || [],
+          customUnitConversions: this.currentModel?.customUnitConversions || []
         }
-      });
+      );
+      this.nodeToSubmit.sysFormula = reconciled.sysFormula;
+      this.nodeToSubmit.influencers = reconciled.influencers;
+      this.nodeToSubmit.blockingInfluencers = reconciled.blockingInfluencers;
+      this.nodeToSubmit.unusedInfluencers = reconciled.unusedInfluencers;
+      this.nodeToSubmit.isSelfBlocking = reconciled.isSelfBlocking;
 
-      // 3. Dispatch addLink so the link is persisted to Firestore and graph
-      newlyLinkedIds.forEach((influencerId) => {
+      // 2. Dispatch addLink so newly auto-linked factors are persisted to Firestore and graph
+      reconciled.newlyLinkedIds.forEach((influencerId) => {
         if (this.selectedNode?.id && this.$route?.params?.modelId && this.addLink) {
           this.addLink({
             modelId: this.$route.params.modelId,
@@ -1257,16 +1253,6 @@ export default {
           });
         }
       });
-
-      // 4. Update classified influencers
-      let classifiedInfluencers = classifyInfluencers({
-        thisNode: this.nodeToSubmit,
-      });
-      this.nodeToSubmit.blockingInfluencers = classifiedInfluencers.blocking;
-      this.nodeToSubmit.unusedInfluencers = classifiedInfluencers.unused;
-      this.nodeToSubmit.isSelfBlocking = classifiedInfluencers.blocking.includes(
-        this.nodeToSubmit.id
-      );
 
       let oldLatestVal = this.selectedNode.latestValue;
       let newLatestVal = this.nodeToSubmit.latestValue;
@@ -1502,7 +1488,11 @@ export default {
         const { sysFormula } = toSysFormula(
           this.nodeToSubmit.symbolFormula,
           this.nodes,
-          this.nodeToSubmit
+          this.nodeToSubmit,
+          {
+            customVariables: this.currentModel?.customVariables || [],
+            customUnitConversions: this.currentModel?.customUnitConversions || []
+          }
         );
         this.nodeToSubmit.sysFormula = sysFormula;
       }
@@ -1514,9 +1504,7 @@ export default {
       //console.log("classifyInfluencers ran");
       this.nodeToSubmit.blockingInfluencers = classifiedInfluencers.blocking;
       this.nodeToSubmit.unusedInfluencers = classifiedInfluencers.unused;
-      this.nodeToSubmit.isSelfBlocking = classifiedInfluencers.blocking.includes(
-        this.nodeToSubmit.id
-      );
+      this.nodeToSubmit.isSelfBlocking = Boolean(classifiedInfluencers.isSelfBlocking);
     },
   },
 };

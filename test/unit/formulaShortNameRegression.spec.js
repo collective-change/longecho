@@ -9,7 +9,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { node, message, runCalc, mockFirebaseModules, FIXED_NOW } from "./calc/harness.js";
-import { toSysFormula } from "@/utils/formulaHelper";
+import { toSysFormula, reconcileModelFormulas, toFormulaSafeNodeId } from "@/utils/formulaHelper";
+import { PUBLIC_MODEL_TEMPLATES } from "@/utils/modelTemplates";
 import { i18n } from "@/boot/i18n";
 
 const fb = mockFirebaseModules(() => []);
@@ -161,5 +162,154 @@ describe("MIPA-8 Formula Short Names & Auto-Linking Regression", () => {
     expect(mismatchError.errorMessage).toContain("dimensions of expected units and calculated units do not match");
     expect(mismatchError.errorMessage).toContain('Expected unit: "USD"');
     expect(mismatchError.errorMessage).toContain('Calculated result: "5000"');
+  });
+
+  it("calculates mixed $<id> + bare short name formulas without error (todo583)", async () => {
+    const a = node("node_a", "10", { symbol: "rate", name: "Rate" });
+    const b = node("node_b", "5", { symbol: "multiplier", name: "Multiplier" });
+    const c = node("node_c", "$node_a * multiplier", {
+      symbol: "total",
+      name: "Total",
+      symbolFormula: "$node_a * multiplier"
+    });
+
+    const { results, error } = await runCalc(message([a, b, c], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_c"]).toEqual([50, 50, 50, 50, 50]);
+  });
+
+  it("calculates template-style self-reference plus multiple bare short names stored verbatim", async () => {
+    const inbound = node("node_in", "100", { symbol: "inboundShipments", name: "Inbound" });
+    const out = node("node_out", "25", { symbol: "rationsDistributed", name: "Out" });
+    const stock = node("node_stock", "delay(suppliesStock, dt, 100) + inboundShipments - rationsDistributed", {
+      symbol: "suppliesStock",
+      name: "Supplies Stock"
+    });
+
+    const { results, error } = await runCalc(
+      message([stock, inbound, out], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_stock"]).toEqual([175, 250, 325, 400, 475]);
+  });
+
+  it("calculates when symbolFormula names a factor and sysFormula was saved empty", async () => {
+    const a = node("node_a", "20", { symbol: "baseUnits", name: "Base Units" });
+    const b = node("node_b", "", {
+      symbol: "scaledUnits",
+      name: "Scaled Units",
+      symbolFormula: "baseUnits * 3"
+    });
+
+    const { results, error } = await runCalc(message([b, a], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_b"]).toEqual([60, 60, 60, 60, 60]);
+  });
+
+  it("calculates delayed feedback loops written with bare short names without false circular dependency errors", async () => {
+    const b = node("node_b", "a * 2", { symbol: "b", name: "B" });
+    const a = node("node_a", "delay(b, dt, 10) + 1", { symbol: "a", name: "A" });
+
+    const { results, error } = await runCalc(message([b, a], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    // Step 0: a = 10 + 1 = 11, b = 22
+    // Step 1: a = 22 + 1 = 23, b = 46
+    expect(baseline.nodesValues["node_a"]).toEqual([11, 23, 47, 95, 191]);
+    expect(baseline.nodesValues["node_b"]).toEqual([22, 46, 94, 190, 382]);
+  });
+
+  it("derives blocking dependencies when $<id> nodes arrive in reverse order without blockingInfluencers", async () => {
+    const downstream = node("node_down", "$node_up + 5", {
+      symbol: "down",
+      name: "Down",
+      blockingInfluencers: []
+    });
+    const upstream = node("node_up", "10", {
+      symbol: "up",
+      name: "Up",
+      blockingInfluencers: []
+    });
+
+    const { results, error } = await runCalc(
+      message([downstream, upstream], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_down"]).toEqual([15, 15, 15, 15, 15]);
+  });
+
+  it("detects direct self-cycle without delay() as a Circular dependency", async () => {
+    const selfCycle = node("node_self", "selfFactor + 1", {
+      symbol: "selfFactor",
+      name: "Self Factor"
+    });
+
+    const { error } = await runCalc(message([selfCycle], { calculationType: "baseline" }));
+    expect(error).toBeDefined();
+    expect(error.errorType).toBe("Circular dependency detected");
+  });
+
+  it("calculates mixed $<id> + bare short name even when the short name also matches another factor's unit", async () => {
+    const volunteers = node("node_vol", "10", {
+      symbol: "volunteers",
+      name: "Volunteers",
+      unit: ""
+    });
+    const mealsPerVol = node("node_meals", "5", {
+      symbol: "meals",
+      name: "Meals Per Volunteer",
+      unit: "meals"
+    });
+    const total = node("node_total", "$node_vol * meals", {
+      symbol: "totalMeals",
+      name: "Total Meals",
+      unit: "meals",
+      symbolFormula: "$node_vol * meals"
+    });
+
+    const { results, error } = await runCalc(
+      message([volunteers, mealsPerVol, total], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_total"]).toEqual([50, 50, 50, 50, 50]);
+  });
+
+  it("clones and reconciles PUBLIC_MODEL_TEMPLATES (community_healthcare_clinic) and runs calc engine to baseline", async () => {
+    const clinicTpl = PUBLIC_MODEL_TEMPLATES.find((t) => t.id === "community_healthcare_clinic");
+    expect(clinicTpl).toBeDefined();
+
+    const rawNodes = clinicTpl.nodes.map((tplNode, idx) =>
+      node(toFormulaSafeNodeId(`tpl_${idx}_${tplNode.symbol}`), "", {
+        symbol: tplNode.symbol,
+        name: tplNode.name,
+        unit: "",
+        symbolFormula: tplNode.formula || "",
+        latestValue: tplNode.initialValue ?? 0
+      })
+    );
+
+    const reconciled = reconcileModelFormulas(rawNodes, { recomputeClass: true });
+    reconciled.forEach((n) => {
+      expect(n.id).toMatch(/^[A-Za-z0-9_]+$/);
+    });
+
+    const { results, error } = await runCalc(
+      message(reconciled, { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline).toBeDefined();
+
+    const bySymbol = Object.fromEntries(reconciled.map((n) => [n.symbol, n]));
+    expect(baseline.nodesValues[bySymbol.mobileClinics.id][0]).toBe(4);
+    expect(baseline.nodesValues[bySymbol.screeningsConducted.id][0]).toBe(1200);
+    expect(baseline.nodesValues[bySymbol.earlyDetections.id][0]).toBeCloseTo(144, 5);
+    expect(baseline.nodesValues[bySymbol.emergencyAdmissionsAvoided.id][0]).toBeCloseTo(50.4, 5);
+    expect(baseline.nodesValues[bySymbol.healthyLifeYearsSaved.id][0]).toBeCloseTo(181.44, 5);
   });
 });

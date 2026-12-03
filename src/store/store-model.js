@@ -20,7 +20,7 @@ import { showErrorMessage } from "@/utils/util-show-error-message";
 import { classifyInfluencers } from "@/utils/util-node-operations";
 import { i18n } from "@/boot/i18n";
 import { camelize } from "@/utils/util-camelize";
-import { toSysFormula } from "@/utils/formulaHelper";
+import { reconcileNodeFormula, reconcileModelFormulas } from "@/utils/formulaHelper";
 import { isCurrencyRoleNode, CURRENCY_ROLE_KEYS } from "@/utils/util-model-draft";
 import { getShippedCountryModel } from "@/utils/worldModel";
 import { stampSchemaVersion } from "@/utils/schemaVersion";
@@ -443,7 +443,7 @@ export const useModelStore = defineStore("model", {
 
     addNode(payload) {
       const store = this;
-      let node = payload.node;
+      const node = payload.node;
       const orgCurrency =
         payload.orgCurrency ||
         currentOrgCurrency(this) ||
@@ -456,14 +456,68 @@ export const useModelStore = defineStore("model", {
       node.createTime = serverTimestamp();
       node.createdBy = firebaseAuth.currentUser ? firebaseAuth.currentUser.uid : "system";
 
+      const storeNodes = this.nodesList || this.nodes || [];
+      const contextNodes = Array.isArray(payload.contextNodes) ? payload.contextNodes : [];
+      const allNodes =
+        contextNodes.length === 0
+          ? storeNodes
+          : [
+              ...storeNodes.filter(n => !n?.id || !contextNodes.some(c => c?.id === n.id)),
+              ...contextNodes
+            ];
+      const formulaOpts = {
+        customVariables: this.currentModel?.customVariables || [],
+        customUnitConversions: this.currentModel?.customUnitConversions || []
+      };
       const stableId = node.id || payload.nodeId;
+      const hasFormulaField =
+        typeof node.symbolFormula === "string" || typeof node.formula === "string";
+      const hasNonEmptyFormula =
+        hasFormulaField && Boolean(String(node.symbolFormula ?? node.formula ?? "").trim());
+      let preReconciledLinks = [];
+
+      if (hasFormulaField && (stableId || hasNonEmptyFormula)) {
+        const targetNode = stableId ? { ...node, id: stableId } : node;
+        const reconciled = reconcileNodeFormula(targetNode, allNodes, formulaOpts);
+        node.sysFormula = reconciled.sysFormula;
+        node.influencers = reconciled.influencers;
+        node.blockingInfluencers = reconciled.blockingInfluencers;
+        node.unusedInfluencers = reconciled.unusedInfluencers;
+        node.isSelfBlocking = reconciled.isSelfBlocking;
+        preReconciledLinks = reconciled.newlyLinkedIds;
+      }
+
       const savePromise = stableId
         ? setDoc(doc(firebaseDb, "models", payload.modelId, "nodes", stableId), node, { merge: true })
             .then(() => ({ id: stableId }))
         : addDoc(collection(firebaseDb, "models", payload.modelId, "nodes"), node);
 
       return savePromise
-        .then(function(docRef) {
+        .then(async function(docRef) {
+          if (!stableId && node.symbol && hasNonEmptyFormula) {
+            const nodeWithId = { ...node, id: docRef.id };
+            const postReconciled = reconcileNodeFormula(
+              nodeWithId,
+              [...allNodes, nodeWithId],
+              formulaOpts
+            );
+            if (
+              postReconciled.sysFormula !== node.sysFormula ||
+              postReconciled.isSelfBlocking !== Boolean(node.isSelfBlocking)
+            ) {
+              await setDoc(
+                doc(firebaseDb, "models", payload.modelId, "nodes", docRef.id),
+                {
+                  sysFormula: postReconciled.sysFormula,
+                  blockingInfluencers: postReconciled.blockingInfluencers,
+                  unusedInfluencers: postReconciled.unusedInfluencers,
+                  isSelfBlocking: postReconciled.isSelfBlocking
+                },
+                { merge: true }
+              );
+            }
+          }
+
           Notify.create(i18n.global.t("toastFactorAdded"));
           if (payload.newNodeRole == "influencer") {
             store.addLink({
@@ -484,11 +538,136 @@ export const useModelStore = defineStore("model", {
               }
             });
           }
+          preReconciledLinks.forEach(refId => {
+            if (payload.newNodeRole == "influencee" && payload.sourceNodeId == refId) {
+              return;
+            }
+            store.addLink({
+              modelId: payload.modelId,
+              link: {
+                sourceNodeId: docRef.id,
+                targetNodeId: refId,
+                targetType: "influencer"
+              }
+            });
+          });
           return docRef.id;
         })
         .catch(function(error) {
           showErrorMessage("Error adding node", error.message);
         });
+    },
+
+    async addNodes(payload = {}) {
+      const {
+        modelId,
+        nodes = [],
+        recomputeClass = true,
+        silent = false
+      } = payload;
+      if (!modelId || !Array.isArray(nodes) || nodes.length === 0) {
+        return [];
+      }
+
+      const orgCurrency =
+        payload.orgCurrency ||
+        currentOrgCurrency(this) ||
+        this.currentModel?.currency ||
+        "USD";
+      const roleNodes = payload.roleNodes || this.currentModel?.roleNodes || {};
+      const createdBy = firebaseAuth.currentUser ? firebaseAuth.currentUser.uid : "system";
+
+      const preparedNewNodes = nodes.map(rawNode => {
+        const safeId =
+          rawNode?.id && /^[A-Za-z0-9_]+$/.test(rawNode.id)
+            ? rawNode.id
+            : uid().replace(/-/g, "");
+        const prepared = {
+          ...rawNode,
+          id: safeId
+        };
+        if (isCurrencyRoleNode(prepared, roleNodes)) {
+          prepared.unit = orgCurrency;
+        }
+        return prepared;
+      });
+
+      const newIds = new Set(preparedNewNodes.map(n => n.id));
+      const existingNodes = this.nodesList || this.nodes || [];
+      const filteredExisting = existingNodes.filter(n => n && n.id && !newIds.has(n.id));
+      const existingById = new Map(filteredExisting.map(n => [n.id, n]));
+
+      const reconciledAll = reconcileModelFormulas(
+        [...filteredExisting, ...preparedNewNodes],
+        {
+          recomputeClass,
+          customVariables: this.currentModel?.customVariables || [],
+          customUnitConversions: this.currentModel?.customUnitConversions || []
+        }
+      );
+
+      const reconciledNewNodes = reconciledAll.filter(n => newIds.has(n.id));
+      const reconciledExistingNodes = reconciledAll.filter(n => existingById.has(n.id));
+
+      const nodesRef = collection(firebaseDb, "models", modelId, "nodes");
+      const batchArray = [writeBatch(firebaseDb)];
+      let operationCounter = 0;
+      let batchIndex = 0;
+
+      const nextBatch = () => {
+        if (operationCounter === 499) {
+          batchArray.push(writeBatch(firebaseDb));
+          batchIndex++;
+          operationCounter = 0;
+        }
+        return batchArray[batchIndex];
+      };
+
+      reconciledNewNodes.forEach(reconciledNode => {
+        const batch = nextBatch();
+        batch.set(
+          doc(nodesRef, reconciledNode.id),
+          {
+            ...reconciledNode,
+            createTime: serverTimestamp(),
+            createdBy
+          },
+          { merge: true }
+        );
+        operationCounter++;
+      });
+
+      reconciledExistingNodes.forEach(reconciledExisting => {
+        const original = existingById.get(reconciledExisting.id);
+        const origInfluencees = new Set(
+          Array.isArray(original?.influencees) ? original.influencees : []
+        );
+        const addedInfluenceeIds = (reconciledExisting.influencees || []).filter(
+          id => newIds.has(id) && !origInfluencees.has(id)
+        );
+        if (addedInfluenceeIds.length > 0) {
+          const batch = nextBatch();
+          const updatePayload = {
+            influencees: arrayUnion(...addedInfluenceeIds)
+          };
+          if (recomputeClass && reconciledExisting.class !== original.class) {
+            updatePayload.class = reconciledExisting.class;
+          }
+          batch.update(doc(nodesRef, reconciledExisting.id), updatePayload);
+          operationCounter++;
+        }
+      });
+
+      try {
+        await Promise.all(batchArray.map(batch => batch.commit()));
+        if (!silent) {
+          Notify.create(i18n.global.t("toastFactorsUpdated"));
+        }
+        return reconciledNewNodes;
+      } catch (error) {
+        showErrorMessage("Error adding nodes", error.message);
+        throw error;
+      }
     },
 
     async importCountryModel(payload = {}) {
@@ -561,25 +740,38 @@ export const useModelStore = defineStore("model", {
         }
       }
 
-      if (payload.updates && typeof payload.updates.symbolFormula === "string" && payload.updates.symbolFormula.trim()) {
-        const { sysFormula, referencedNodeIds } = toSysFormula(
-          payload.updates.symbolFormula,
-          allNodes,
-          payload.updates
+      const formulaOpts = {
+        customVariables: this.currentModel?.customVariables || [],
+        customUnitConversions: this.currentModel?.customUnitConversions || []
+      };
+      const hasFormulaField = Boolean(
+        payload.updates &&
+          ("symbolFormula" in payload.updates || "formula" in payload.updates)
+      );
+      let newlyAutoLinkedIds = [];
+
+      if (hasFormulaField) {
+        const influencersPassedOrExisting = new Set(
+          Array.isArray(payload.updates.influencers)
+            ? payload.updates.influencers
+            : Array.isArray(existingNode?.influencers)
+              ? existingNode.influencers
+              : []
         );
-        if (!payload.updates.sysFormula || !payload.updates.sysFormula.includes("$")) {
-          payload.updates.sysFormula = sysFormula;
+        const reconciled = reconcileNodeFormula(nodeToCheck, allNodes, formulaOpts);
+        payload.updates.sysFormula = reconciled.sysFormula;
+        if (
+          reconciled.referencedNodeIds.length > 0 ||
+          Array.isArray(payload.updates.influencers)
+        ) {
+          payload.updates.influencers = reconciled.influencers;
         }
-        if (Array.isArray(referencedNodeIds) && referencedNodeIds.length > 0) {
-          if (!Array.isArray(payload.updates.influencers)) {
-            payload.updates.influencers = [];
-          }
-          referencedNodeIds.forEach(refId => {
-            if (!payload.updates.influencers.includes(refId)) {
-              payload.updates.influencers.push(refId);
-            }
-          });
-        }
+        payload.updates.blockingInfluencers = reconciled.blockingInfluencers;
+        payload.updates.unusedInfluencers = reconciled.unusedInfluencers;
+        payload.updates.isSelfBlocking = reconciled.isSelfBlocking;
+        newlyAutoLinkedIds = reconciled.referencedNodeIds.filter(
+          id => !influencersPassedOrExisting.has(id)
+        );
       }
 
       //let formulaChanged = false;
@@ -594,6 +786,16 @@ export const useModelStore = defineStore("model", {
           Notify.create(
             payload.successNotice ? payload.successNotice : t("toastFactorSaved")
           );
+          newlyAutoLinkedIds.forEach(influencerId => {
+            store.addLink({
+              modelId: payload.modelId,
+              link: {
+                sourceNodeId: nodeId,
+                targetNodeId: influencerId,
+                targetType: "influencer"
+              }
+            });
+          });
           //if existence of latestValue changed, then update this nodes'
           //classification in its influencees
           if (
@@ -864,6 +1066,7 @@ export const useModelStore = defineStore("model", {
         influenceeIds.forEach(function(influenceeId) {
           //get influencee node
           let influenceeNode = store.nodes.find(node => node.id == influenceeId);
+          if (!influenceeNode) return;
           //run classifyInfluencers
           let classifiedInfluencers = classifyInfluencers({
             thisNode: influenceeNode
@@ -875,7 +1078,8 @@ export const useModelStore = defineStore("model", {
             updates: {
               id: influenceeId,
               unusedInfluencers: classifiedInfluencers.unused,
-              blockingInfluencers: classifiedInfluencers.blocking
+              blockingInfluencers: classifiedInfluencers.blocking,
+              isSelfBlocking: Boolean(classifiedInfluencers.isSelfBlocking)
             },
             successNotice: payload.successNotice
               ? payload.successNotice
@@ -999,6 +1203,20 @@ export const useModelStore = defineStore("model", {
       const roleNodes = payload.roleNodes || this.currentModel?.roleNodes || {};
       const allNodes = this.nodesList || this.nodes || [];
 
+      const changedById = new Map(
+        payload.changedNodes.map(cn => [cn.id, cn.changes || {}])
+      );
+      const effectiveNodes = allNodes.map(n =>
+        changedById.has(n.id)
+          ? Object.assign({}, n, changedById.get(n.id), { id: n.id })
+          : n
+      );
+      const formulaOpts = {
+        customVariables: this.currentModel?.customVariables || [],
+        customUnitConversions: this.currentModel?.customUnitConversions || []
+      };
+      const reciprocalLinks = new Map();
+
       const batchArray = [];
       batchArray.push(writeBatch(firebaseDb));
       let operationCounter = 0;
@@ -1006,15 +1224,45 @@ export const useModelStore = defineStore("model", {
 
       payload.changedNodes.forEach(changedNode => {
         const existingNode = allNodes.find(n => n.id === changedNode.id);
-        const nodeToCheck = Object.assign({}, existingNode, changedNode.changes, { id: changedNode.id });
+        const changes = changedNode.changes || {};
+        const nodeToCheck = Object.assign({}, existingNode, changes, { id: changedNode.id });
         if (isCurrencyRoleNode(nodeToCheck, roleNodes)) {
-          if (changedNode.changes.unit !== undefined || (existingNode && existingNode.unit !== orgCurrency)) {
-            changedNode.changes.unit = orgCurrency;
+          if (changes.unit !== undefined || (existingNode && existingNode.unit !== orgCurrency)) {
+            changes.unit = orgCurrency;
+          }
+        }
+
+        if ("symbolFormula" in changes || "formula" in changes) {
+          const existingInfluencers = new Set(
+            Array.isArray(changes.influencers)
+              ? changes.influencers
+              : Array.isArray(existingNode?.influencers)
+                ? existingNode.influencers
+                : []
+          );
+          const reconciled = reconcileNodeFormula(nodeToCheck, effectiveNodes, formulaOpts);
+          changes.sysFormula = reconciled.sysFormula;
+          changes.blockingInfluencers = reconciled.blockingInfluencers;
+          changes.unusedInfluencers = reconciled.unusedInfluencers;
+          changes.isSelfBlocking = reconciled.isSelfBlocking;
+          if (
+            reconciled.referencedNodeIds.length > 0 ||
+            Array.isArray(changes.influencers)
+          ) {
+            changes.influencers = reconciled.influencers;
+          }
+          for (const refId of reconciled.referencedNodeIds) {
+            if (!existingInfluencers.has(refId)) {
+              if (!reciprocalLinks.has(refId)) {
+                reciprocalLinks.set(refId, new Set());
+              }
+              reciprocalLinks.get(refId).add(changedNode.id);
+            }
           }
         }
 
         batchArray[batchIndex].update(doc(nodesRef, changedNode.id), {
-          ...changedNode.changes,
+          ...changes,
           updateTime: serverTimestamp(),
           updatedBy: firebaseAuth.currentUser.uid
         });
@@ -1025,6 +1273,18 @@ export const useModelStore = defineStore("model", {
           batchIndex++;
           operationCounter = 0;
         }
+      });
+
+      reciprocalLinks.forEach((influenceeIds, influencerId) => {
+        if (operationCounter === 499) {
+          batchArray.push(writeBatch(firebaseDb));
+          batchIndex++;
+          operationCounter = 0;
+        }
+        batchArray[batchIndex].update(doc(nodesRef, influencerId), {
+          influencees: arrayUnion(...Array.from(influenceeIds))
+        });
+        operationCounter++;
       });
 
       await Promise.all(

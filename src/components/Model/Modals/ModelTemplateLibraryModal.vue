@@ -301,6 +301,7 @@
 </template>
 
 <script>
+import { uid } from "quasar";
 import { pickState, pickActions } from "@/store/pinia-helpers";
 import { useModelStore } from "@/store/store-model";
 import {
@@ -388,7 +389,7 @@ export default {
     }
   },
   methods: {
-    ...pickActions(useModelStore, ["addNode"]),
+    ...pickActions(useModelStore, ["addNode", "addNodes"]),
 
     async confirmClone(template) {
       const modelId = this.model?.id || this.currentModel?.id || this.$route?.params?.modelId;
@@ -399,37 +400,54 @@ export default {
 
       this.isCloning = true;
       try {
-        let addedCount = 0;
+        const existingNodes = Array.isArray(this.nodes) ? this.nodes : [];
+        const newNodes = [];
         for (const node of template.nodes) {
           // Check if factor already exists
-          const exists = (this.nodes || []).some(
-            (n) => (node.id && n.id === node.id) || n.symbol === node.symbol || n.name.toLowerCase() === node.name.toLowerCase()
+          const exists = existingNodes.some(
+            (n) =>
+              (node.id && n.id === node.id) ||
+              n.symbol === node.symbol ||
+              (n.name && node.name && n.name.toLowerCase() === node.name.toLowerCase())
           );
           if (!exists) {
-            await this.addNode({
-              modelId,
-              node: {
-                ...(node.id ? { id: node.id } : {}),
-                name: node.name,
-                symbol: node.symbol,
-                unit: node.unit || "",
-                latestValue: node.initialValue ?? 0,
-                symbolFormula: node.formula || "",
-                sysFormula: node.formula || "",
-                costCategory: node.costCategory || "operational",
-                notes: node.notes || "",
-                isHourlyCost: false,
-                isEstimate: Boolean(node.isEstimate),
-                sourceCitation: node.sourceCitation || "",
-                citationUrl: node.citationUrl || "",
-                licence: node.licence || node.license || "",
-                isWorldFactor: Boolean(node.isWorldFactor),
-                provenance: node.provenance || null
-              }
+            const safeId =
+              node.id && /^[a-zA-Z0-9_]+$/.test(node.id)
+                ? node.id
+                : uid().replace(/-/g, "");
+            newNodes.push({
+              id: safeId,
+              name: node.name,
+              symbol: node.symbol,
+              unit: node.unit || "",
+              latestValue: node.initialValue ?? 0,
+              symbolFormula: node.formula || "",
+              sysFormula: "",
+              influencers: [],
+              influencees: [],
+              costCategory: node.costCategory || "operational",
+              notes: node.notes || "",
+              isHourlyCost: false,
+              isEstimate: Boolean(node.isEstimate),
+              sourceCitation: node.sourceCitation || "",
+              citationUrl: node.citationUrl || "",
+              licence: node.licence || node.license || "",
+              isWorldFactor: Boolean(node.isWorldFactor),
+              provenance: node.provenance || null
             });
-            addedCount++;
           }
         }
+
+        const createdNodes =
+          newNodes.length > 0
+            ? await this.addNodes({
+                modelId,
+                nodes: newNodes,
+                recomputeClass: true,
+                silent: true
+              })
+            : [];
+        const addedCount = Array.isArray(createdNodes) ? createdNodes.length : newNodes.length;
 
         this.$q?.notify?.({
           type: "positive",

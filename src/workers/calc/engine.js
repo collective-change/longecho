@@ -15,6 +15,7 @@ import {
   VALUE_FLAGS
 } from "@/utils/counterfactual";
 import { createUnitRegistry, isDimensionalMismatchError } from "./units";
+import { reconcileNodeFormula } from "@/utils/formulaHelper";
 import { logger } from "@/utils/logger";
 import {
   computeCumulativeCashSeries,
@@ -2457,23 +2458,6 @@ export function createCalcEngine(ports) {
     });
   }
 
-  function resolveBareSymbolInFormula(formula, symbol, targetId) {
-    const escapedSymbol = symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const reg = new RegExp(
-      `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|(?<![\\$\\p{L}\\p{N}_])${escapedSymbol}(?![\\p{L}\\p{N}_])`,
-      "gu"
-    );
-    let replaced = false;
-    const newFormula = formula.replace(reg, match => {
-      if (match.startsWith('"') || match.startsWith("'")) {
-        return match;
-      }
-      replaced = true;
-      return "$" + targetId;
-    });
-    return { newFormula, replaced };
-  }
-
   function prepExpressionsArray(sim) {
     // gather up formulas from nodes into an array ordered by calculation order
     expressionsArray = [];
@@ -2483,19 +2467,6 @@ export function createCalcEngine(ports) {
           // A factor just added has no formula yet; it counts as 0.
           if (typeof node.sysFormula !== "string" || node.sysFormula.trim() === "") {
             node.sysFormula = "0";
-          }
-
-          // Defensive resolution for bare short names (e.g. from existing models or imports)
-          if (!node.sysFormula.includes("$") && Array.isArray(sim.sortedNodes)) {
-            let resolved = node.sysFormula;
-            const candidates = sim.sortedNodes
-              .filter(n => n && n.symbol)
-              .sort((a, b) => (b.symbol || "").length - (a.symbol || "").length);
-            for (const cand of candidates) {
-              const { newFormula } = resolveBareSymbolInFormula(resolved, cand.symbol, cand.id);
-              resolved = newFormula;
-            }
-            node.sysFormula = resolved;
           }
 
           //if formula includes a variable then save it
@@ -2734,27 +2705,37 @@ export function createCalcEngine(ports) {
 
   function prepNodesForSort(sim) {
     nodes = sim.data.modelNodes;
+    const customVariables = sim.customVariables || sim.data?.customVariables || [];
+    const customUnitConversions =
+      sim.customUnitConversions || sim.data?.customUnitConversions || [];
 
-    // Resolve short names to $<id> and detect blocking dependencies for unlinked/legacy models
+    // Reconcile short names / $shortName references to $<id> and derive blocking dependencies
     nodes.forEach(function(outerNode) {
-      if (outerNode.sysFormula && typeof outerNode.sysFormula === "string" && !outerNode.sysFormula.includes("$")) {
-        const candidates = nodes
-          .filter(n => n && n.symbol && n.id !== outerNode.id)
-          .sort((a, b) => (b.symbol || "").length - (a.symbol || "").length);
-        let resolved = outerNode.sysFormula;
-        for (const cand of candidates) {
-          const { newFormula, replaced } = resolveBareSymbolInFormula(resolved, cand.symbol, cand.id);
-          if (replaced) {
-            resolved = newFormula;
-            if (!Array.isArray(outerNode.blockingInfluencers)) {
-              outerNode.blockingInfluencers = [];
-            }
-            if (!outerNode.blockingInfluencers.includes(cand.id)) {
-              outerNode.blockingInfluencers.push(cand.id);
-            }
+      const sourceFormula =
+        typeof outerNode.sysFormula === "string" && outerNode.sysFormula.trim() !== ""
+          ? outerNode.sysFormula
+          : typeof outerNode.symbolFormula === "string" && outerNode.symbolFormula.trim() !== ""
+            ? outerNode.symbolFormula
+            : "";
+
+      if (sourceFormula) {
+        const reconciled = reconcileNodeFormula(
+          {
+            ...outerNode,
+            symbolFormula: sourceFormula,
+            sysFormula: sourceFormula
+          },
+          nodes,
+          {
+            customVariables,
+            customUnitConversions,
+            preserveUnitTokensWhenDollarPresent: true
           }
-        }
-        outerNode.sysFormula = resolved;
+        );
+        outerNode.sysFormula = reconciled.sysFormula;
+        outerNode.blockingInfluencers = reconciled.isSelfBlocking
+          ? [...reconciled.blockingInfluencers, outerNode.id]
+          : reconciled.blockingInfluencers;
       }
     });
 

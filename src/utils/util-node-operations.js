@@ -1,47 +1,68 @@
 //import { parse } from "mathjs";
 
-export { classifyInfluencers };
+export { classifyInfluencers, getBlockingAppearances };
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 function classifyInfluencers(payload) {
-  let thisNode = payload.thisNode;
+  const thisNode = payload.thisNode || {};
 
-  let formulaExists =
-    typeof thisNode.sysFormula != "undefined" && thisNode.sysFormula !== "";
+  const formulaExists =
+    typeof thisNode.sysFormula !== "undefined" &&
+    thisNode.sysFormula !== null &&
+    thisNode.sysFormula !== "";
 
-  let used = [];
-  let blocking = [];
+  const used = [];
+  const blocking = [];
+  const influencers = Array.isArray(thisNode.influencers)
+    ? thisNode.influencers
+    : [];
 
   if (formulaExists) {
-    let sysFormula = thisNode.sysFormula;
-    if ("influencers" in thisNode) {
-      thisNode.influencers.forEach(function(influencerId) {
-        if (sysFormula.includes(influencerId)) used.push(influencerId);
-        if (getBlockingAppearances(sysFormula, influencerId) > 0)
-          blocking.push(influencerId);
-      });
-    }
+    const sysFormula = String(thisNode.sysFormula);
+    influencers.forEach(function(influencerId) {
+      if (!influencerId) return;
+      const refRegex = new RegExp(
+        "\\$" + escapeRegex(influencerId) + "(?![\\p{L}\\p{N}_])",
+        "u"
+      );
+      if (refRegex.test(sysFormula)) used.push(influencerId);
+      if (getBlockingAppearances(sysFormula, influencerId) > 0) {
+        blocking.push(influencerId);
+      }
+    });
   }
 
-  //unused influencers = all influencers - used influencers
-  let unused = [];
-  if ("influencers" in thisNode) {
-    unused = thisNode.influencers.filter(el => !used.includes(el));
-  }
+  // unused influencers = all influencers - used influencers
+  const unused = influencers.filter(el => !used.includes(el));
+  const isSelfBlocking = Boolean(
+    formulaExists &&
+      thisNode.id &&
+      getBlockingAppearances(String(thisNode.sysFormula), thisNode.id) > 0
+  );
 
   return {
-    blocking: blocking,
-    unused: unused
+    blocking,
+    unused,
+    isSelfBlocking
   };
 }
 
 function getBlockingAppearances(sysFormula, influencerId) {
-  let $influencerIdRegExp = new RegExp("\\$" + influencerId, "g");
-  let delay$influencerIdRegExp = new RegExp(
-    "delay\\(\\$" + influencerId + ",",
-    "g"
+  if (!sysFormula || !influencerId) return 0;
+  const escapedId = escapeRegex(influencerId);
+  const $influencerIdRegExp = new RegExp(
+    "\\$" + escapedId + "(?![\\p{L}\\p{N}_])",
+    "gu"
   );
-  let totalAppearances = (sysFormula.match($influencerIdRegExp) || []).length;
-  let delayedAppearances = (sysFormula.match(delay$influencerIdRegExp) || [])
+  const delay$influencerIdRegExp = new RegExp(
+    "delay\\(\\s*\\$" + escapedId + "(?![\\p{L}\\p{N}_])\\s*,",
+    "gu"
+  );
+  const totalAppearances = (sysFormula.match($influencerIdRegExp) || []).length;
+  const delayedAppearances = (sysFormula.match(delay$influencerIdRegExp) || [])
     .length;
-  return totalAppearances - delayedAppearances;
+  return Math.max(0, totalAppearances - delayedAppearances);
 }
