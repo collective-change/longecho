@@ -314,6 +314,30 @@
             />
           </div>
         </div>
+        <div
+          v-if="calculationFeedbackEnabled"
+          class="calc-status-strip row items-center justify-between q-pa-sm rounded-borders q-mx-sm q-mb-sm print-hide"
+          :class="calcStatusStripClass"
+          data-testid="model-calc-status-strip"
+          :data-calc-status="baselineStatus.status"
+        >
+          <div class="row items-center text-caption text-weight-medium calc-status-strip-text">
+            <q-icon :name="calcStatusIcon" class="q-mr-xs" size="16px" />
+            <span>{{ calcStatusMessage }}</span>
+          </div>
+          <q-btn
+            v-if="baselineStatus.status === 'succeeded' && actionsRoute"
+            :to="actionsRoute"
+            flat
+            dense
+            no-caps
+            size="sm"
+            color="positive"
+            icon-right="arrow_forward"
+            :label="$t('calcStatusCompareActions')"
+            data-testid="calc-status-compare-actions-btn"
+          />
+        </div>
         <dependency-graph
           :initialCirclePositions="initialCirclePositions"
           :readOnly="isReadOnly"
@@ -438,6 +462,7 @@ import OnboardingTourModal from "@/components/Model/Modals/OnboardingTourModal.v
 import CustomVariablesModal from "@/components/Model/Modals/CustomVariablesModal.vue";
 import CustomUnitConversionsModal from "@/components/Model/Modals/CustomUnitConversionsModal.vue";
 import { isFeatureEnabled } from "@/utils/featureFlags";
+import { computeModelCalcHash, deriveModelBaselineStatus } from "@/utils/modelCalcHash";
 import { resolveOrgRole, roleGrantsModelEdit } from "@/utils/rbac";
 import { planDraftRemoval, removeDraft } from "@/utils/util-aiDraft";
 import { showErrorMessage } from "@/utils/util-show-error-message";
@@ -499,6 +524,101 @@ export default {
   },
   computed: {
     ...pickState(useModelStore, { nodes: "nodesList", nodesTotalCount: "nodesTotalCount" }),
+    ...pickState(useCalcResultsStore, ["baseline"]),
+    ...pickState(useCalculatorStore, [
+      "calculatorIsRunning",
+      "calculationProgress",
+      "activeModelId",
+      "lastRun"
+    ]),
+    calculationFeedbackEnabled() {
+      return isFeatureEnabled(
+        "firstRunCalculationFeedback",
+        { orgId: this.currentOrg?.id || this.currentModel?.orgId },
+        true
+      );
+    },
+    currentModelCalcHash() {
+      return computeModelCalcHash({
+        nodes: this.nodes,
+        simulationParams: this.currentModel?.simulationParams,
+        roleNodes: this.currentModel?.roleNodes,
+        customVariables: this.currentModel?.customVariables || null,
+        customUnitConversions: this.currentModel?.customUnitConversions || null
+      });
+    },
+    baselineStatus() {
+      const modelId = this.currentModel?.id || this.$route?.params?.modelId;
+      return deriveModelBaselineStatus({
+        modelId,
+        currentModelHash: this.currentModelCalcHash,
+        baseline: this.baseline,
+        isRunning:
+          this.calculatorIsRunning &&
+          (!this.activeModelId || String(this.activeModelId) === String(modelId)),
+        lastRun: this.lastRun,
+        roleNodes: this.currentModel?.roleNodes || {}
+      });
+    },
+    calcStatusStripClass() {
+      switch (this.baselineStatus.status) {
+        case "running":
+          return "bg-blue-1 text-primary";
+        case "stale":
+          return "bg-amber-1 text-amber-10";
+        case "failed":
+          return "bg-red-1 text-negative";
+        case "succeeded":
+          return "bg-green-1 text-positive";
+        default:
+          return "bg-grey-2 text-grey-8";
+      }
+    },
+    calcStatusIcon() {
+      switch (this.baselineStatus.status) {
+        case "running":
+          return "hourglass_top";
+        case "stale":
+          return "update";
+        case "failed":
+          return "error_outline";
+        case "succeeded":
+          return "check_circle";
+        default:
+          return "calculate";
+      }
+    },
+    calcStatusMessage() {
+      switch (this.baselineStatus.status) {
+        case "running":
+          return this.$t("calcStatusRunning", {
+            pct: Math.round((this.calculationProgress || 0) * 100)
+          });
+        case "stale":
+          return this.$t("calcStatusStale");
+        case "failed":
+          return this.$t("calcStatusFailed", {
+            reason: this.baselineStatus.errorMessage || this.baselineStatus.reason || ""
+          });
+        case "succeeded":
+          return this.$t("calcStatusReady", {
+            factors: this.baselineStatus.factorCount,
+            steps: this.baselineStatus.horizonPoints
+          });
+        default:
+          return this.$t("calcStatusUncalculated");
+      }
+    },
+    actionsRoute() {
+      const orgId = this.$route?.params?.orgId || this.currentModel?.orgId;
+      if (!orgId) return null;
+      const orgNameSlug =
+        this.$route?.params?.orgNameSlug || this.currentOrg?.nameSlug || "org";
+      return {
+        name: "actions",
+        params: { orgNameSlug, orgId }
+      };
+    },
     customUnitConversionsEnabled() {
       return isFeatureEnabled(
         "customUnitConversions",
@@ -915,6 +1035,15 @@ export default {
 </script>
 
 <style scoped>
+.calc-status-strip {
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+.calc-status-strip-text {
+  min-width: 0;
+  word-break: break-word;
+}
 /* Keeps the selected node's details in view while the graph scrolls. */
 .node-panel {
   padding-right: 16px;

@@ -627,7 +627,8 @@ export default {
     },
     "calculate": {
       "title": "Calculate",
-      "text": "Longecho calculates your model into the future. Fix anything it reports, then calculate again."
+      "text": "Longecho calculates your model into the future. Fix anything it reports, then calculate again.",
+      "staleNotice": "前回の計算以降に要素が変更されました。「計算」をクリックしてベースラインを更新してください。"
     },
     "addAction": {
       "title": "Add a first action",
@@ -640,6 +641,12 @@ export default {
       "button": "Go to actions"
     }
   },
+  "calcStatusUncalculated": "未計算 — 「計算」をクリックしてベースラインシミュレーションを実行してください。",
+  "calcStatusRunning": "ベースラインを計算中 ({pct}%)...",
+  "calcStatusStale": "前回の計算以降にモデルが変更されました — 「計算」をクリックして更新してください。",
+  "calcStatusFailed": "計算の確認が必要です：{reason}",
+  "calcStatusReady": "ベースラインは最新です（{factors} 要素、{steps} ステップ）。",
+  "calcStatusCompareActions": "行動を比較",
   "My organizations": "My organizations",
   "Add organization": "Add organization",
   "noOrgsTitle": "Start with your organization",

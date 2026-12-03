@@ -757,10 +757,20 @@ export default {
       noLimits: "尚未偵測到調節限制。現實中有什麼限制會阻止此模型無限增長？",
       unconnectedDefaults: "尚未連結的預設因素：{factors}"
     },
-    calculate: { title: "計算", text: "Longecho 會往未來計算你的模型。修正它回報的問題後，再計算一次。" },
+    calculate: {
+      title: "計算",
+      text: "Longecho 會往未來計算你的模型。修正它回報的問題後，再計算一次。",
+      staleNotice: "因素自上次計算後已變動，請按「計算」更新基準線。"
+    },
     addAction: { title: "新增第一個行動", text: "描述組織可以做的一件事，以及它需要的工時、金錢和它的影響。", button: "前往行動" },
     compare: { title: "比較行動", text: "在「行動」頁按「重新計算」，就能看到每個行動的效益、成本和效應比。", button: "前往行動" }
   },
+  calcStatusUncalculated: "尚未計算 — 請按「計算」執行基準線模擬。",
+  calcStatusRunning: "正在計算基準線 ({pct}%)...",
+  calcStatusStale: "模型自上次計算後已更新 — 請按「計算」重新整理。",
+  calcStatusFailed: "計算需要修正：{reason}",
+  calcStatusReady: "基準線已最新（{factors} 個因素，{steps} 個時間步）。",
+  calcStatusCompareActions: "比較行動",
 
   // for PageOrgs.vue
   "My organizations": "我的組織",

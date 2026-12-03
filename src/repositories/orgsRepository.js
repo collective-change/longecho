@@ -126,6 +126,29 @@ export class OrgsRepository extends BaseRepository {
   }
 
   /**
+   * Bounded read of an organization's actions for first-run checklist status.
+   *
+   * @param {string} orgId
+   * @param {{ maxResults?: number }} [options]
+   * @returns {Promise<{ count: number, calculated: boolean }>}
+   */
+  async listOrgActionsSummary(orgId, { maxResults = 50 } = {}) {
+    if (!orgId) return { count: 0, calculated: false };
+    const db = this._getDb();
+    const q = this._fs.query(
+      this._fs.collection(db, "actions"),
+      this._fs.where("orgId", "==", orgId),
+      this._fs.limit(maxResults)
+    );
+    const snapshot = await this._fs.getDocs(q);
+    const actions = (snapshot?.docs || []).map((d) => d.data());
+    return {
+      count: actions.length,
+      calculated: actions.some((a) => typeof a?.actionLeverage === "number")
+    };
+  }
+
+  /**
    * Atomically commit sample workspace nodes, model roleNodes, and actions
    * using a Firestore writeBatch.
    *

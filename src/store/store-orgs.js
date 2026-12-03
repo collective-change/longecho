@@ -12,6 +12,7 @@ import { logger } from "@/utils/logger";
 import { showErrorMessage } from "@/utils/util-show-error-message";
 import { slugify } from "@/utils/util-slugify";
 import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
+import { computeModelCalcHash } from "@/utils/modelCalcHash";
 import { resolveOrgRole } from "@/utils/rbac";
 import { i18n } from "@/boot/i18n";
 import { buildSampleOrg, sampleCurrencyFor } from "@/utils/sample-org";
@@ -299,7 +300,14 @@ export const useOrgsStore = defineStore("orgs", {
       });
       if (calc.baseline) {
         const calcResultsStore = useCalcResultsStore(this.$pinia);
-        await Promise.resolve(calcResultsStore.saveBaseline(calc.baseline)).catch(() => {});
+        const modelHash = computeModelCalcHash({
+          nodes,
+          simulationParams: SAMPLE_SIMULATION_PARAMS,
+          roleNodes
+        });
+        await Promise.resolve(
+          calcResultsStore.saveBaseline({ ...calc.baseline, modelHash })
+        ).catch(() => {});
       }
       Notify.create(t("toastSampleCreated"));
       return { orgId, nameSlug: org.nameSlug };

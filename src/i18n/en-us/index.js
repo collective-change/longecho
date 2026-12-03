@@ -771,10 +771,20 @@ export default {
       noLimits: "No balancing limits detected yet. What real-world constraint stops this model from growing forever?",
       unconnectedDefaults: "Default factors still unconnected: {factors}"
     },
-    calculate: { title: "Calculate", text: "Longecho calculates your model into the future. Fix anything it reports, then calculate again." },
+    calculate: {
+      title: "Calculate",
+      text: "Longecho calculates your model into the future. Fix anything it reports, then calculate again.",
+      staleNotice: "Factors changed since the last run. Click Calculate to refresh the baseline."
+    },
     addAction: { title: "Add a first action", text: "Describe something your organization could do, with the work, money and impacts it needs.", button: "Go to actions" },
     compare: { title: "Compare actions", text: "On the Actions page, choose Recalculate to see each action's benefits, costs and leverage.", button: "Go to actions" }
   },
+  calcStatusUncalculated: "Not calculated yet — click Calculate to run the baseline simulation.",
+  calcStatusRunning: "Calculating baseline ({pct}%)...",
+  calcStatusStale: "Model changed since last calculation — click Calculate to refresh.",
+  calcStatusFailed: "Calculation needs attention: {reason}",
+  calcStatusReady: "Baseline up to date ({factors} factors, {steps} time steps).",
+  calcStatusCompareActions: "Compare actions",
 
   // for PageOrgs.vue
   "My organizations": "My organizations",

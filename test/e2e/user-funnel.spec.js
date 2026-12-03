@@ -254,10 +254,14 @@ test.describe("todo541: Funder Persona Journey (External Stakeholder Viewer & Gr
     await expect(page.locator("[data-testid='model-readonly-banner']")).toBeVisible({
       timeout: 15000
     });
+    await expect(page.locator("[data-testid='model-calc-status-strip']")).toBeVisible({
+      timeout: 15000
+    });
     await expect(page.locator("[data-testid='model-ask-more-access-btn']")).toBeVisible({
       timeout: 15000
     });
     await expect(page.locator("[data-testid='no-model-access']")).toHaveCount(0);
+    await expect(page.locator("[data-testid='getting-started-card']")).toHaveCount(0);
 
     for (const editorButtonPattern of [
       /Model settings|模型設定/i,
@@ -279,9 +283,13 @@ test.describe("todo541: Funder Persona Journey (External Stakeholder Viewer & Gr
       requiredSelectors: [
         "#dependencyGraph",
         "[data-testid='model-readonly-banner']",
+        "[data-testid='model-calc-status-strip']",
         "[data-testid='model-ask-more-access-btn']"
       ],
-      forbiddenSelectors: ["[data-testid='no-model-access']"],
+      forbiddenSelectors: [
+        "[data-testid='no-model-access']",
+        "[data-testid='getting-started-card']"
+      ],
       pageErrors: errorCollector.getErrors()
     });
   });
@@ -358,6 +366,9 @@ test.describe("todo541: CFO Persona Journey (Org SuperAdmin, Model Editor & Fina
     await page.goto(ORG_MODEL_PATH, { waitUntil: "load" });
 
     await expect(page.locator("#dependencyGraph")).toBeVisible({ timeout: 15000 });
+    await expect(page.locator("[data-testid='model-calc-status-strip']")).toBeVisible({
+      timeout: 15000
+    });
     await expect(page.locator("[data-testid='model-readonly-banner']")).toHaveCount(0);
     await expect(page.locator("[data-testid='no-model-access']")).toHaveCount(0);
 
@@ -380,7 +391,11 @@ test.describe("todo541: CFO Persona Journey (Org SuperAdmin, Model Editor & Fina
         stepSlug: "02_editor_model"
       }),
       viewportProfile,
-      requiredSelectors: ["#dependencyGraph", ".graph-floating-toolbar"],
+      requiredSelectors: [
+        "#dependencyGraph",
+        "[data-testid='model-calc-status-strip']",
+        ".graph-floating-toolbar"
+      ],
       forbiddenSelectors: ["[data-testid='model-readonly-banner']", "[data-testid='no-model-access']"],
       pageErrors: errorCollector.getErrors()
     });

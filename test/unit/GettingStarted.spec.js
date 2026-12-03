@@ -1,11 +1,15 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { mount } from "@vue/test-utils";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { reactive } from "vue";
+import { mount, flushPromises } from "@vue/test-utils";
 import * as All from "quasar";
 import { createPinia, setActivePinia } from "pinia";
 import { useModelStore } from "@/store/store-model";
 import { useCalcResultsStore } from "@/store/store-calcResults";
 import { useUiStore } from "@/store/store-ui";
 import { useOrgsStore } from "@/store/store-orgs";
+import { useActionsStore } from "@/store/store-actions";
+import { orgsRepository } from "@/repositories";
+import { computeModelCalcHash } from "@/utils/modelCalcHash";
 import { createI18n } from "vue-i18n";
 import messages from "@/i18n";
 import GettingStarted from "@/components/Model/GettingStarted.vue";
@@ -37,10 +41,19 @@ describe("MIPA-56: GettingStarted.vue - Step 3 Close the Model & Named Limits", 
   let store;
   let mockSetSelectedNodeId;
   let mockPush;
+  let listOrgActionsSpy;
 
   beforeEach(() => {
+    localStorage.clear();
     mockSetSelectedNodeId = vi.fn();
     mockPush = vi.fn();
+    listOrgActionsSpy = vi
+      .spyOn(orgsRepository, "listOrgActionsSummary")
+      .mockResolvedValue({ count: 0, calculated: false });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   function createTestStore({
@@ -413,6 +426,166 @@ describe("MIPA-56: GettingStarted.vue - Step 3 Close the Model & Named Limits", 
           expect(link.text()).not.toContain("See a finished example");
         }
       }
+    });
+  });
+
+  describe("6. todo585: Onboarding State Machine, Staleness & Route Reconciliation", () => {
+    const baseNodes = [
+      { id: "role_hourly", symbol: "hourly", name: "Hourly Cost", isNew: false, class: "input", sysFormula: "15" },
+      { id: "role_org_benefit", symbol: "orgBenefit", name: "Org Benefit", class: "output", influencers: ["meals"], influencees: [], sysFormula: "$meals" },
+      { id: "role_org_cost", symbol: "orgCost", name: "Org Cost", class: "output", influencers: ["capacity"], influencees: [], sysFormula: "$capacity" },
+      { id: "role_world_benefit", symbol: "worldBenefit", name: "World Benefit", class: "output", influencers: ["meals"], influencees: [], sysFormula: "$meals" },
+      { id: "role_world_cost", symbol: "worldCost", name: "World Cost", class: "output", influencers: ["capacity"], influencees: [], sysFormula: "$capacity" },
+      { id: "meals", symbol: "meals", name: "Meals", sysFormula: "-$capacity * 2", influencers: ["capacity"], influencees: ["capacity", "role_org_benefit", "role_world_benefit"], class: "state" },
+      { id: "capacity", symbol: "kitchenCap", name: "Kitchen Capacity", sysFormula: "$meals * 0.1", influencers: ["meals"], influencees: ["meals", "role_org_cost", "role_world_cost"], class: "state" },
+      { id: "extra", symbol: "extra", name: "Extra", sysFormula: "1", influencers: [], influencees: [], class: "input" }
+    ];
+
+    it("marks Step 4 incomplete and shows stale notice when model changes after calculation", async () => {
+      const simParams = { finalTimeNumber: 120, finalTimeUnit: "months" };
+      const roleNodes = {
+        averageEffortCostPerHour: "role_hourly",
+        orgBenefit: "role_org_benefit",
+        orgCost: "role_org_cost",
+        worldBenefit: "role_world_benefit",
+        worldCost: "role_world_cost"
+      };
+      const initialHash = computeModelCalcHash({
+        nodes: baseNodes,
+        simulationParams: simParams,
+        roleNodes
+      });
+
+      store = createTestStore({
+        nodes: baseNodes,
+        roleNodes,
+        baseline: {
+          modelId: "test_m1",
+          modelHash: initialHash,
+          timeSPoints: [0, 1, 2],
+          nodesValues: { meals: [1, 2, 3] }
+        }
+      });
+      const wrapper = mountComponent(store);
+      await flushPromises();
+
+      expect(wrapper.vm.steps[3].done).toBe(true);
+      expect(wrapper.find("[data-testid='gs-stale-baseline-notice']").exists()).toBe(false);
+      expect(wrapper.get("[data-testid='getting-started-card']").attributes("data-onboarding-state")).toBe("in_progress");
+
+      // Simulate factor formula edit -> hash diverges -> Step 4 becomes incomplete & stale notice renders
+      const modelStore = useModelStore(store);
+      modelStore.$patch({
+        nodes: baseNodes.map((n) => (n.id === "extra" ? { ...n, sysFormula: "99" } : n))
+      });
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.vm.steps[3].done).toBe(false);
+      expect(wrapper.find("[data-testid='gs-stale-baseline-notice']").exists()).toBe(true);
+      expect(wrapper.get("[data-testid='getting-started-card']").attributes("data-onboarding-state")).toBe("baseline_stale");
+    });
+
+    it("reconciles hidden state, drops out-of-order org action summaries, and syncs store actions", async () => {
+      let resolveOldOrg;
+      let resolveNewOrg;
+      listOrgActionsSpy
+        .mockImplementationOnce(() => new Promise((r) => { resolveOldOrg = r; }))
+        .mockImplementationOnce(() => new Promise((r) => { resolveNewOrg = r; }));
+
+      localStorage.setItem("longecho.gettingStarted.hidden.test_m2", "1");
+
+      store = createTestStore({ nodes: baseNodes });
+      const i18n = createI18n({ legacy: true, locale: "en-us", messages });
+      const routeState = reactive({
+        params: { orgId: "test_org", modelId: "test_m1", orgNameSlug: "test-org" }
+      });
+      const wrapper = mount(GettingStarted, {
+        global: {
+          plugins: [[Quasar, { components }], store, i18n],
+          mocks: {
+            $route: routeState,
+            $router: { push: mockPush }
+          },
+          stubs: {
+            "calculator-ui": { template: "<button class='calc-btn'>Calculate</button>" }
+          }
+        }
+      });
+
+      // Switch to org_2 / test_m2 while org_1 request is still pending
+      routeState.params.orgId = "org_2";
+      routeState.params.modelId = "test_m2";
+      await wrapper.vm.$nextTick();
+
+      expect(wrapper.vm.hidden).toBe(true);
+
+      // Late response from old org must be discarded
+      resolveOldOrg({ count: 5, calculated: true });
+      await flushPromises();
+      expect(wrapper.vm.effectiveActionsInfo).toEqual({ count: 0, calculated: false });
+
+      // New org response applies
+      resolveNewOrg({ count: 2, calculated: false });
+      await flushPromises();
+      expect(wrapper.vm.effectiveActionsInfo).toEqual({ count: 2, calculated: false });
+
+      // Live Pinia actionsStore updates reconcile immediately
+      useActionsStore(store).$patch({
+        actions: [{ id: "a1", orgId: "org_2", actionLeverage: 12.5 }]
+      });
+      await wrapper.vm.$nextTick();
+      expect(wrapper.vm.effectiveActionsInfo).toEqual({ count: 2, calculated: true });
+    });
+
+    it("guards openFinishedExample against double-clicks and surfaces errors safely", async () => {
+      let resolveCreate;
+      const createSampleOrg = vi.fn(() => new Promise((r) => { resolveCreate = r; }));
+      store = createTestStore({
+        nodes: baseNodes,
+        orgs: {
+          orgs: [{ id: "test_org", nameSlug: "test-org", isSample: false }],
+          actions: { createSampleOrg }
+        }
+      });
+      const wrapper = mountComponent(store);
+      const link = wrapper.get("[data-testid='finished-example-link']");
+
+      await link.trigger("click");
+      await link.trigger("click");
+      expect(createSampleOrg).toHaveBeenCalledTimes(1);
+
+      resolveCreate({ orgId: "sample_new", nameSlug: "sample-new" });
+      await flushPromises();
+      expect(wrapper.vm.openingSample).toBe(false);
+    });
+
+    it("provides localized staleNotice and calcStatus strings across all 5 locales", () => {
+      const keys = [
+        "calcStatusUncalculated",
+        "calcStatusRunning",
+        "calcStatusStale",
+        "calcStatusFailed",
+        "calcStatusReady",
+        "calcStatusCompareActions"
+      ];
+      for (const locale of ["en-us", "zh-tw", "zh-cn", "es", "ja"]) {
+        const msg = messages[locale];
+        expect(typeof msg.gs?.calculate?.staleNotice).toBe("string");
+        expect(msg.gs.calculate.staleNotice.length).toBeGreaterThan(0);
+        for (const k of keys) {
+          expect(typeof msg[k], `${locale}.${k}`).toBe("string");
+          expect(msg[k].length, `${locale}.${k}`).toBeGreaterThan(0);
+          if (locale !== "en-us") {
+            expect(msg[k]).not.toBe(messages["en-us"][k]);
+          }
+        }
+      }
+      // Ensure zh-tw does not leak simplified Chinese characters
+      const zhTwJoined = [
+        messages["zh-tw"].gs.calculate.staleNotice,
+        ...keys.map((k) => messages["zh-tw"][k])
+      ].join(" ");
+      expect(zhTwJoined).not.toMatch(/[这为时点变线]/);
     });
   });
 });

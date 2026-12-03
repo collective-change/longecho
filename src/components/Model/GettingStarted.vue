@@ -1,5 +1,12 @@
 <template>
-  <q-card v-if="visible" flat bordered class="getting-started q-mx-sm q-mb-sm">
+  <q-card
+    v-if="visible"
+    flat
+    bordered
+    class="getting-started q-mx-sm q-mb-sm"
+    data-testid="getting-started-card"
+    :data-onboarding-state="onboardingState.status"
+  >
     <q-expansion-item v-model="expanded" header-class="q-py-sm">
       <template v-slot:header>
         <q-item-section avatar>
@@ -58,6 +65,13 @@
               >
                 {{ $t("gs.closeModel.unconnectedDefaults", { factors: unconnectedDefaultNames.join(", ") }) }}
               </div>
+            </div>
+            <div
+              v-if="step.key === 'calculate' && baselineState.isStale"
+              class="text-caption text-warning text-weight-medium q-mt-xs stale-baseline-notice"
+              data-testid="gs-stale-baseline-notice"
+            >
+              {{ $t("gs.calculate.staleNotice") }}
             </div>
           </q-item-section>
           <q-item-section side top>
@@ -131,11 +145,16 @@ import { useModelStore } from "@/store/store-model";
 import { useCalcResultsStore } from "@/store/store-calcResults";
 import { useUiStore } from "@/store/store-ui";
 import { useOrgsStore } from "@/store/store-orgs";
-import { collection, getDocs, limit, query, where } from "firebase/firestore";
-import { firebaseDb } from "@/boot/firebase";
+import { useActionsStore } from "@/store/store-actions";
+import { useCalculatorStore } from "@/store/store-calculator";
+import { orgsRepository } from "@/repositories";
 import CalculatorUi from "@/components/Calc/CalculatorUi.vue";
 import { assessDraftLimits } from "@/utils/draftLimitCheck";
+import { computeModelCalcHash, deriveModelBaselineStatus } from "@/utils/modelCalcHash";
+import { deriveOnboardingState } from "@/core/fsm";
+import { logger } from "@/utils/logger";
 import { measure } from "@/utils/measure";
+import { showErrorMessage } from "@/utils/util-show-error-message";
 
 // Starter factors created with every new model (see store-model createInitialNodes).
 const STARTER_FACTOR_COUNT = 7;
@@ -147,6 +166,9 @@ export default {
     return {
       expanded: true,
       hidden: false,
+      openingSample: false,
+      actionsLoadSeq: 0,
+      actionsInfoOrgId: null,
       actionsInfo: { count: 0, calculated: false }
     };
   },
@@ -154,17 +176,59 @@ export default {
     ...pickState(useModelStore, ["currentModel"]),
     ...pickState(useModelStore, { nodes: "nodesList" }),
     ...pickState(useCalcResultsStore, ["baseline"]),
+    ...pickState(useCalculatorStore, ["calculatorIsRunning", "activeModelId", "lastRun"]),
     orgId() {
-      return this.$route.params.orgId;
+      return this.$route?.params?.orgId;
     },
     modelId() {
-      return this.$route.params.modelId || this.orgId;
+      return this.$route?.params?.modelId || this.orgId;
     },
     roleNodes() {
       return (this.currentModel && this.currentModel.roleNodes) || {};
     },
     nodeById() {
       return Object.fromEntries(this.nodes.map((n) => [n.id, n]));
+    },
+    storeActionsInfo() {
+      const actionsStore = useActionsStore(this.$pinia);
+      const list = Array.isArray(actionsStore.actions) ? actionsStore.actions : [];
+      const matching = list.filter((a) => a && a.orgId === this.orgId);
+      return {
+        count: matching.length,
+        calculated: matching.some((a) => typeof a.actionLeverage === "number")
+      };
+    },
+    effectiveActionsInfo() {
+      const fetched =
+        this.actionsInfoOrgId === this.orgId
+          ? this.actionsInfo
+          : { count: 0, calculated: false };
+      const fromStore = this.storeActionsInfo;
+      return {
+        count: Math.max(fetched.count, fromStore.count),
+        calculated: Boolean(fetched.calculated || fromStore.calculated)
+      };
+    },
+    currentModelHash() {
+      return computeModelCalcHash({
+        nodes: this.nodes,
+        simulationParams: this.currentModel?.simulationParams,
+        roleNodes: this.currentModel?.roleNodes,
+        customVariables: this.currentModel?.customVariables || null,
+        customUnitConversions: this.currentModel?.customUnitConversions || null
+      });
+    },
+    baselineState() {
+      return deriveModelBaselineStatus({
+        modelId: this.modelId,
+        currentModelHash: this.currentModelHash,
+        baseline: this.baseline,
+        isRunning:
+          this.calculatorIsRunning &&
+          (!this.activeModelId || this.activeModelId === this.modelId),
+        lastRun: this.lastRun,
+        roleNodes: this.roleNodes
+      });
     },
     limitAssessment() {
       return assessDraftLimits({
@@ -217,12 +281,7 @@ export default {
     },
     steps() {
       const hourly = this.nodeById[this.roleNodes.averageEffortCostPerHour];
-      const calculated = !!(
-        this.baseline &&
-        this.baseline.modelId == this.modelId &&
-        this.baseline.timeSPoints &&
-        this.baseline.timeSPoints.length
-      );
+      const calculated = this.baselineState.isFresh;
       const actionsRoute = {
         name: "actions",
         params: { orgNameSlug: this.$route.params.orgNameSlug, orgId: this.orgId }
@@ -249,24 +308,32 @@ export default {
             this.selectNode(targetNode);
           }
         },
-        { key: "calculate", done: calculated },
+        { key: "calculate", done: calculated, stale: this.baselineState.isStale },
         {
           key: "addAction",
-          done: this.actionsInfo.count > 0,
+          done: this.effectiveActionsInfo.count > 0,
           go: () => this.$router.push(actionsRoute)
         },
         {
           key: "compare",
-          done: this.actionsInfo.calculated,
+          done: this.effectiveActionsInfo.calculated,
           go: () => this.$router.push(actionsRoute)
         }
       ];
     },
+    onboardingState() {
+      const stepMap = Object.fromEntries(this.steps.map((s) => [s.key, s.done]));
+      return deriveOnboardingState({
+        steps: stepMap,
+        baselineStatus: this.baselineState.status,
+        dismissed: this.hidden
+      });
+    },
     doneCount() {
-      return this.steps.filter((s) => s.done).length;
+      return this.onboardingState.doneCount;
     },
     allDone() {
-      return this.doneCount == this.steps.length;
+      return this.onboardingState.allDone;
     },
     visible() {
       return !this.hidden && !!this.currentModel && this.currentModel.isOrgMainModel;
@@ -309,26 +376,45 @@ export default {
   },
   methods: {
     ...pickActions(useUiStore, ["setSelectedNodeId"]),
+    syncHiddenForModel() {
+      try {
+        this.hidden = localStorage.getItem(this.storageKey) == "1";
+      } catch {
+        this.hidden = false;
+      }
+    },
     async openFinishedExample() {
       if (this.sampleOrg) {
         this.$router.push(this.finishedExampleRoute);
         return;
       }
-      const orgsStore = useOrgsStore(this.$pinia);
-      if (typeof orgsStore.createSampleOrg === "function") {
-        const created = await orgsStore.createSampleOrg();
-        if (created && created.orgId) {
-          this.$router.push({
-            name: "actions",
-            params: {
-              orgNameSlug: created.nameSlug || "sample",
-              orgId: created.orgId
-            }
-          });
-          return;
+      if (this.openingSample) return;
+      this.openingSample = true;
+      try {
+        const orgsStore = useOrgsStore(this.$pinia);
+        if (typeof orgsStore.createSampleOrg === "function") {
+          const created = await orgsStore.createSampleOrg();
+          if (created && created.orgId) {
+            this.$router.push({
+              name: "actions",
+              params: {
+                orgNameSlug: created.nameSlug || "sample",
+                orgId: created.orgId
+              }
+            });
+            return;
+          }
         }
+        this.$router.push(this.finishedExampleRoute);
+      } catch (err) {
+        logger.warn("Getting started: failed to create sample organization", {
+          action: "getting_started_open_sample_failed",
+          error: err?.message || String(err)
+        });
+        showErrorMessage(this.$t("sampleFailed"), err?.message || "");
+      } finally {
+        this.openingSample = false;
       }
-      this.$router.push(this.finishedExampleRoute);
     },
     selectNode(nodeId) {
       if (nodeId) this.setSelectedNodeId(nodeId);
@@ -348,30 +434,47 @@ export default {
       }
     },
     async loadActionsInfo() {
-      if (!this.orgId) return;
+      const targetOrgId = this.orgId;
+      const seq = ++this.actionsLoadSeq;
+      if (!targetOrgId) {
+        this.actionsInfo = { count: 0, calculated: false };
+        this.actionsInfoOrgId = null;
+        return;
+      }
       try {
-        const snapshot = await getDocs(
-          query(collection(firebaseDb, "actions"), where("orgId", "==", this.orgId), limit(50))
-        );
-        const actions = snapshot.docs.map((d) => d.data());
-        this.actionsInfo = {
-          count: actions.length,
-          calculated: actions.some((a) => typeof a.actionLeverage == "number")
-        };
+        const summary = await orgsRepository.listOrgActionsSummary(targetOrgId);
+        if (seq !== this.actionsLoadSeq || this.orgId !== targetOrgId) return;
+        this.actionsInfo = summary || { count: 0, calculated: false };
+        this.actionsInfoOrgId = targetOrgId;
       } catch (error) {
-        console.warn("Getting started: could not read actions", error.message);
+        if (seq !== this.actionsLoadSeq || this.orgId !== targetOrgId) return;
+        logger.warn("Getting started: could not read actions", {
+          action: "getting_started_load_actions",
+          orgId: targetOrgId,
+          error: error?.message || String(error)
+        });
       }
     }
   },
   created() {
-    try {
-      this.hidden = localStorage.getItem(this.storageKey) == "1";
-    } catch {
-      this.hidden = false;
-    }
+    this.syncHiddenForModel();
+    this.expanded = !this.allDone;
     this.loadActionsInfo();
   },
   watch: {
+    modelId(newId, oldId) {
+      if (newId !== oldId) {
+        this.syncHiddenForModel();
+        this.expanded = !this.allDone;
+      }
+    },
+    orgId(newId, oldId) {
+      if (newId !== oldId) {
+        this.actionsInfo = { count: 0, calculated: false };
+        this.actionsInfoOrgId = null;
+        this.loadActionsInfo();
+      }
+    },
     allDone(done) {
       if (done) this.expanded = false;
     }

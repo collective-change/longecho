@@ -65,9 +65,16 @@ export const PERSONA_CONTRACTS = {
       "public-dossier",
       "model-readonly-banner",
       "model-ask-more-access-btn",
+      "model-calc-status-strip",
       "dependencyGraph"
     ],
-    forbiddenControls: ["Model settings", "Draft with AI", "Add factor", "Ingest data"],
+    forbiddenControls: [
+      "Model settings",
+      "Draft with AI",
+      "Add factor",
+      "Ingest data",
+      "getting-started-card"
+    ],
     evidencePrefix: "funder"
   },
   cfo: {
@@ -76,6 +83,8 @@ export const PERSONA_CONTRACTS = {
     allowedControls: [
       "orgs-workspace",
       "dependencyGraph",
+      "model-calc-status-strip",
+      "getting-started-card",
       "Calculate",
       "Model settings",
       "Draft with AI",
@@ -93,8 +102,8 @@ export const PERSONA_CONTRACTS = {
   viewer: {
     id: "viewer",
     role: "Org-Level Stakeholder Viewer",
-    allowedControls: ["dependencyGraph", "model-readonly-banner"],
-    forbiddenControls: ["Model settings", "Draft with AI", "Add factor"],
+    allowedControls: ["dependencyGraph", "model-readonly-banner", "model-calc-status-strip"],
+    forbiddenControls: ["Model settings", "Draft with AI", "Add factor", "getting-started-card"],
     evidencePrefix: "viewer"
   }
 };

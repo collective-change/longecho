@@ -627,7 +627,8 @@ export default {
     },
     "calculate": {
       "title": "Calculate",
-      "text": "Longecho calculates your model into the future. Fix anything it reports, then calculate again."
+      "text": "Longecho calculates your model into the future. Fix anything it reports, then calculate again.",
+      "staleNotice": "Los factores cambiaron desde el último cálculo. Haga clic en Calcular para actualizar la línea base."
     },
     "addAction": {
       "title": "Add a first action",
@@ -640,6 +641,12 @@ export default {
       "button": "Go to actions"
     }
   },
+  "calcStatusUncalculated": "Aún no calculado — haga clic en Calcular para ejecutar la simulación base.",
+  "calcStatusRunning": "Calculando línea base ({pct}%)...",
+  "calcStatusStale": "El modelo cambió desde el último cálculo — haga clic en Calcular para actualizar.",
+  "calcStatusFailed": "El cálculo requiere atención: {reason}",
+  "calcStatusReady": "Línea base actualizada ({factors} factores, {steps} pasos temporales).",
+  "calcStatusCompareActions": "Comparar acciones",
   "My organizations": "My organizations",
   "Add organization": "Add organization",
   "noOrgsTitle": "Start with your organization",
