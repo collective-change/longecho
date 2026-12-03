@@ -266,6 +266,10 @@ describe("todo586 / C-5 (MIPA-5): E2E Launch-Funnel Smoke Harness & Static Guard
   it("parses rendered leverage strings and enforces descending positive-top action ranking", () => {
     expect(parseRenderedLeverageValue("308.10")).toBe(308.1);
     expect(parseRenderedLeverageValue("1,234.56")).toBe(1234.56);
+    expect(parseRenderedLeverageValue("1.5K")).toBe(1500);
+    expect(parseRenderedLeverageValue("-2.5M")).toBe(-2500000);
+    expect(parseRenderedLeverageValue("3B")).toBe(3000000000);
+    expect(parseRenderedLeverageValue("1.2T")).toBe(1200000000000);
     expect(parseRenderedLeverageValue("\u22120.60")).toBe(-0.6);
     expect(parseRenderedLeverageValue("-")).toBeNull();
     expect(parseRenderedLeverageValue("N/A")).toBeNull();
@@ -562,6 +566,9 @@ describe("todo586 / C-5 (MIPA-5): E2E Launch-Funnel Smoke Harness & Static Guard
       expect(spec).toContain(`"${stage}"`);
     }
     expect(spec).toContain("not.toHaveURL(/\\/auth\\b/");
+    expect(spec).not.toContain("#dependencyGraph svg");
+    expect(spec).toContain("svg#dependencyGraph");
+    expect(spec).not.toContain('leverageCell?.querySelector("span")');
     expect(spec).not.toContain("waitForTimeout(");
     expect(spec).not.toContain("test.skip(");
     expect(pkg.scripts["test:smoke:funnel"]).toContain("launch-funnel-smoke.spec.js");

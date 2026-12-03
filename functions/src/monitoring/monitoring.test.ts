@@ -246,7 +246,12 @@ test("todo586 regression: step4_dossier probes /m/sample over HTTP and enforces 
     skipStateStore: true
   });
 
-  assert.ok(requestedUrls.includes("https://collective-change.org/m/sample"));
+  assert.ok(
+    requestedUrls.some((rawUrl) => {
+      const parsed = new URL(rawUrl);
+      return parsed.origin === "https://collective-change.org" && parsed.pathname === "/m/sample";
+    })
+  );
   assert.equal(failReport.success, false);
   assert.equal(failReport.failedStep, "step4_dossier");
 

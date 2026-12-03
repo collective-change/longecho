@@ -169,6 +169,12 @@ export function parseRenderedLeverageValue(rawText) {
   if (!normalized || normalized === "-" || normalized === "N/A") {
     return null;
   }
+  const abbrMatch = normalized.match(/^([+-]?(?:\d+\.?\d*|\.\d+))([kmbt])$/i);
+  if (abbrMatch) {
+    const multipliers = { k: 1e3, m: 1e6, b: 1e9, t: 1e12 };
+    const value = Number(abbrMatch[1]) * multipliers[abbrMatch[2].toLowerCase()];
+    return Number.isFinite(value) ? value : null;
+  }
   const parsed = Number(normalized);
   return Number.isFinite(parsed) ? parsed : null;
 }

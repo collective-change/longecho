@@ -92,7 +92,7 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
       .first();
     await submitBtn.click();
 
-    const denialFeedback = page.locator(".q-notification, .q-banner").first();
+    const denialFeedback = page.locator(".q-notification").first();
     await expect(denialFeedback).toBeVisible({ timeout: 15000 });
     await expect(page).toHaveURL(/\/auth\b/);
     expect(errorCollector.getErrors()).toEqual([]);
@@ -198,12 +198,16 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
         await expect
           .poll(
             async () => {
-              const verified = await completeEmulatorEmailVerification({
-                authOrigin: EMULATOR_DEFAULTS.authOrigin,
-                projectId: EMULATOR_DEFAULTS.projectId,
-                email: config.email
-              });
-              return verified.verified;
+              try {
+                const verified = await completeEmulatorEmailVerification({
+                  authOrigin: EMULATOR_DEFAULTS.authOrigin,
+                  projectId: EMULATOR_DEFAULTS.projectId,
+                  email: config.email
+                });
+                return verified.verified;
+              } catch {
+                return false;
+              }
             },
             { timeout: 15000, intervals: [300, 600, 1000] }
           )
@@ -269,8 +273,8 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
     // Stage 4: Model View
     // -------------------------------------------------------------
     await recordStage(stageResults, "model_view", async () => {
-      await expect(page.locator("#dependencyGraph")).toBeVisible({ timeout: 20000 });
-      await expect(page.locator("#dependencyGraph svg").first()).toBeVisible({ timeout: 20000 });
+      await expect(page.locator("svg#dependencyGraph")).toBeVisible({ timeout: 20000 });
+      await expect(page.locator(".graph-floating-toolbar").first()).toBeVisible({ timeout: 20000 });
       await expect(page.locator("[data-testid='no-model-access']")).toHaveCount(0);
       await expect(page.locator("[data-testid='model-readonly-banner']")).toHaveCount(0);
 
@@ -288,7 +292,7 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
           stepSlug: "03_model_view"
         }),
         viewportProfile,
-        requiredSelectors: ["#dependencyGraph", "#dependencyGraph svg"],
+        requiredSelectors: ["svg#dependencyGraph", ".graph-floating-toolbar"],
         forbiddenSelectors: ["[data-testid='no-model-access']", "[data-testid='model-readonly-banner']"],
         pageErrors: errorCollector.getErrors()
       });
@@ -327,7 +331,11 @@ test.describe("todo586 / C-5 (MIPA-5): End-to-End Cold Launch Funnel Smoke Test"
           const titleCell = titleIdx >= 0 ? cells[titleIdx] : cells[3];
           const leverageCell = leverageIdx >= 0 ? cells[leverageIdx] : cells[0];
           const titleSpan = titleCell?.querySelector(".text-weight-medium");
-          const leverageSpan = leverageCell?.querySelector("span");
+          const leverageSpan =
+            leverageCell?.querySelector("[data-testid='action-leverage-value']") ||
+            Array.from(leverageCell?.querySelectorAll("span") || [])
+              .filter((el) => !el.closest("button"))
+              .pop();
           return {
             title: (titleSpan ? titleSpan.innerText : titleCell?.innerText || "").trim(),
             leverageText: (leverageSpan ? leverageSpan.innerText : leverageCell?.innerText || "").trim()
