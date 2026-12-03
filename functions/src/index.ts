@@ -66,6 +66,9 @@ export {
   opsStoreManager
 } from "./ops/opsStoreManager";
 export {
+  scheduledOpsClock
+} from "./ops/opsClock";
+export {
   submitComplaint,
   getComplaintReceipt,
   getPublicComplaints

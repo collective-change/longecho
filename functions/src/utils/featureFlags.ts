@@ -40,6 +40,7 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   dailySpendCap: { enabled: true, default: true },
   immutableAuditLog: { enabled: true, default: true },
   publicApiRateLimit: { enabled: true, default: true },
+  opsClockDeltaProjection: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };

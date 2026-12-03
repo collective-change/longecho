@@ -330,9 +330,11 @@ describe("todo281: Ops Issue Store Security Rules, Write Gate, Idempotent Migrat
   }, 60000);
 
   it("passes the MIPA-45 unbounded Firestore read static guard with zero violations", () => {
-    const sourcePath = path.resolve(process.cwd(), "functions/src/ops/opsStoreManager.ts");
-    const source = fs.readFileSync(sourcePath, "utf8");
-    const scan = scanSourceForUnboundedReads(source, "functions/src/ops/opsStoreManager.ts", []);
-    expect(scan.violations).toEqual([]);
+    for (const relPath of ["functions/src/ops/opsStoreManager.ts", "functions/src/ops/opsClock.ts"]) {
+      const sourcePath = path.resolve(process.cwd(), relPath);
+      const source = fs.readFileSync(sourcePath, "utf8");
+      const scan = scanSourceForUnboundedReads(source, relPath, []);
+      expect(scan.violations).toEqual([]);
+    }
   });
 });

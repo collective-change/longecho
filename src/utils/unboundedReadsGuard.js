@@ -17,7 +17,8 @@ export const DEFAULT_SCAN_TARGETS = [
   "src/utils",
   "functions/src/publicDossier.ts",
   "functions/src/orgMembers.ts",
-  "functions/src/notifications/weeklyDigest.ts"
+  "functions/src/notifications/weeklyDigest.ts",
+  "functions/src/ops/opsClock.ts"
 ];
 
 /**
