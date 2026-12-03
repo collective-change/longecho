@@ -279,5 +279,104 @@ Another Factor,300,USD`;
       expect(results.length).toBeGreaterThanOrEqual(2);
       expect(results.some((r) => r.name === "Normal Factor")).toBe(true);
     });
+
+    it("handles quoted fields and escaped quotes for semicolon and tab delimiters", () => {
+      expect(splitLine('Program;"45,000; est";"He said ""OK"""', ";")).toEqual([
+        "Program",
+        "45,000; est",
+        'He said "OK"'
+      ]);
+      expect(splitLine('Program\t"Line\tWith\tTabs"\t"Quote ""X"""', "\t")).toEqual([
+        "Program",
+        "Line\tWith\tTabs",
+        'Quote "X"'
+      ]);
+
+      const semiCsv = `Name;Value;Citation
+"Outreach; Phase 1";45000;"Report ""2026""; Note 1"`;
+      const parsed = parseTabularData(semiCsv);
+      expect(parsed.length).toBe(1);
+      expect(parsed[0].name).toBe("Outreach; Phase 1");
+      expect(parsed[0].latestValue).toBe(45000);
+      expect(parsed[0].sourceCitation).toBe('Report "2026"; Note 1');
+    });
+
+    it("handles whitespace around quoted fields and preserves interior whitespace", () => {
+      expect(splitLine('Name, "45,000" , USD', ",")).toEqual(["Name", "45,000", " USD"]);
+      expect(splitLine('"  spaced  ",USD', ",")).toEqual(["  spaced  ", "USD"]);
+      expect(splitLine('Name, "unclosed,val', ",")).toEqual(["Name", ' "unclosed,val']);
+      expect(splitLine('"foo" bar,baz', ",")).toEqual(["foo bar", "baz"]);
+    });
+
+    it("strips trailing CR across delimiters and guards invalid inputs", () => {
+      expect(splitLine("a,b,c\r", ",")).toEqual(["a", "b", "c"]);
+      expect(splitLine("a;b;c\r", ";")).toEqual(["a", "b", "c"]);
+      expect(splitLine("a\tb\tc\r", "\t")).toEqual(["a", "b", "c"]);
+      expect(splitLine("|a|b|c|\r", "|")).toEqual(["a", "b", "c"]);
+      expect(splitLine(null, ",")).toEqual([]);
+      expect(splitLine(undefined, ",")).toEqual([]);
+      expect(splitLine(123, ",")).toEqual([]);
+      expect(splitLine("a,b", "")).toEqual(["a,b"]);
+    });
+
+    it("executes in linear time on pathological alternating quotes, delimiters, and large datasets", () => {
+      const escapedQuotePayload = '"' + '""'.repeat(10000) + "!";
+      const t0 = performance.now();
+      const escapedRes = splitLine(escapedQuotePayload, ",");
+      expect(performance.now() - t0).toBeLessThan(100);
+      expect(escapedRes.length).toBe(1);
+      expect(escapedRes[0]).toContain("!");
+
+      const manyCommas = '"' + "a,".repeat(10000);
+      const t1 = performance.now();
+      const commaRes = splitLine(manyCommas, ",");
+      expect(performance.now() - t1).toBeLessThan(100);
+      expect(commaRes.length).toBe(1);
+
+      const manySemicolons = '"' + "a;".repeat(10000);
+      const t2 = performance.now();
+      const semiRes = splitLine(manySemicolons, ";");
+      expect(performance.now() - t2).toBeLessThan(100);
+      expect(semiRes.length).toBe(1);
+
+      const rows = ["Factor,Value,Unit,Citation"];
+      for (let i = 0; i < 1000; i++) {
+        if (i % 50 === 0) {
+          rows.push(`"${"!".repeat(25)},${100 + i},USD,"Unclosed quote row`);
+        } else {
+          rows.push(`"Factor, ${i}",${100 + i},USD,"Note ""${i}"", Section A"`);
+        }
+      }
+      const complexCsv = rows.join("\n");
+      const t3 = performance.now();
+      const parsedTable = parseTabularData(complexCsv);
+      expect(performance.now() - t3).toBeLessThan(500);
+      expect(parsedTable.length).toBe(1000);
+
+      const tsRows = ["Date,Value,Type,Source"];
+      for (let i = 0; i < 1000; i++) {
+        const year = 2000 + Math.floor(i / 12);
+        const month = String((i % 12) + 1).padStart(2, "0");
+        tsRows.push(`${year}-${month}-01,"${1000 + i}",historical,"Source, ""${i}"""`);
+      }
+      const t4 = performance.now();
+      const parsedSeries = parseTimeSeriesData(tsRows.join("\n"));
+      expect(performance.now() - t4).toBeLessThan(500);
+      expect(parsedSeries.series.length).toBe(1000);
+    });
+
+    it("strips leading UTF-8 BOM in parseTabularData and parseTimeSeriesData", () => {
+      const bomTabular = parseTabularData("\uFEFFName,Value\nWater,100");
+      expect(bomTabular.length).toBe(1);
+      expect(bomTabular[0].name).toBe("Water");
+      expect(bomTabular[0].latestValue).toBe(100);
+
+      const bomSeries = parseTimeSeriesData("\uFEFF2024-01-01,100\n2024-07-01,120");
+      expect(bomSeries.series.length).toBe(2);
+      expect(bomSeries.series[0].date).toBe("2024-01-01");
+      expect(bomSeries.series[0].value).toBe(100);
+      expect(bomSeries.series[1].date).toBe("2024-07-01");
+      expect(bomSeries.series[1].value).toBe(120);
+    });
   });
 });

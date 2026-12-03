@@ -19,7 +19,7 @@ export const ACCOUNTING_CATEGORIES = [
  * @returns {Array<Object>}
  */
 export function parseTabularData(rawText = "", options = {}) {
-  const text = (rawText || "").trim();
+  const text = (rawText || "").replace(/^\uFEFF/, "").trim();
   if (!text) return [];
 
   const lines = text.split(/\r?\n/).filter((l) => l.trim().length > 0);
@@ -36,7 +36,8 @@ export function parseTabularData(rawText = "", options = {}) {
     delimiter = ";";
   }
 
-  const rawHeaders = splitLine(firstLine, delimiter).map((h) => h.trim().toLowerCase());
+  const firstLineCells = splitLine(firstLine, delimiter);
+  const rawHeaders = firstLineCells.map((h) => h.trim().toLowerCase());
   const headerMap = mapHeaders(rawHeaders);
 
   const results = [];
@@ -77,22 +78,40 @@ export function parseTabularData(rawText = "", options = {}) {
   return results;
 }
 
+/**
+ * Splits a single delimited line into fields using a deterministic O(N)
+ * character-by-character state machine (no regex backtracking; immune to ReDoS).
+ * Supports RFC 4180 quoting and escaped double-quotes ("") for comma,
+ * semicolon, and tab delimiters, plus markdown pipe-delimited rows.
+ *
+ * @param {string} line
+ * @param {string} [delimiter=","]
+ * @returns {Array<string>}
+ */
 export function splitLine(line, delimiter = ",") {
   if (typeof line !== "string") return [];
-  if (delimiter === "|") {
-    return line.replace(/^\|/, "").replace(/\|$/, "").split("|");
+  const cleanLine = line.replace(/\r$/, "");
+  if (typeof delimiter !== "string" || delimiter.length === 0) {
+    return [cleanLine];
   }
-  // Single-pass state machine for CSV handling quoted values without exponential backtracking (MIPA-26 / CodeQL js/redos)
-  if (delimiter === ",") {
-    const cleanLine = line.replace(/\r$/, "");
+
+  if (delimiter === "|") {
+    return cleanLine.replace(/^\|/, "").replace(/\|$/, "").split("|");
+  }
+
+  // Single-pass O(N) state machine for CSV/TSV handling quoted values without exponential backtracking (MIPA-26 / todo597 / CodeQL js/redos)
+  if (delimiter === "," || delimiter === ";" || delimiter === "\t") {
     const fields = [];
     let current = "";
+    let leadingWhitespace = "";
+    let trailingWhitespace = "";
+    let hasNonWhitespace = false;
     let inQuotes = false;
     let isQuotedField = false;
-    let i = 0;
+    let afterClosingQuote = false;
     const len = cleanLine.length;
 
-    while (i < len) {
+    for (let i = 0; i < len; i++) {
       const char = cleanLine[i];
 
       if (inQuotes) {
@@ -102,37 +121,49 @@ export function splitLine(line, delimiter = ",") {
             i++; // skip escaped quote
           } else {
             inQuotes = false;
+            afterClosingQuote = true;
           }
         } else {
           current += char;
         }
+      } else if (char === delimiter) {
+        fields.push(current);
+        current = "";
+        leadingWhitespace = "";
+        trailingWhitespace = "";
+        hasNonWhitespace = false;
+        inQuotes = false;
+        isQuotedField = false;
+        afterClosingQuote = false;
+      } else if (afterClosingQuote) {
+        if (char === " " || (delimiter !== "\t" && char === "\t")) {
+          trailingWhitespace += char;
+        } else {
+          current += trailingWhitespace + char;
+          trailingWhitespace = "";
+          afterClosingQuote = false;
+        }
+      } else if (char === '"' && !isQuotedField && !hasNonWhitespace) {
+        leadingWhitespace = current;
+        current = "";
+        inQuotes = true;
+        isQuotedField = true;
       } else {
-        if (char === '"') {
-          if (current.length === 0) {
-            inQuotes = true;
-            isQuotedField = true;
-          } else {
-            current += '"';
-          }
-        } else if (char === ",") {
-          fields.push(current);
-          current = "";
-          inQuotes = false;
-          isQuotedField = false;
-        } else {
-          current += char;
+        if (!hasNonWhitespace && char !== " " && (delimiter === "\t" || char !== "\t")) {
+          hasNonWhitespace = true;
         }
+        current += char;
       }
-      i++;
     }
 
     if (inQuotes && isQuotedField) {
-      current = '"' + current;
+      current = leadingWhitespace + '"' + current;
     }
     fields.push(current);
     return fields;
   }
-  return line.split(delimiter);
+
+  return cleanLine.split(delimiter);
 }
 
 function mapHeaders(headers) {
@@ -380,7 +411,7 @@ export function normalizeSeriesDate(dateStr) {
  * @returns {{ series: Array<Object>, provenance: Object }}
  */
 export function parseTimeSeriesData(rawText = "", options = {}) {
-  const text = (rawText || "").trim();
+  const text = (rawText || "").replace(/^\uFEFF/, "").trim();
   if (!text) {
     return {
       series: [],
@@ -413,7 +444,8 @@ export function parseTimeSeriesData(rawText = "", options = {}) {
     delimiter = ";";
   }
 
-  const rawHeaders = splitLine(firstLine, delimiter).map((h) => h.trim().toLowerCase());
+  const firstLineCells = splitLine(firstLine, delimiter);
+  const rawHeaders = firstLineCells.map((h) => h.trim().toLowerCase());
   const headerMap = {
     date: -1,
     value: -1,
@@ -437,8 +469,8 @@ export function parseTimeSeriesData(rawText = "", options = {}) {
 
   // Check if first line was actually a data row without headers (e.g. "2024-01-01,100")
   let startIndex = 1;
-  const firstColAsDate = normalizeSeriesDate(splitLine(firstLine, delimiter)[0]?.trim());
-  const secondColAsVal = parseNumericValue(splitLine(firstLine, delimiter)[1]?.trim());
+  const firstColAsDate = normalizeSeriesDate(firstLineCells[0]?.trim());
+  const secondColAsVal = parseNumericValue(firstLineCells[1]?.trim());
   if (!isNaN(new Date(firstColAsDate).getTime()) && !isNaN(secondColAsVal)) {
     startIndex = 0;
   }

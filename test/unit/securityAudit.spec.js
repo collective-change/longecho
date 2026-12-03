@@ -3,6 +3,7 @@ import fs from "fs";
 import path from "path";
 import { parse } from "mathjs";
 import { isAllowedEndpoint } from "../../functions/src/ai/endpointValidator";
+import { splitLine } from "../../src/utils/dataIngestion";
 
 describe("Security Audit & Hardening", () => {
   describe("Firestore Security Rules Verification", () => {
@@ -203,6 +204,42 @@ describe("Security Audit & Hardening", () => {
           // Expected syntax or parse rejection
           expect(e).toBeDefined();
         }
+      });
+    });
+  });
+
+  describe("MIPA-26 / todo597: CSV Splitter ReDoS Prevention", () => {
+    it("uses a deterministic tokenizer in splitLine without backtracking regexes", () => {
+      const ingestionPath = path.resolve(process.cwd(), "src/utils/dataIngestion.js");
+      const source = fs.readFileSync(ingestionPath, "utf8");
+      const startIdx = source.indexOf("export function splitLine");
+      const endIdx = source.indexOf("function mapHeaders");
+
+      expect(startIdx).toBeGreaterThan(-1);
+      expect(endIdx).toBeGreaterThan(startIdx);
+
+      const splitLineSource = source.slice(startIdx, endIdx);
+      expect(splitLineSource).not.toContain('"(?:(?:"")*[^"]*)*"');
+      expect(splitLineSource).not.toMatch(/\([^)]*[*+][^)]*\)[*+]/);
+      expect(splitLineSource).not.toContain(".exec(");
+    });
+
+    it("processes pathological unclosed-quote and delimiter payloads in linear time", () => {
+      const payloads = [
+        { input: '"' + "!".repeat(20000), delimiter: "," },
+        { input: '"' + '""'.repeat(10000) + "!", delimiter: "," },
+        { input: '"' + "a,".repeat(10000), delimiter: "," },
+        { input: '"' + "a;".repeat(10000), delimiter: ";" }
+      ];
+
+      payloads.forEach(({ input, delimiter }) => {
+        const t0 = performance.now();
+        const result = splitLine(input, delimiter);
+        const elapsed = performance.now() - t0;
+
+        expect(elapsed).toBeLessThan(100);
+        expect(Array.isArray(result)).toBe(true);
+        expect(result.length).toBeGreaterThan(0);
       });
     });
   });
