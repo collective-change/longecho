@@ -1,5 +1,7 @@
 import { test, afterEach } from "node:test";
 import * as assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import * as path from "node:path";
 import { HttpsError } from "firebase-functions/v2/https";
 import { Firestore } from "firebase-admin/firestore";
 import {
@@ -21,6 +23,7 @@ import {
 import {
   handleModelDocumentWrite,
   handleModelNodeDocumentWrite,
+  isEventarcAuditTriggersEnabled,
   resolveTriggerActor
 } from "./auditTriggers";
 import {
@@ -845,4 +848,84 @@ test("todo565: immutableAuditLog feature flag defaults enabled and gates audit w
     diff: computeStructuredDiff(null, { name: "M1" }).diff
   });
   assert.equal(computeAuditEntryHash(sample.record), sample.record.entryHash);
+});
+
+function loadFunctionsManifestEndpoints(flagValue?: string): {
+  endpointNames: string[];
+  eventTriggerEndpoints: string[];
+  auditModelRevisionEventType: string | null;
+  auditModelNodeRevisionEventType: string | null;
+} {
+  const functionsDir = path.resolve(__dirname, "../..");
+  const env = { ...process.env };
+  if (flagValue === undefined) {
+    delete env.ENABLE_EVENTARC_AUDIT_TRIGGERS;
+  } else {
+    env.ENABLE_EVENTARC_AUDIT_TRIGGERS = flagValue;
+  }
+  const loaderPath = path.join(
+    functionsDir,
+    "node_modules",
+    "firebase-functions",
+    "lib",
+    "runtime",
+    "loader.js"
+  );
+  const script = [
+    "const loader = require(process.argv[2]);",
+    "loader.loadStack(process.argv[1]).then((stack) => {",
+    "  const endpoints = stack.endpoints || {};",
+    "  const endpointNames = Object.keys(endpoints).sort();",
+    "  const eventTriggerEndpoints = endpointNames.filter((k) => Boolean(endpoints[k] && endpoints[k].eventTrigger));",
+    "  const auditModelRevisionEventType = endpoints.auditModelRevision?.eventTrigger?.eventType ?? null;",
+    "  const auditModelNodeRevisionEventType = endpoints.auditModelNodeRevision?.eventTrigger?.eventType ?? null;",
+    "  process.stdout.write(JSON.stringify({ endpointNames, eventTriggerEndpoints, auditModelRevisionEventType, auditModelNodeRevisionEventType }));",
+    "}).catch((err) => { console.error(err); process.exit(1); });"
+  ].join(" ");
+  const out = execFileSync(process.execPath, ["-e", script, functionsDir, loaderPath], {
+    cwd: functionsDir,
+    env,
+    encoding: "utf8"
+  });
+  return JSON.parse(out) as {
+    endpointNames: string[];
+    eventTriggerEndpoints: string[];
+    auditModelRevisionEventType: string | null;
+    auditModelNodeRevisionEventType: string | null;
+  };
+}
+
+test("todo580: isEventarcAuditTriggersEnabled only enables when ENABLE_EVENTARC_AUDIT_TRIGGERS === 'true'", () => {
+  assert.equal(isEventarcAuditTriggersEnabled({}), false);
+  assert.equal(isEventarcAuditTriggersEnabled({ ENABLE_EVENTARC_AUDIT_TRIGGERS: "false" }), false);
+  assert.equal(isEventarcAuditTriggersEnabled({ ENABLE_EVENTARC_AUDIT_TRIGGERS: "1" }), false);
+  assert.equal(isEventarcAuditTriggersEnabled({ ENABLE_EVENTARC_AUDIT_TRIGGERS: "TRUE" }), false);
+  assert.equal(isEventarcAuditTriggersEnabled({ ENABLE_EVENTARC_AUDIT_TRIGGERS: "true" }), true);
+});
+
+test("todo580: functions manifest omits Eventarc Firestore audit triggers by default and exposes zero eventTrigger endpoints", () => {
+  for (const flagValue of [undefined, "false"]) {
+    const manifest = loadFunctionsManifestEndpoints(flagValue);
+    assert.equal(manifest.endpointNames.includes("auditModelRevision"), false);
+    assert.equal(manifest.endpointNames.includes("auditModelNodeRevision"), false);
+    assert.deepEqual(manifest.eventTriggerEndpoints, []);
+    assert.equal(manifest.auditModelRevisionEventType, null);
+    assert.equal(manifest.auditModelNodeRevisionEventType, null);
+    assert.equal(manifest.endpointNames.includes("listOrgAuditLogs"), true);
+    assert.equal(manifest.endpointNames.includes("verifyOrgAuditChain"), true);
+  }
+});
+
+test("todo580: functions manifest registers auditModelRevision and auditModelNodeRevision when ENABLE_EVENTARC_AUDIT_TRIGGERS=true", () => {
+  const manifest = loadFunctionsManifestEndpoints("true");
+  assert.equal(manifest.endpointNames.includes("auditModelRevision"), true);
+  assert.equal(manifest.endpointNames.includes("auditModelNodeRevision"), true);
+  assert.equal(
+    manifest.auditModelRevisionEventType,
+    "google.cloud.firestore.document.v1.written.withAuthContext"
+  );
+  assert.equal(
+    manifest.auditModelNodeRevisionEventType,
+    "google.cloud.firestore.document.v1.written.withAuthContext"
+  );
 });

@@ -99,4 +99,24 @@ describe("Production Setup Workflow & Secrets (MIPA-28)", () => {
     expect(envExample).toContain("ENABLE_OPS_PROJECTION_SECRET=false");
     expect(envExample).not.toMatch(/^ENABLE_OPS_PROJECTION_SECRET=true/m);
   });
+
+  it("gates Eventarc Firestore audit triggers behind ENABLE_EVENTARC_AUDIT_TRIGGERS (todo580)", () => {
+    const auditTriggersPath = path.resolve(
+      __dirname,
+      "../../functions/src/audit/auditTriggers.ts"
+    );
+    const auditTriggersSrc = fs.readFileSync(auditTriggersPath, "utf8");
+    expect(auditTriggersSrc).toContain("isEventarcAuditTriggersEnabled()");
+    expect(auditTriggersSrc).toMatch(
+      /auditModelRevision\s*=\s*isEventarcAuditTriggersEnabled\(\)\s*\?\s*onDocumentWrittenWithAuthContext\(/
+    );
+    expect(auditTriggersSrc).toMatch(
+      /auditModelNodeRevision\s*=\s*isEventarcAuditTriggersEnabled\(\)\s*\?\s*onDocumentWrittenWithAuthContext\(/
+    );
+
+    const envExamplePath = path.resolve(__dirname, "../../functions/.env.example");
+    const envExample = fs.readFileSync(envExamplePath, "utf8");
+    expect(envExample).toContain("ENABLE_EVENTARC_AUDIT_TRIGGERS=false");
+    expect(envExample).not.toMatch(/^ENABLE_EVENTARC_AUDIT_TRIGGERS=true/m);
+  });
 });
