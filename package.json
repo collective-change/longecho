@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest",
     "test:e2e": "playwright test",
+    "test:smoke:funnel": "playwright test test/e2e/launch-funnel-smoke.spec.js --project=chromium",
     "report:ai-costs": "node scripts/ai-op-cost-report.mjs",
     "postinstall": "quasar prepare"
   },
