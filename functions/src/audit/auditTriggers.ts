@@ -13,6 +13,22 @@ import {
 } from "./auditLog";
 
 export const AUDIT_TRIGGER_REGION = process.env.AUDIT_TRIGGER_REGION ?? "us-central1";
+export const EVENTARC_AUDIT_TRIGGERS_FLAG_ENV = "ENABLE_EVENTARC_AUDIT_TRIGGERS";
+
+/**
+ * Eventarc Firestore triggers (`onDocumentWrittenWithAuthContext`) require
+ * project-owner IAM bindings (`roles/iam.serviceAccountTokenCreator` for
+ * pubsub SA, plus `roles/run.invoker` and `roles/eventarc.eventReceiver` for
+ * the default compute SA). Gate registration behind an explicit opt-in env
+ * var so least-privilege CI deploys succeed until those IAM bindings are
+ * provisioned. Callable audit logs (`listOrgAuditLogs`, `verifyOrgAuditChain`,
+ * and server-side role/membership hooks) remain deployed regardless.
+ */
+export function isEventarcAuditTriggersEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env[EVENTARC_AUDIT_TRIGGERS_FLAG_ENV] === "true";
+}
 
 export type RevisionOp = "create" | "update" | "delete";
 
@@ -253,50 +269,54 @@ export async function handleModelNodeDocumentWrite(
 }
 
 /** Firestore trigger auditing every create/update/delete on `models/{modelId}`. */
-export const auditModelRevision = onDocumentWrittenWithAuthContext(
-  { document: "models/{modelId}", region: AUDIT_TRIGGER_REGION },
-  async (event) => {
-    return runWithContext({ traceId: event.id, action: "auditModelRevision" }, async () => {
-      const beforeData = event.data?.before?.exists
-        ? (event.data.before.data() as Record<string, unknown>)
-        : null;
-      const afterData = event.data?.after?.exists
-        ? (event.data.after.data() as Record<string, unknown>)
-        : null;
-      return handleModelDocumentWrite(getFirestore(), {
-        eventId: event.id,
-        modelId: event.params.modelId,
-        beforeData,
-        afterData,
-        authId: event.authId,
-        authType: event.authType,
-        timestamp: event.time
-      });
-    });
-  }
-);
+export const auditModelRevision = isEventarcAuditTriggersEnabled()
+  ? onDocumentWrittenWithAuthContext(
+      { document: "models/{modelId}", region: AUDIT_TRIGGER_REGION },
+      async (event) => {
+        return runWithContext({ traceId: event.id, action: "auditModelRevision" }, async () => {
+          const beforeData = event.data?.before?.exists
+            ? (event.data.before.data() as Record<string, unknown>)
+            : null;
+          const afterData = event.data?.after?.exists
+            ? (event.data.after.data() as Record<string, unknown>)
+            : null;
+          return handleModelDocumentWrite(getFirestore(), {
+            eventId: event.id,
+            modelId: event.params.modelId,
+            beforeData,
+            afterData,
+            authId: event.authId,
+            authType: event.authType,
+            timestamp: event.time
+          });
+        });
+      }
+    )
+  : undefined;
 
 /** Firestore trigger auditing every create/update/delete on `models/{modelId}/nodes/{nodeId}`. */
-export const auditModelNodeRevision = onDocumentWrittenWithAuthContext(
-  { document: "models/{modelId}/nodes/{nodeId}", region: AUDIT_TRIGGER_REGION },
-  async (event) => {
-    return runWithContext({ traceId: event.id, action: "auditModelNodeRevision" }, async () => {
-      const beforeData = event.data?.before?.exists
-        ? (event.data.before.data() as Record<string, unknown>)
-        : null;
-      const afterData = event.data?.after?.exists
-        ? (event.data.after.data() as Record<string, unknown>)
-        : null;
-      return handleModelNodeDocumentWrite(getFirestore(), {
-        eventId: event.id,
-        modelId: event.params.modelId,
-        nodeId: event.params.nodeId,
-        beforeData,
-        afterData,
-        authId: event.authId,
-        authType: event.authType,
-        timestamp: event.time
-      });
-    });
-  }
-);
+export const auditModelNodeRevision = isEventarcAuditTriggersEnabled()
+  ? onDocumentWrittenWithAuthContext(
+      { document: "models/{modelId}/nodes/{nodeId}", region: AUDIT_TRIGGER_REGION },
+      async (event) => {
+        return runWithContext({ traceId: event.id, action: "auditModelNodeRevision" }, async () => {
+          const beforeData = event.data?.before?.exists
+            ? (event.data.before.data() as Record<string, unknown>)
+            : null;
+          const afterData = event.data?.after?.exists
+            ? (event.data.after.data() as Record<string, unknown>)
+            : null;
+          return handleModelNodeDocumentWrite(getFirestore(), {
+            eventId: event.id,
+            modelId: event.params.modelId,
+            nodeId: event.params.nodeId,
+            beforeData,
+            afterData,
+            authId: event.authId,
+            authType: event.authType,
+            timestamp: event.time
+          });
+        });
+      }
+    )
+  : undefined;
