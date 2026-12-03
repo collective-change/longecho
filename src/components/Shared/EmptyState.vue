@@ -97,8 +97,12 @@ export default {
   width: 84px;
   height: 84px;
   border-radius: 50%;
-  background: linear-gradient(135deg, rgba(70, 130, 180, 0.12) 0%, rgba(38, 166, 154, 0.1) 100%);
-  border: 1px solid rgba(70, 130, 180, 0.15);
+  background: linear-gradient(
+    135deg,
+    rgba(var(--le-primary-rgb, 15, 118, 110), 0.12) 0%,
+    rgba(var(--le-primary-rgb, 15, 118, 110), 0.06) 100%
+  );
+  border: 1px solid rgba(var(--le-primary-rgb, 15, 118, 110), 0.18);
 }
 .max-w-sm {
   max-width: 420px;

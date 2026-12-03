@@ -6,6 +6,7 @@
 import { pickActions } from "@/store/pinia-helpers";
 import { useSettingsStore } from "@/store/store-settings";
 import { useAuthStore } from "@/store/store-auth";
+import { initStoredTheme } from "@/utils/themeManager";
 
 export default {
   methods: {
@@ -13,6 +14,7 @@ export default {
     ...pickActions(useAuthStore, ["handleAuthStateChange"]),
   },
   mounted() {
+    initStoredTheme(this.$q);
     this.getSettings();
     this.handleAuthStateChange();
   },

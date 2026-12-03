@@ -1678,5 +1678,9 @@ export default {
   "actionsMatrixHoursUnit": "時間",
   "actionsMatrixSroi": "SROI",
   "actionsMatrixBlocksCount": "ブロック中 {count}",
-  "actionsMatrixBlockedByCount": "依存先 {count}"
+  "actionsMatrixBlockedByCount": "依存先 {count}",
+  "themeToggleLight": "ライトモードに切り替え",
+  "themeToggleDark": "ダークモードに切り替え",
+  "themeLightLabel": "ライト",
+  "themeDarkLabel": "ダーク"
 };

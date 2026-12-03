@@ -2089,5 +2089,11 @@ export default {
   actionsMatrixHoursUnit: "小時",
   actionsMatrixSroi: "SROI",
   actionsMatrixBlocksCount: "前置阻擋 {count} 項",
-  actionsMatrixBlockedByCount: "受阻於 {count} 項"
+  actionsMatrixBlockedByCount: "受阻於 {count} 項",
+
+  // Global Design System & Theme Toggle (todo572)
+  themeToggleLight: "切換至淺色模式",
+  themeToggleDark: "切換至深色模式",
+  themeLightLabel: "淺色",
+  themeDarkLabel: "深色"
 };

@@ -1678,5 +1678,9 @@ export default {
   "actionsMatrixHoursUnit": "h",
   "actionsMatrixSroi": "SROI",
   "actionsMatrixBlocksCount": "Bloquea {count}",
-  "actionsMatrixBlockedByCount": "Bloqueado por {count}"
+  "actionsMatrixBlockedByCount": "Bloqueado por {count}",
+  "themeToggleLight": "Cambiar a modo claro",
+  "themeToggleDark": "Cambiar a modo oscuro",
+  "themeLightLabel": "Claro",
+  "themeDarkLabel": "Oscuro"
 };
