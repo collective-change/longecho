@@ -38,7 +38,8 @@ export const FLAG_DEFINITIONS = {
   landingPageZenRedesign: { enabled: true, default: true },
   actionsMatrixRedesign: { enabled: true, default: true },
   globalDesignSystemZen: { enabled: true, default: true },
-  opsClockDeltaProjection: { enabled: true, default: true }
+  opsClockDeltaProjection: { enabled: true, default: true },
+  launchFunnelSmokeV2: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
