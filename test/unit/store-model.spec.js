@@ -551,6 +551,121 @@ describe("store-model characterization (current behavior)", () => {
       await flushMicrotasks();
       expect(mockShowErrorMessage).toHaveBeenCalledWith("Error deleting node", "deleteDoc failed");
     });
+
+    it("updateNode overwrites stale sysFormula on mixed edits, clears empty formulas, and auto-links newly referenced factors", async () => {
+      const store = makeTestStore({
+        currentModel: { id: "m1", currency: "USD", roleNodes: {} },
+        nodes: [
+          { id: "n_a", name: "Alpha", symbol: "alpha", influencers: [], influencees: [] },
+          { id: "n_b", name: "Beta", symbol: "beta", influencers: [], influencees: [] },
+          {
+            id: "n_target",
+            name: "Target",
+            symbol: "target",
+            symbolFormula: "$n_a * 2",
+            sysFormula: "$n_a * 2",
+            influencers: ["n_a"],
+            influencees: []
+          }
+        ]
+      });
+
+      // Mixed edit: existing $n_a plus newly typed bare short name beta
+      await store.updateNode({
+        modelId: "m1",
+        updates: {
+          id: "n_target",
+          symbolFormula: "$n_a + beta",
+          sysFormula: "$n_a * 2" // stale sysFormula should be overwritten
+        }
+      });
+      await flushMicrotasks();
+
+      expect(setDocCalls[0].data.sysFormula).toBe("$n_a + $n_b");
+      expect(setDocCalls[0].data.influencers).toEqual(["n_a", "n_b"]);
+      expect(setDocCalls[0].data.blockingInfluencers).toEqual(["n_a", "n_b"]);
+      expect(setDocCalls[0].data.unusedInfluencers).toEqual([]);
+      expect(setDocCalls[0].data.isSelfBlocking).toBe(false);
+      // Newly auto-linked n_b dispatches addLink for reciprocal influencees
+      expect(batchInstances).toHaveLength(1);
+
+      // Clearing symbolFormula clears sysFormula
+      setDocCalls = [];
+      await store.updateNode({
+        modelId: "m1",
+        updates: {
+          id: "n_target",
+          symbolFormula: "",
+          sysFormula: "$n_a + $n_b"
+        }
+      });
+      await flushMicrotasks();
+      expect(setDocCalls[0].data.sysFormula).toBe("");
+      expect(setDocCalls[0].data.blockingInfluencers).toEqual([]);
+    });
+
+    it("addNode resolves external and self-referencing formulas on creation", async () => {
+      const store = makeTestStore({
+        currentModel: { id: "m1", currency: "USD", roleNodes: {} },
+        nodes: [
+          { id: "n_in", name: "Inflow", symbol: "inflow", influencers: [], influencees: [] }
+        ]
+      });
+
+      // Simulate AddNode.vue creating a node with delay(selfSymbol, dt, 0) + inflow
+      const createdId = await store.addNode({
+        modelId: "m1",
+        node: {
+          name: "Stock",
+          symbol: "stock",
+          symbolFormula: "delay(stock, dt, 0) + inflow",
+          class: "unlinked"
+        }
+      });
+      await flushMicrotasks();
+
+      expect(createdId).toBe("added_1");
+      // Initial addDoc resolves external inflow
+      expect(addDocCalls[0].data.sysFormula).toBe("delay(stock, dt, 0) + $n_in");
+      expect(addDocCalls[0].data.influencers).toEqual(["n_in"]);
+      // Post-create patch resolves self-reference using assigned docRef.id
+      const selfPatch = setDocCalls.find(c => c.ref.path === "models/m1/nodes/added_1");
+      expect(selfPatch).toBeDefined();
+      expect(selfPatch.data.sysFormula).toBe("delay($added_1, dt, 0) + $n_in");
+      expect(selfPatch.data.isSelfBlocking).toBe(false);
+      // Reciprocal link created for n_in
+      expect(batchInstances).toHaveLength(1);
+    });
+
+    it("updateNodes reconciles bulk formula updates and queues reciprocal influencees", async () => {
+      const store = makeTestStore({
+        currentModel: { id: "m1", currency: "USD", roleNodes: {} },
+        nodes: [
+          { id: "n_a", name: "Alpha", symbol: "alpha", influencers: [], influencees: [] },
+          { id: "n_b", name: "Beta", symbol: "beta", symbolFormula: "0", sysFormula: "0", influencers: [], influencees: [] }
+        ]
+      });
+
+      await store.updateNodes({
+        modelId: "m1",
+        changedNodes: [
+          {
+            id: "n_b",
+            changes: { symbolFormula: "alpha * 3" }
+          }
+        ]
+      });
+
+      expect(batchInstances).toHaveLength(1);
+      const ops = batchInstances[0].ops;
+      const nodeUpdate = ops.find(o => o.ref.id === "n_b");
+      const reciprocalUpdate = ops.find(o => o.ref.id === "n_a");
+      expect(nodeUpdate.data.sysFormula).toBe("$n_a * 3");
+      expect(nodeUpdate.data.influencers).toEqual(["n_a"]);
+      expect(nodeUpdate.data.blockingInfluencers).toEqual(["n_a"]);
+      expect(reciprocalUpdate).toBeDefined();
+      expect(reciprocalUpdate.data.influencees).toEqual({ __op: "arrayUnion", items: ["n_b"] });
+    });
   });
 
   describe("links, relax/restore, reDetermineNodeClass, node groups, batch updateNodes & getters", () => {

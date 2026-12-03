@@ -1,4 +1,5 @@
-import { parse } from "mathjs";
+import { parse, SymbolNode } from "mathjs";
+import { classifyInfluencers, getBlockingAppearances } from "./util-node-operations";
 
 export const BUILTIN_FORMULA_IDENTIFIERS = new Set([
   "delay",
@@ -472,6 +473,57 @@ function escapeRegex(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function collectCustomVariableNames(customVariables) {
+  return new Set(
+    Array.isArray(customVariables)
+      ? customVariables.map((v) => v && (v.name || v.id)).filter(Boolean)
+      : Object.keys(customVariables || {})
+  );
+}
+
+/**
+ * Collect identifier tokens from node unit labels and custom unit conversions
+ * so unit expressions like `10 runs/month` or `12 USD / tickets` are not
+ * misread as factor references.
+ *
+ * @param {Array} [allNodes]
+ * @param {Array} [customUnitConversions]
+ * @returns {Set<string>}
+ */
+export function collectModelUnitTokens(allNodes = [], customUnitConversions = []) {
+  const unitTokens = new Set();
+  const tokenRe = /[A-Za-z][A-Za-z0-9_]*/g;
+  const addTokens = (text) => {
+    if (!text) return;
+    const matches = String(text).match(tokenRe);
+    if (!matches) return;
+    for (const token of matches) {
+      unitTokens.add(token);
+    }
+  };
+
+  if (Array.isArray(allNodes)) {
+    for (const n of allNodes) {
+      if (n && n.unit) addTokens(n.unit);
+    }
+  }
+
+  if (Array.isArray(customUnitConversions)) {
+    for (const rule of customUnitConversions) {
+      if (!rule) continue;
+      if (rule.fromUnit) addTokens(rule.fromUnit);
+      if (rule.toUnit) addTokens(rule.toUnit);
+      if (Array.isArray(rule.aliases)) {
+        for (const alias of rule.aliases) {
+          addTokens(alias);
+        }
+      }
+    }
+  }
+
+  return unitTokens;
+}
+
 /**
  * Resolves a formula written with factor short names into a sysFormula with $<nodeId> references.
  * Also returns the referenced factor IDs and unlinked factors for auto-linking.
@@ -479,111 +531,214 @@ function escapeRegex(str) {
  * @param {string} formula - The human-written formula (e.g. "organisationsReachedPerStep * valueOfBetterDecision")
  * @param {Array} allNodes - All factor nodes available in the model
  * @param {Object} [currentNode] - The node being edited/saved
+ * @param {Object} [options] - Optional customVariables, customUnitConversions, preserveUnitTokensWhenDollarPresent
  * @returns {{ sysFormula: string, referencedNodeIds: string[], unlinkedSymbols: Array }}
  */
-export function toSysFormula(formula = "", allNodes = [], currentNode = null) {
+export function toSysFormula(formula = "", allNodes = [], currentNode = null, options = {}) {
   if (typeof formula !== "string" || !formula.trim()) {
     return { sysFormula: "", referencedNodeIds: [], unlinkedSymbols: [] };
   }
 
+  const trimmedFormula = formula.trim();
   const nodes = Array.isArray(allNodes) ? allNodes : [];
-  const currentNodeId = currentNode?.id || null;
+  const existingSelf = currentNode?.id
+    ? nodes.find((n) => n && n.id === currentNode.id)
+    : null;
+  const resolvedSelf = currentNode
+    ? {
+        ...(existingSelf || {}),
+        ...Object.fromEntries(
+          Object.entries(currentNode).filter(([, v]) => v !== undefined)
+        )
+      }
+    : null;
+
+  const currentNodeId = resolvedSelf?.id || null;
   const currentInfluencers = new Set(
-    Array.isArray(currentNode?.influencers) ? currentNode.influencers : []
+    Array.isArray(resolvedSelf?.influencers) ? resolvedSelf.influencers : []
   );
 
   // Gather candidate factor mappings
   const potentials = [];
+  const potentialBySymbol = new Map();
+  const nodeById = new Map();
   const seenIds = new Set();
 
-  if (currentNode && (currentNode.symbol || currentNode.name)) {
-    potentials.push({
-      id: currentNode.id,
-      symbol: currentNode.symbol || currentNode.name,
-      name: currentNode.name,
-      isSelf: true
-    });
-    seenIds.add(currentNode.id);
+  if (resolvedSelf && resolvedSelf.id) {
+    seenIds.add(resolvedSelf.id);
+    nodeById.set(resolvedSelf.id, resolvedSelf);
+    if (resolvedSelf.symbol) {
+      const selfEntry = {
+        id: resolvedSelf.id,
+        symbol: resolvedSelf.symbol,
+        name: resolvedSelf.name || resolvedSelf.symbol,
+        isSelf: true
+      };
+      potentials.push(selfEntry);
+      potentialBySymbol.set(resolvedSelf.symbol, selfEntry);
+    }
   }
 
   for (const n of nodes) {
-    if (!n || !n.id || seenIds.has(n.id)) continue;
+    if (!n || !n.id) continue;
+    if (!nodeById.has(n.id)) nodeById.set(n.id, n);
+    if (seenIds.has(n.id)) continue;
     seenIds.add(n.id);
     if (n.symbol) {
-      potentials.push({
+      const entry = {
         id: n.id,
         symbol: n.symbol,
         name: n.name || n.symbol,
         isSelf: false
-      });
+      };
+      potentials.push(entry);
+      if (!potentialBySymbol.has(n.symbol)) {
+        potentialBySymbol.set(n.symbol, entry);
+      }
     }
   }
 
-  // Sort candidate factors by symbol length descending to prevent partial substring matches
+  // Sort candidate factors by symbol length descending for regex fallback
   potentials.sort((a, b) => (b.symbol || "").length - (a.symbol || "").length);
 
-  // Parse with mathjs if possible to identify symbols
+  const customVarNames = collectCustomVariableNames(options.customVariables);
+  const unitTokens = collectModelUnitTokens(nodes, options.customUnitConversions);
+  const preserveUnitsWithDollar = Boolean(
+    options.preserveUnitTokensWhenDollarPresent && trimmedFormula.includes("$")
+  );
+
+  const referencedNodeIdsSet = new Set();
+  const unlinkedMap = new Map();
+
+  const recordExternalRef = (nodeId, fallbackSymbol = "") => {
+    if (!nodeId || nodeId === currentNodeId) return;
+    const targetNode = nodeById.get(nodeId);
+    if (!targetNode) return;
+    referencedNodeIdsSet.add(nodeId);
+    if (!currentInfluencers.has(nodeId) && !unlinkedMap.has(nodeId)) {
+      unlinkedMap.set(nodeId, {
+        symbol: targetNode.symbol || fallbackSymbol || "$" + nodeId,
+        nodeId,
+        name: targetNode.name || targetNode.symbol || nodeId
+      });
+    }
+  };
+
   let ast;
   try {
-    ast = parse(formula.trim());
-  } catch (e) {
+    ast = parse(trimmedFormula);
+  } catch {
     ast = null;
   }
 
-  // Find used symbols from AST if available
-  const usedSymbolsSet = new Set();
+  let sysFormula;
   if (ast) {
-    ast.traverse((node, path, parent) => {
-      if (node.isSymbolNode && !(parent && parent.isFunctionNode && path === "fn")) {
-        if (!BUILTIN_FORMULA_IDENTIFIERS.has(node.name)) {
-          usedSymbolsSet.add(node.name);
-        }
+    const transformedAst = ast.transform((node, path, parent) => {
+      if (!node || !node.isSymbolNode) return node;
+      // Preserve function callee names (e.g. min, max, delay)
+      if (parent && parent.isFunctionNode && path === "fn") return node;
+
+      const sym = node.name;
+      if (BUILTIN_FORMULA_IDENTIFIERS.has(sym) || customVarNames.has(sym)) {
+        return node;
       }
+
+      if (sym.startsWith("$")) {
+        const ref = sym.slice(1);
+        if (
+          resolvedSelf &&
+          resolvedSelf.id &&
+          (ref === resolvedSelf.id || (resolvedSelf.symbol && ref === resolvedSelf.symbol))
+        ) {
+          return new SymbolNode("$" + resolvedSelf.id);
+        }
+        if (nodeById.has(ref)) {
+          recordExternalRef(ref, sym);
+          return node;
+        }
+        if (potentialBySymbol.has(ref)) {
+          const p = potentialBySymbol.get(ref);
+          if (!p.isSelf) recordExternalRef(p.id, p.symbol);
+          return new SymbolNode("$" + p.id);
+        }
+        return node;
+      }
+
+      const isImplicitUnitAfterNumber = Boolean(
+        parent &&
+          parent.isOperatorNode &&
+          parent.implicit &&
+          parent.op === "*" &&
+          parent.args[1] === node &&
+          parent.args[0]?.isConstantNode
+      );
+      if (unitTokens.has(sym) && (isImplicitUnitAfterNumber || preserveUnitsWithDollar)) {
+        return node;
+      }
+
+      if (potentialBySymbol.has(sym)) {
+        const p = potentialBySymbol.get(sym);
+        if (!p.isSelf) recordExternalRef(p.id, p.symbol);
+        return new SymbolNode("$" + p.id);
+      }
+
+      return node;
     });
-  }
 
-  let sysFormula = ast ? ast.toString() : formula.trim();
-  const referencedNodeIdsSet = new Set();
-  const unlinkedSymbols = [];
+    sysFormula = transformedAst.toString();
+  } else {
+    // Fallback regex path for non-ASCII identifiers (e.g. CJK) or incomplete syntax
+    sysFormula = trimmedFormula;
+    for (const p of potentials) {
+      if (!p.symbol || customVarNames.has(p.symbol)) continue;
+      const escaped = escapeRegex(p.symbol);
 
-  for (const p of potentials) {
-    if (!p.symbol) continue;
-    const isUsedInAst = usedSymbolsSet.size > 0 ? usedSymbolsSet.has(p.symbol) : true;
-    const regex = new RegExp(
-      `(?<![\\$\\p{L}\\p{N}_])${escapeRegex(p.symbol)}(?![\\p{L}\\p{N}_])`,
-      "gu"
-    );
+      const dollarRegex = new RegExp(
+        `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|\\$${escaped}(?![\\p{L}\\p{N}_])`,
+        "gu"
+      );
+      sysFormula = sysFormula.replace(dollarRegex, (match) => {
+        if (match.startsWith('"') || match.startsWith("'")) return match;
+        if (!p.isSelf) recordExternalRef(p.id, p.symbol);
+        return "$" + p.id;
+      });
 
-    if (regex.test(sysFormula) && isUsedInAst) {
-      sysFormula = sysFormula.replace(regex, () => "$" + p.id);
-      if (!p.isSelf) {
-        referencedNodeIdsSet.add(p.id);
-        if (!currentInfluencers.has(p.id)) {
-          unlinkedSymbols.push({
-            symbol: p.symbol,
-            nodeId: p.id,
-            name: p.name
-          });
-        }
+      if (preserveUnitsWithDollar && unitTokens.has(p.symbol)) {
+        continue;
       }
+
+      const bareRegex = new RegExp(
+        `"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|(?<![\\$\\p{L}\\p{N}_])${escaped}(?![\\p{L}\\p{N}_]|\\s*\\()`,
+        "gu"
+      );
+      sysFormula = sysFormula.replace(bareRegex, (match) => {
+        if (match.startsWith('"') || match.startsWith("'")) return match;
+        if (!p.isSelf) recordExternalRef(p.id, p.symbol);
+        return "$" + p.id;
+      });
     }
-  }
 
-  // Also collect any existing $<id> or $<symbol> references
-  const dollarMatches = sysFormula.match(/\$([a-zA-Z0-9_-]+)/g);
-  if (dollarMatches) {
-    dollarMatches.forEach(m => {
-      const ref = m.substring(1);
-      const nodeById = nodes.find(n => n.id === ref);
-      if (nodeById && nodeById.id !== currentNodeId) {
-        referencedNodeIdsSet.add(nodeById.id);
-      } else {
-        const nodeBySymbol = nodes.find(n => n.symbol === ref);
-        if (nodeBySymbol && nodeBySymbol.id !== currentNodeId) {
-          referencedNodeIdsSet.add(nodeBySymbol.id);
-          sysFormula = sysFormula.replace(new RegExp(`\\$${escapeRegex(ref)}(?![\\p{L}\\p{N}_])`, "gu"), "$" + nodeBySymbol.id);
-        }
+    // Collect any remaining $<id> or $<symbol> references outside quotes
+    const dollarScanRe = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\$([a-zA-Z0-9_-]+)/gu;
+    sysFormula = sysFormula.replace(dollarScanRe, (match, ref) => {
+      if (match.startsWith('"') || match.startsWith("'")) return match;
+      if (
+        resolvedSelf &&
+        resolvedSelf.id &&
+        (ref === resolvedSelf.id || (resolvedSelf.symbol && ref === resolvedSelf.symbol))
+      ) {
+        return "$" + resolvedSelf.id;
       }
+      if (nodeById.has(ref)) {
+        recordExternalRef(ref, "$" + ref);
+        return match;
+      }
+      if (potentialBySymbol.has(ref)) {
+        const p = potentialBySymbol.get(ref);
+        if (!p.isSelf) recordExternalRef(p.id, p.symbol);
+        return "$" + p.id;
+      }
+      return match;
     });
   }
 
@@ -592,6 +747,133 @@ export function toSysFormula(formula = "", allNodes = [], currentNode = null) {
   return {
     sysFormula,
     referencedNodeIds: Array.from(referencedNodeIdsSet),
+    unlinkedSymbols: Array.from(unlinkedMap.values())
+  };
+}
+
+/**
+ * Reconciles a single node's sysFormula, influencers, blocking/unused classification,
+ * and self-blocking state deterministically from its formula and model context.
+ *
+ * @param {Object} node
+ * @param {Array} [allNodes]
+ * @param {Object} [options]
+ * @returns {{ sysFormula: string, referencedNodeIds: string[], newlyLinkedIds: string[], influencers: string[], blockingInfluencers: string[], unusedInfluencers: string[], isSelfBlocking: boolean, unlinkedSymbols: Array }}
+ */
+export function reconcileNodeFormula(node, allNodes = [], options = {}) {
+  let sourceFormula = "";
+  if (typeof node?.symbolFormula === "string") {
+    sourceFormula = node.symbolFormula;
+  } else if (typeof node?.formula === "string") {
+    sourceFormula = node.formula;
+  } else if (typeof node?.sysFormula === "string") {
+    sourceFormula = node.sysFormula;
+  }
+
+  const { sysFormula, referencedNodeIds, unlinkedSymbols } = toSysFormula(
+    sourceFormula,
+    allNodes,
+    node,
+    options
+  );
+
+  const currentId = node?.id || null;
+  const existingInfluencers = Array.isArray(node?.influencers) ? node.influencers : [];
+  const influencers = [];
+  const seenInf = new Set();
+
+  for (const id of existingInfluencers) {
+    if (id && id !== currentId && !seenInf.has(id)) {
+      seenInf.add(id);
+      influencers.push(id);
+    }
+  }
+
+  const newlyLinkedIds = [];
+  for (const refId of referencedNodeIds) {
+    if (refId && refId !== currentId && !seenInf.has(refId)) {
+      seenInf.add(refId);
+      influencers.push(refId);
+      newlyLinkedIds.push(refId);
+    }
+  }
+
+  const classified = classifyInfluencers({
+    thisNode: {
+      ...(node || {}),
+      sysFormula,
+      influencers
+    }
+  });
+  const isSelfBlocking = Boolean(
+    currentId && getBlockingAppearances(sysFormula, currentId) > 0
+  );
+
+  return {
+    sysFormula,
+    referencedNodeIds,
+    newlyLinkedIds,
+    influencers,
+    blockingInfluencers: classified.blocking,
+    unusedInfluencers: classified.unused,
+    isSelfBlocking,
     unlinkedSymbols
   };
+}
+
+/**
+ * Deterministically reconciles sysFormula, influencers, reciprocal influencees,
+ * blocking/unused classifications, and optionally node class across a full model node list.
+ *
+ * @param {Array} [nodes]
+ * @param {Object} [options]
+ * @returns {Array}
+ */
+export function reconcileModelFormulas(nodes = [], options = {}) {
+  if (!Array.isArray(nodes)) return [];
+
+  const cloned = nodes.map((n) => ({
+    ...n,
+    influencers: Array.isArray(n?.influencers) ? [...n.influencers] : [],
+    influencees: Array.isArray(n?.influencees) ? [...n.influencees] : []
+  }));
+
+  // Pass 1: reconcile each node's sysFormula, influencers, and classifications
+  for (const node of cloned) {
+    const reconciled = reconcileNodeFormula(node, cloned, options);
+    node.sysFormula = reconciled.sysFormula;
+    node.influencers = reconciled.influencers;
+    node.blockingInfluencers = reconciled.blockingInfluencers;
+    node.unusedInfluencers = reconciled.unusedInfluencers;
+    node.isSelfBlocking = reconciled.isSelfBlocking;
+  }
+
+  // Pass 2: build reciprocal influencees and optionally recompute node class
+  const influenceesMap = new Map();
+  for (const node of cloned) {
+    if (!node.id) continue;
+    influenceesMap.set(node.id, new Set(node.influencees.filter((id) => id && id !== node.id)));
+  }
+  for (const node of cloned) {
+    if (!node.id) continue;
+    for (const infId of node.influencers) {
+      if (infId && infId !== node.id && influenceesMap.has(infId)) {
+        influenceesMap.get(infId).add(node.id);
+      }
+    }
+  }
+  for (const node of cloned) {
+    if (!node.id) continue;
+    node.influencees = Array.from(influenceesMap.get(node.id));
+    if (options.recomputeClass) {
+      const hasInf = node.influencers.length > 0;
+      const hasInfe = node.influencees.length > 0;
+      if (hasInf && hasInfe) node.class = "state";
+      else if (hasInf) node.class = "output";
+      else if (hasInfe) node.class = "input";
+      else node.class = "unlinked";
+    }
+  }
+
+  return cloned;
 }

@@ -162,4 +162,93 @@ describe("MIPA-8 Formula Short Names & Auto-Linking Regression", () => {
     expect(mismatchError.errorMessage).toContain('Expected unit: "USD"');
     expect(mismatchError.errorMessage).toContain('Calculated result: "5000"');
   });
+
+  it("calculates mixed $<id> + bare short name formulas without error (todo583)", async () => {
+    const a = node("node_a", "10", { symbol: "rate", name: "Rate" });
+    const b = node("node_b", "5", { symbol: "multiplier", name: "Multiplier" });
+    const c = node("node_c", "$node_a * multiplier", {
+      symbol: "total",
+      name: "Total",
+      symbolFormula: "$node_a * multiplier"
+    });
+
+    const { results, error } = await runCalc(message([a, b, c], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_c"]).toEqual([50, 50, 50, 50, 50]);
+  });
+
+  it("calculates template-style self-reference plus multiple bare short names stored verbatim", async () => {
+    const inbound = node("node_in", "100", { symbol: "inboundShipments", name: "Inbound" });
+    const out = node("node_out", "25", { symbol: "rationsDistributed", name: "Out" });
+    const stock = node("node_stock", "delay(suppliesStock, dt, 100) + inboundShipments - rationsDistributed", {
+      symbol: "suppliesStock",
+      name: "Supplies Stock"
+    });
+
+    const { results, error } = await runCalc(
+      message([stock, inbound, out], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_stock"]).toEqual([175, 250, 325, 400, 475]);
+  });
+
+  it("calculates when symbolFormula names a factor and sysFormula was saved empty", async () => {
+    const a = node("node_a", "20", { symbol: "baseUnits", name: "Base Units" });
+    const b = node("node_b", "", {
+      symbol: "scaledUnits",
+      name: "Scaled Units",
+      symbolFormula: "baseUnits * 3"
+    });
+
+    const { results, error } = await runCalc(message([b, a], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_b"]).toEqual([60, 60, 60, 60, 60]);
+  });
+
+  it("calculates delayed feedback loops written with bare short names without false circular dependency errors", async () => {
+    const b = node("node_b", "a * 2", { symbol: "b", name: "B" });
+    const a = node("node_a", "delay(b, dt, 10) + 1", { symbol: "a", name: "A" });
+
+    const { results, error } = await runCalc(message([b, a], { calculationType: "baseline" }));
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    // Step 0: a = 10 + 1 = 11, b = 22
+    // Step 1: a = 22 + 1 = 23, b = 46
+    expect(baseline.nodesValues["node_a"]).toEqual([11, 23, 47, 95, 191]);
+    expect(baseline.nodesValues["node_b"]).toEqual([22, 46, 94, 190, 382]);
+  });
+
+  it("derives blocking dependencies when $<id> nodes arrive in reverse order without blockingInfluencers", async () => {
+    const downstream = node("node_down", "$node_up + 5", {
+      symbol: "down",
+      name: "Down",
+      blockingInfluencers: []
+    });
+    const upstream = node("node_up", "10", {
+      symbol: "up",
+      name: "Up",
+      blockingInfluencers: []
+    });
+
+    const { results, error } = await runCalc(
+      message([downstream, upstream], { calculationType: "baseline" })
+    );
+    expect(error).toBeUndefined();
+    const baseline = results.find((r) => r.resultsType === "baseline");
+    expect(baseline.nodesValues["node_down"]).toEqual([15, 15, 15, 15, 15]);
+  });
+
+  it("detects direct self-cycle without delay() as a Circular dependency", async () => {
+    const selfCycle = node("node_self", "selfFactor + 1", {
+      symbol: "selfFactor",
+      name: "Self Factor"
+    });
+
+    const { error } = await runCalc(message([selfCycle], { calculationType: "baseline" }));
+    expect(error).toBeDefined();
+    expect(error.errorType).toBe("Circular dependency detected");
+  });
 });

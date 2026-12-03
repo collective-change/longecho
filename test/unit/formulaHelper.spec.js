@@ -5,8 +5,11 @@ import {
   getFactorSuggestions,
   insertSnippetIntoFormula,
   toSysFormula,
+  reconcileNodeFormula,
+  reconcileModelFormulas,
   getInvalidFormulaCharacters
 } from "@/utils/formulaHelper";
+import { classifyInfluencers } from "@/utils/util-node-operations";
 
 describe("Formula Helper Utilities for Model Builders", () => {
   const mockNodes = [
@@ -387,6 +390,182 @@ describe("Formula Helper Utilities for Model Builders", () => {
 
       expect(result.sysFormula).toBe("$node_zh_1 * 10");
       expect(result.referencedNodeIds).toContain("node_zh_1");
+    });
+
+    it("resolves $ownSymbol self-references to $<selfId> without self-linking", () => {
+      const result = toSysFormula("delay($mealsServed, dt, 0) + volunteers", mockNodes, {
+        id: "node_meals",
+        symbol: "mealsServed",
+        influencers: []
+      });
+
+      expect(result.sysFormula).toBe("delay($node_meals, dt, 0) + $node_volunteers");
+      expect(result.referencedNodeIds).toEqual(["node_volunteers"]);
+      expect(result.referencedNodeIds).not.toContain("node_meals");
+      expect(result.unlinkedSymbols.map(u => u.nodeId)).toEqual(["node_volunteers"]);
+    });
+
+    it("resolves self-references accurately even when currentNode is partial (missing symbol)", () => {
+      const result = toSysFormula("delay(mealsServed, dt, 0) + volunteers", mockNodes, {
+        id: "node_meals"
+      });
+
+      expect(result.sysFormula).toBe("delay($node_meals, dt, 0) + $node_volunteers");
+      expect(result.referencedNodeIds).toEqual(["node_volunteers"]);
+      expect(result.referencedNodeIds).not.toContain("node_meals");
+    });
+
+    it("resolves mixed $<nodeId> and bare short-name formulas", () => {
+      const result = toSysFormula("$node_volunteers * costPerMeal", mockNodes, {
+        id: "node_meals",
+        symbol: "mealsServed",
+        influencers: ["node_volunteers"]
+      });
+
+      expect(result.sysFormula).toBe("$node_volunteers * $node_food_cost");
+      expect(result.referencedNodeIds).toEqual(expect.arrayContaining(["node_volunteers", "node_food_cost"]));
+      expect(result.unlinkedSymbols.map(u => u.nodeId)).toEqual(["node_food_cost"]);
+    });
+
+    it("reports unlinked $<nodeId> references in unlinkedSymbols", () => {
+      const result = toSysFormula("$node_food_cost * 2", mockNodes, {
+        id: "node_meals",
+        symbol: "mealsServed",
+        influencers: ["node_volunteers"]
+      });
+
+      expect(result.sysFormula).toBe("$node_food_cost * 2");
+      expect(result.referencedNodeIds).toEqual(["node_food_cost"]);
+      expect(result.unlinkedSymbols).toEqual([
+        { symbol: "costPerMeal", nodeId: "node_food_cost", name: "Cost Per Meal" }
+      ]);
+    });
+
+    it("preserves unit tokens in unit expressions without corrupting them into factor IDs", () => {
+      const unitNodes = [
+        { id: "n_runs", symbol: "runs", name: "Runs", unit: "runs/month" },
+        { id: "n_tickets", symbol: "tickets", name: "Tickets", unit: "tickets" }
+      ];
+
+      const implicitRes = toSysFormula("delay($n_runs, dt, best_guess) + 10 runs/month", unitNodes, {
+        id: "n_runs",
+        symbol: "runs",
+        unit: "runs/month"
+      });
+      expect(implicitRes.sysFormula).toBe("delay($n_runs, dt, best_guess) + 10 runs / month");
+
+      const preservedRes = toSysFormula(
+        "$n_tickets * 12 USD / tickets",
+        unitNodes,
+        { id: "n_cost", symbol: "ticketCost", unit: "USD" },
+        { preserveUnitTokensWhenDollarPresent: true }
+      );
+      expect(preservedRes.sysFormula).toBe("$n_tickets * 12 USD / tickets");
+      expect(preservedRes.referencedNodeIds).toEqual(["n_tickets"]);
+    });
+
+    it("preserves custom variables and string literals without rewriting them", () => {
+      const nodesWithShadow = [
+        ...mockNodes,
+        { id: "node_tax", symbol: "taxRate", name: "Tax Rate", unit: "" }
+      ];
+
+      const customVarRes = toSysFormula(
+        "volunteers * taxRate",
+        nodesWithShadow,
+        { id: "node_meals", symbol: "mealsServed", influencers: [] },
+        { customVariables: [{ name: "taxRate", value: 0.15 }] }
+      );
+      expect(customVarRes.sysFormula).toBe("$node_volunteers * taxRate");
+      expect(customVarRes.referencedNodeIds).toEqual(["node_volunteers"]);
+
+      const stringRes = toSysFormula('10 + "volunteers"', mockNodes, {
+        id: "node_meals",
+        symbol: "mealsServed",
+        influencers: []
+      });
+      expect(stringRes.sysFormula).toBe('10 + "volunteers"');
+      expect(stringRes.referencedNodeIds).toEqual([]);
+    });
+  });
+
+  describe("reconcileNodeFormula, reconcileModelFormulas & boundary-safe classification (todo583)", () => {
+    it("is idempotent, clears sysFormula when symbolFormula is empty, and avoids prefix collisions", () => {
+      const nodes = [
+        { id: "n1", symbol: "alpha", name: "Alpha" },
+        { id: "n10", symbol: "alphaTen", name: "Alpha Ten" },
+        { id: "n_target", symbol: "target", name: "Target", symbolFormula: "alphaTen * 2", influencers: ["n1"] }
+      ];
+
+      const first = reconcileNodeFormula(nodes[2], nodes);
+      expect(first.sysFormula).toBe("$n10 * 2");
+      expect(first.influencers).toEqual(["n1", "n10"]);
+      expect(first.blockingInfluencers).toEqual(["n10"]);
+      expect(first.unusedInfluencers).toEqual(["n1"]);
+      expect(first.isSelfBlocking).toBe(false);
+
+      // Idempotency: re-reconciling the reconciled node yields identical state
+      const second = reconcileNodeFormula(
+        {
+          ...nodes[2],
+          sysFormula: first.sysFormula,
+          influencers: first.influencers,
+          blockingInfluencers: first.blockingInfluencers,
+          unusedInfluencers: first.unusedInfluencers,
+          isSelfBlocking: first.isSelfBlocking
+        },
+        nodes
+      );
+      expect(second).toEqual({
+        ...first,
+        newlyLinkedIds: [],
+        unlinkedSymbols: []
+      });
+
+      // Clearing symbolFormula clears sysFormula
+      const cleared = reconcileNodeFormula({ id: "n_target", symbol: "target", symbolFormula: "" }, nodes);
+      expect(cleared.sysFormula).toBe("");
+      expect(cleared.blockingInfluencers).toEqual([]);
+
+      // Whitespace-tolerant delay() classification
+      const delayed = classifyInfluencers({
+        thisNode: {
+          id: "n_target",
+          sysFormula: "delay( $n1 , dt, 0) + $n10",
+          influencers: ["n1", "n10"]
+        }
+      });
+      expect(delayed.blocking).toEqual(["n10"]);
+      expect(delayed.unused).toEqual([]);
+    });
+
+    it("reconciles full model graphs with reciprocal influencees and node classes", () => {
+      const rawNodes = [
+        { id: "n_in", symbol: "rate", name: "Rate", symbolFormula: "10", influencers: [], influencees: [] },
+        { id: "n_mid", symbol: "stock", name: "Stock", symbolFormula: "delay(stock, dt, 0) + rate", influencers: [], influencees: [] },
+        { id: "n_out", symbol: "total", name: "Total", symbolFormula: "stock * 2", influencers: [], influencees: [] },
+        { id: "n_iso", symbol: "isolated", name: "Isolated", symbolFormula: "5", influencers: [], influencees: [] }
+      ];
+
+      const reconciled = reconcileModelFormulas(rawNodes, { recomputeClass: true });
+      const byId = Object.fromEntries(reconciled.map(n => [n.id, n]));
+
+      expect(byId.n_in.class).toBe("input");
+      expect(byId.n_in.influencees).toEqual(["n_mid"]);
+
+      expect(byId.n_mid.sysFormula).toBe("delay($n_mid, dt, 0) + $n_in");
+      expect(byId.n_mid.influencers).toEqual(["n_in"]);
+      expect(byId.n_mid.blockingInfluencers).toEqual(["n_in"]);
+      expect(byId.n_mid.influencees).toEqual(["n_out"]);
+      expect(byId.n_mid.isSelfBlocking).toBe(false);
+      expect(byId.n_mid.class).toBe("state");
+
+      expect(byId.n_out.sysFormula).toBe("$n_mid * 2");
+      expect(byId.n_out.influencers).toEqual(["n_mid"]);
+      expect(byId.n_out.blockingInfluencers).toEqual(["n_mid"]);
+      expect(byId.n_out.class).toBe("output");
+
+      expect(byId.n_iso.class).toBe("unlinked");
     });
   });
 });
