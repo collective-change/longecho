@@ -35,6 +35,7 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
       "longecho-wordmark-dark.svg",
       "longecho-wordmark-dark-1024.png",
       "longecho-lockup-horizontal.svg",
+      "longecho-lockup-horizontal-inverted.svg",
       "longecho-lockup-horizontal-1024.png",
       "longecho-lockup-stacked.svg",
       "longecho-lockup-stacked-1024.png",
@@ -50,6 +51,10 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
       const stat = fs.statSync(filePath);
       expect(stat.size).toBeGreaterThan(100);
     }
+
+    const faviconIcoPath = path.join(publicDir, "favicon.ico");
+    expect(fs.existsSync(faviconIcoPath), "Expected public/favicon.ico to exist").toBe(true);
+    expect(fs.statSync(faviconIcoPath).size).toBeGreaterThan(100);
   });
 
   it("ensures no committed SVG contains a live <text> element (all lettering outlined to <path>)", () => {
@@ -66,7 +71,8 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
     const indexHtmlPath = path.resolve(__dirname, "../../index.html");
     const indexHtml = fs.readFileSync(indexHtmlPath, "utf8");
 
-    // Favicon resolves to the wave box symbol (SVG & PNG)
+    // Favicon resolves to the wave box symbol (ICO, SVG & PNG)
+    expect(indexHtml).toContain('<link rel="icon" href="/favicon.ico" sizes="any"');
     expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/longecho/longecho-mark.svg"');
     expect(indexHtml).toContain('<link rel="icon" type="image/png" sizes="1024x1024" href="/longecho/longecho-mark-1024.png"');
 
@@ -136,13 +142,10 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
       }
     });
 
-    const markImg = wrapper.find('img[data-testid="header-brand-mark"]');
-    expect(markImg.exists()).toBe(true);
-    expect(markImg.attributes("src")).toBe("/longecho/longecho-mark.svg");
-
-    const wordmarkImg = wrapper.find('img[src="/longecho/longecho-wordmark.svg"]');
-    expect(wordmarkImg.exists()).toBe(true);
-    expect(wordmarkImg.attributes("alt")).toBe("Longecho");
+    const lockupImg = wrapper.find('img[data-testid="header-brand-lockup-img"]');
+    expect(lockupImg.exists()).toBe(true);
+    expect(lockupImg.attributes("src")).toBe("/longecho/longecho-lockup-horizontal.svg");
+    expect(lockupImg.attributes("alt")).toBe("Longecho");
   });
 
   it("renders the wordmark on PageLanding.vue", () => {

@@ -130,14 +130,16 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     window.localStorage.removeItem(THEME_STORAGE_KEY);
   });
 
-  it("upgrades quasar.variables.scss to Coastal Slate / Deep Teal tokens without legacy #4682b4", () => {
+  it("upgrades quasar.variables.scss to Coastal Slate / Deep Teal tokens without legacy #4682b4 or #26a69a", () => {
     const varsScss = fs.readFileSync(path.join(rootDir, "src/css/quasar.variables.scss"), "utf8");
     expect(varsScss).toContain("$primary   : #0F766E;");
-    expect(varsScss).toContain("$secondary : #1E293B;");
-    expect(varsScss).toContain("$accent    : #D98A2B;");
+    expect(varsScss).toContain("$secondary : #0F172A;");
+    expect(varsScss).toContain("$accent    : #14B8A6;");
     expect(varsScss).toContain("$dark      : #0F172A;");
     expect(varsScss).toContain("$dark-page : #0B1219;");
     expect(varsScss.toLowerCase()).not.toContain("#4682b4");
+    expect(varsScss.toLowerCase()).not.toContain("#26a69a");
+    expect(varsScss.toLowerCase()).not.toContain("#1f6f63");
 
     const pwaManifest = JSON.parse(
       fs.readFileSync(path.join(rootDir, "src-pwa/manifest.json"), "utf8")
@@ -149,6 +151,8 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     const appScss = fs.readFileSync(path.join(rootDir, "src/css/app.scss"), "utf8");
     const requiredTokens = [
       "--le-primary: #0f766e;",
+      "--le-secondary: #0f172a;",
+      "--le-accent: #14b8a6;",
       "--le-primary: #2dd4bf;",
       "--le-bg-canvas:",
       "--le-surface:",
@@ -173,10 +177,12 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
       expect(appScss).toContain(token);
     }
     expect(appScss.toLowerCase()).not.toContain("#4682b4");
+    expect(appScss.toLowerCase()).not.toContain("#26a69a");
+    expect(appScss.toLowerCase()).not.toContain("#1f6f63");
     expect(appScss).not.toContain("70, 130, 180");
   });
 
-  it("aligns all public/longecho/*.svg and favicon.svg chromatically while preserving exact symbol geometry", () => {
+  it("aligns all public/longecho/*.svg, favicon.svg, and favicon.ico with official package geometry and #0F766E", () => {
     const longechoDir = path.join(rootDir, "public/longecho");
     const allLongechoSvgs = fs
       .readdirSync(longechoDir)
@@ -185,57 +191,52 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
 
     expect(allLongechoSvgs).toContain("public/longecho/longecho-mark.svg");
     expect(allLongechoSvgs).toContain("public/longecho/longecho-mark-inverted.svg");
+    expect(allLongechoSvgs).toContain("public/longecho/longecho-lockup-horizontal.svg");
+    expect(allLongechoSvgs).toContain("public/longecho/longecho-lockup-horizontal-inverted.svg");
+    expect(allLongechoSvgs).toContain("public/longecho/longecho-lockup-stacked.svg");
+    expect(fs.existsSync(path.join(rootDir, "public/favicon.ico"))).toBe(true);
+    expect(fs.statSync(path.join(rootDir, "public/favicon.ico")).size).toBeGreaterThan(100);
 
     for (const relPath of [...allLongechoSvgs, "public/favicon.svg"]) {
       const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
       expect(svg.toUpperCase(), `${relPath} must not retain old #1F6F63`).not.toContain("#1F6F63");
       expect(svg.toUpperCase(), `${relPath} must not contain #4682B4`).not.toContain("#4682B4");
+      expect(svg.toUpperCase(), `${relPath} must not contain #26A69A`).not.toContain("#26A69A");
       expect(svg).not.toMatch(/<text[\s>]/i);
     }
 
-    const lightSvgs = [
+    const coastalTealSvgs = [
       "public/longecho/longecho-mark.svg",
+      "public/longecho/longecho-mark-inverted.svg",
       "public/longecho/mipa-mark-icon.svg",
       "public/longecho/longecho-wordmark.svg",
       "public/longecho/longecho-lockup-horizontal.svg",
+      "public/longecho/longecho-lockup-horizontal-inverted.svg",
       "public/longecho/longecho-lockup-stacked.svg",
       "public/favicon.svg"
     ];
 
-    for (const relPath of lightSvgs) {
+    for (const relPath of coastalTealSvgs) {
       const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
       expect(svg, `${relPath} should use #0F766E Coastal Teal`).toContain("#0F766E");
-    }
-
-    for (const slateBoxSvg of [
-      "public/longecho/longecho-mark.svg",
-      "public/favicon.svg"
-    ]) {
-      const svg = fs.readFileSync(path.join(rootDir, slateBoxSvg), "utf8");
-      expect(svg, `${slateBoxSvg} should pair #1E293B Slate Indigo frame`).toContain("#1E293B");
     }
 
     const waveMarkSvg = fs.readFileSync(path.join(rootDir, "public/longecho/longecho-mark.svg"), "utf8");
     expect(waveMarkSvg).toContain('viewBox="0 0 512 512"');
     expect(waveMarkSvg).toContain("M114.32 90.21");
-    expect(waveMarkSvg).toContain('stroke="#1E293B"');
+    expect(waveMarkSvg).toContain("M120.71 252.98");
+    expect(waveMarkSvg).toContain('fill="#F7F8F8"');
     expect(waveMarkSvg).toContain('stroke="#0F766E"');
-    // todo600: corner knockout <line> must render AFTER the square box path and BEFORE the causal wave path
-    const boxIdx = waveMarkSvg.indexOf("M114.32 90.21");
+    expect(waveMarkSvg).not.toContain('cx="256" cy="256" r="150"');
     const cornerLineIdx = waveMarkSvg.indexOf('<line x1="406.72"');
+    const boxIdx = waveMarkSvg.indexOf("M114.32 90.21");
     const waveIdx = waveMarkSvg.indexOf("M120.71 252.98");
-    expect(boxIdx).toBeGreaterThan(-1);
-    expect(cornerLineIdx).toBeGreaterThan(boxIdx);
-    expect(waveIdx).toBeGreaterThan(cornerLineIdx);
+    expect(cornerLineIdx).toBeGreaterThan(-1);
+    expect(boxIdx).toBeGreaterThan(cornerLineIdx);
+    expect(waveIdx).toBeGreaterThan(boxIdx);
 
     const faviconSvg = fs.readFileSync(path.join(rootDir, "public/favicon.svg"), "utf8");
-    expect(faviconSvg).toContain("M114.32 90.21");
-    expect(faviconSvg).toContain('stroke="#1E293B"');
-    expect(faviconSvg).toContain('stroke="#0F766E"');
-    expect(faviconSvg).not.toContain('cx="256" cy="256" r="150"');
-    expect(faviconSvg.indexOf('<line x1="406.72"')).toBeGreaterThan(
-      faviconSvg.indexOf("M114.32 90.21")
-    );
+    expect(faviconSvg).toBe(waveMarkSvg);
 
     const waveMarkInvSvg = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-mark-inverted.svg"),
@@ -243,46 +244,50 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     expect(waveMarkInvSvg).toContain('viewBox="0 0 512 512"');
     expect(waveMarkInvSvg).toContain("M114.32 90.21");
-    expect(waveMarkInvSvg).toContain('fill="#0F172A"');
-    expect(waveMarkInvSvg).toContain('stroke="#14B8A6"');
-    expect(waveMarkInvSvg.indexOf('<line x1="406.72"')).toBeGreaterThan(
-      waveMarkInvSvg.indexOf("M114.32 90.21")
-    );
-    expect(waveMarkInvSvg.indexOf("M120.71 252.98")).toBeGreaterThan(
-      waveMarkInvSvg.indexOf('<line x1="406.72"')
-    );
-    expect(contrastRatio("#14B8A6", "#0F172A")).toBeGreaterThanOrEqual(7.0);
+    expect(waveMarkInvSvg).toContain('fill="#0F766E"');
+    expect(waveMarkInvSvg).toContain('stroke="#fff"');
+    expect(contrastRatio("#FFFFFF", "#0F766E")).toBeGreaterThanOrEqual(4.5);
 
     const markSvg = fs.readFileSync(path.join(rootDir, "public/longecho/mipa-mark-icon.svg"), "utf8");
     expect(markSvg).toContain('viewBox="0 0 512 512"');
     expect(markSvg).toContain('<circle cx="256" cy="256" r="150"');
     expect(markSvg).toContain('rx="104" fill="#0F766E"');
 
-    // todo600: Unified Coastal Teal wordmarks & lockups (no split-color clash)
     const lightWordmark = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-wordmark.svg"),
       "utf8"
     );
     expect(lightWordmark).toContain('fill="#0F766E"');
-    expect(lightWordmark.toUpperCase()).not.toContain('FILL="#1E293B"');
 
     const lockupH = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-lockup-horizontal.svg"),
       "utf8"
     );
-    expect(lockupH).toContain('viewBox="0 0 1012 220"');
+    expect(lockupH).toContain('viewBox="0 0 1339.46 410.92"');
+    expect(lockupH).toContain("A20.60 20.60");
     expect(lockupH).toContain('stroke="#0F766E"');
-    expect(lockupH).toContain('fill="#F2A63B"');
-    expect(lockupH.toUpperCase()).not.toContain('FILL="#1E293B"');
+    expect(lockupH).toContain('fill="#0F766E"');
+    expect(lockupH).not.toContain('cx="256" cy="256" r="150"');
+
+    const lockupHInv = fs.readFileSync(
+      path.join(rootDir, "public/longecho/longecho-lockup-horizontal-inverted.svg"),
+      "utf8"
+    );
+    expect(lockupHInv).toContain('viewBox="0 0 1339.46 410.92"');
+    expect(lockupHInv).toContain("A20.60 20.60");
+    expect(lockupHInv).toContain('fill="#0F766E"');
+    expect(lockupHInv).toContain('stroke="#fff"');
+    expect(lockupHInv).toContain('fill="#fff"');
 
     const lockupS = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-lockup-stacked.svg"),
       "utf8"
     );
-    expect(lockupS).toContain('viewBox="0 0 822 400"');
+    expect(lockupS).toContain('viewBox="0 0 947.40 633.72"');
+    expect(lockupS).toContain("A20.60 20.60");
     expect(lockupS).toContain('stroke="#0F766E"');
-    expect(lockupS).toContain('fill="#F2A63B"');
-    expect(lockupS.toUpperCase()).not.toContain('FILL="#1E293B"');
+    expect(lockupS).toContain('fill="#0F766E"');
+    expect(lockupS).not.toContain('cx="256" cy="256" r="150"');
 
     const darkWordmark = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-wordmark-dark.svg"),
@@ -353,31 +358,22 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(toggleBtn.exists()).toBe(true);
     expect(toggleBtn.attributes("aria-pressed")).toBe("false");
     expect(wrapper.find('[data-testid="header-brand-lockup"]').exists()).toBe(true);
-    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
-      "/longecho/longecho-mark.svg"
-    );
-    expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
-      "/longecho/longecho-wordmark.svg"
+    expect(wrapper.find('[data-testid="header-brand-lockup-img"]').attributes("src")).toBe(
+      "/longecho/longecho-lockup-horizontal.svg"
     );
 
     await toggleBtn.trigger("click");
     expect(darkMock.set).toHaveBeenCalledWith(true);
     expect(toggleBtn.attributes("aria-pressed")).toBe("true");
-    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
-      "/longecho/longecho-mark-inverted.svg"
-    );
-    expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
-      "/longecho/longecho-wordmark-dark.svg"
+    expect(wrapper.find('[data-testid="header-brand-lockup-img"]').attributes("src")).toBe(
+      "/longecho/longecho-lockup-horizontal-inverted.svg"
     );
 
     await toggleBtn.trigger("click");
     expect(darkMock.set).toHaveBeenCalledWith(false);
     expect(toggleBtn.attributes("aria-pressed")).toBe("false");
-    expect(wrapper.find('[data-testid="header-brand-mark"]').attributes("src")).toBe(
-      "/longecho/longecho-mark.svg"
-    );
-    expect(wrapper.find("img.header-wordmark").attributes("src")).toBe(
-      "/longecho/longecho-wordmark.svg"
+    expect(wrapper.find('[data-testid="header-brand-lockup-img"]').attributes("src")).toBe(
+      "/longecho/longecho-lockup-horizontal.svg"
     );
 
     initFeatureFlags({ flags: { globalDesignSystemZen: { enabled: false } } });
@@ -478,10 +474,15 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     const headers = firebaseJson.hosting?.headers || [];
     const longechoHeaders = headers.find((h) => h.source === "/longecho/**");
+    const faviconIcoHeaders = headers.find((h) => h.source === "/favicon.ico");
     const faviconHeaders = headers.find((h) => h.source === "/favicon.svg");
     const iconsHeaders = headers.find((h) => h.source === "/icons/**");
     const manifestHeaders = headers.find((h) => h.source === "/manifest.json");
     expect(longechoHeaders?.headers?.[0]).toEqual({
+      key: "Cache-Control",
+      value: "public, max-age=0, must-revalidate"
+    });
+    expect(faviconIcoHeaders?.headers?.[0]).toEqual({
       key: "Cache-Control",
       value: "public, max-age=0, must-revalidate"
     });

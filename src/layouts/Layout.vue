@@ -42,17 +42,10 @@
             data-testid="header-brand-lockup"
           >
             <img
-              :src="headerMarkSrc"
-              alt=""
-              aria-hidden="true"
-              class="header-brand-mark vertical-middle"
-              data-testid="header-brand-mark"
-            />
-            <img
-              :src="headerWordmarkSrc"
+              :src="headerLockupSrc"
               alt="Longecho"
-              class="header-wordmark vertical-middle"
-              data-testid="header-brand-wordmark"
+              class="header-brand-lockup-img vertical-middle"
+              data-testid="header-brand-lockup-img"
             />
           </span>
           <q-toolbar-title shrink class="text-weight-bold text-primary sr-only"
@@ -434,16 +427,10 @@ export default {
       return Boolean(this.$q && this.$q.dark && this.$q.dark.isActive);
     },
 
-    headerMarkSrc() {
+    headerLockupSrc() {
       return this.isDarkMode
-        ? "/longecho/longecho-mark-inverted.svg"
-        : "/longecho/longecho-mark.svg";
-    },
-
-    headerWordmarkSrc() {
-      return this.isDarkMode
-        ? "/longecho/longecho-wordmark-dark.svg"
-        : "/longecho/longecho-wordmark.svg";
+        ? "/longecho/longecho-lockup-horizontal-inverted.svg"
+        : "/longecho/longecho-lockup-horizontal.svg";
     },
 
     themeToggleLabel() {
@@ -927,22 +914,15 @@ export default {
 .header-brand-lockup {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
 }
 
-.header-brand-mark {
-  height: 28px;
-  width: 28px;
-  border-radius: 7px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
-.header-wordmark {
-  height: 22px;
+.header-brand-lockup-img {
+  height: 32px;
   width: auto;
-  max-width: 132px;
+  max-width: 140px;
+  border-radius: 6px;
   display: block;
+  object-fit: contain;
 }
 
 .le-drawer-surface {

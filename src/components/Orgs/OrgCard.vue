@@ -163,6 +163,7 @@ export default {
 .org-card-header {
   background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
   border-bottom: 3px solid #0f766e;
+  box-shadow: inset 0 -1px 0 rgba(20, 184, 166, 0.25);
   color: #f8fafc;
   padding: 16px 18px;
 }
@@ -176,7 +177,7 @@ export default {
 .org-sample-badge {
   background: rgba(15, 118, 110, 0.32);
   color: #5eead4;
-  border: 1px solid rgba(45, 212, 191, 0.4);
+  border: 1px solid rgba(20, 184, 166, 0.5);
   font-weight: 600;
   letter-spacing: 0.01em;
   padding: 3px 8px;

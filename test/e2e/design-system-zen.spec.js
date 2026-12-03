@@ -48,7 +48,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     expect(tokens.radiusLg).toBe("12px");
     expect(tokens.headerBackdrop).toContain("blur(");
 
-    // Verify SVG assets served by app match new primary chromatic token and preserve ring geometry
+    // Verify SVG assets served by app match new primary chromatic token and official checkbox-wave geometry
     const svgChecks = await page.evaluate(async () => {
       const paths = [
         "/favicon.svg",
@@ -57,6 +57,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
         "/longecho/mipa-mark-icon.svg",
         "/longecho/longecho-wordmark.svg",
         "/longecho/longecho-lockup-horizontal.svg",
+        "/longecho/longecho-lockup-horizontal-inverted.svg",
         "/longecho/longecho-lockup-stacked.svg",
         "/longecho/longecho-wordmark-dark.svg"
       ];
@@ -72,49 +73,45 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
 
     expect(svgChecks.__faviconHref).toBe("/longecho/longecho-mark.svg");
 
-    for (const lightPath of [
+    for (const coastalTealPath of [
       "/favicon.svg",
       "/longecho/longecho-mark.svg",
+      "/longecho/longecho-mark-inverted.svg",
       "/longecho/mipa-mark-icon.svg",
       "/longecho/longecho-wordmark.svg",
       "/longecho/longecho-lockup-horizontal.svg",
+      "/longecho/longecho-lockup-horizontal-inverted.svg",
       "/longecho/longecho-lockup-stacked.svg"
     ]) {
-      expect(svgChecks[lightPath].ok).toBe(true);
-      expect(svgChecks[lightPath].text).toContain("#0F766E");
-      expect(svgChecks[lightPath].text.toUpperCase()).not.toContain("#1F6F63");
-      expect(svgChecks[lightPath].text.toUpperCase()).not.toContain("#4682B4");
+      expect(svgChecks[coastalTealPath].ok).toBe(true);
+      expect(svgChecks[coastalTealPath].text).toContain("#0F766E");
+      expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#1F6F63");
+      expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#4682B4");
+      expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#26A69A");
     }
     for (const waveMarkPath of ["/favicon.svg", "/longecho/longecho-mark.svg"]) {
       const markText = svgChecks[waveMarkPath].text;
-      expect(markText).toContain("#1E293B");
-      expect(markText.indexOf('<line x1="406.72"')).toBeGreaterThan(
-        markText.indexOf("M114.32 90.21")
-      );
-      expect(markText.indexOf("M120.71 252.98")).toBeGreaterThan(
-        markText.indexOf('<line x1="406.72"')
-      );
+      expect(markText).toContain("M114.32 90.21");
+      expect(markText).toContain('fill="#F7F8F8"');
+      expect(markText).toContain('stroke="#0F766E"');
     }
-    expect(svgChecks["/longecho/longecho-wordmark.svg"].text.toUpperCase()).not.toContain(
-      'FILL="#1E293B"'
+    expect(svgChecks["/longecho/longecho-lockup-horizontal.svg"].text).toContain(
+      'viewBox="0 0 1339.46 410.92"'
     );
-    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].ok).toBe(true);
-    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain("#0F172A");
-    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain("#14B8A6");
-    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text.toUpperCase()).not.toContain(
-      "#4682B4"
+    expect(svgChecks["/longecho/longecho-lockup-horizontal.svg"].text).toContain("A20.60 20.60");
+    expect(svgChecks["/longecho/longecho-lockup-horizontal-inverted.svg"].text).toContain(
+      'fill="#fff"'
     );
+    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain('fill="#0F766E"');
+    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain('stroke="#fff"');
     expect(svgChecks["/longecho/mipa-mark-icon.svg"].text).toContain('cx="256" cy="256" r="150"');
     expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].ok).toBe(true);
     expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].text).toContain("#2DD4BF");
-    expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].text.toUpperCase()).not.toContain(
-      'FILL="#FFFFFF"'
-    );
 
-    await expect(page.locator("[data-testid='header-brand-mark']")).toBeVisible();
-    await expect(page.locator("[data-testid='header-brand-mark']")).toHaveAttribute(
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toBeVisible();
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toHaveAttribute(
       "src",
-      /\/longecho\/longecho-mark\.svg$/
+      /\/longecho\/longecho-lockup-horizontal\.svg$/
     );
     await expect(page.locator("[data-testid='landing-brand-mark']")).toBeVisible();
     await expect(page.locator("[data-testid='landing-brand-mark']")).toHaveAttribute(
@@ -146,17 +143,13 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     await expect(toggleBtn).toHaveAttribute("aria-pressed", "true");
     await expect(page.locator("body")).toHaveClass(/body--dark/);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-    await expect(page.locator("[data-testid='header-brand-mark']")).toHaveAttribute(
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toHaveAttribute(
       "src",
-      /\/longecho\/longecho-mark-inverted\.svg$/
+      /\/longecho\/longecho-lockup-horizontal-inverted\.svg$/
     );
     await expect(page.locator("[data-testid='landing-brand-mark']")).toHaveAttribute(
       "src",
       /\/longecho\/longecho-mark-inverted\.svg$/
-    );
-    await expect(page.locator("img.header-wordmark")).toHaveAttribute(
-      "src",
-      /longecho-wordmark-dark\.svg$/
     );
 
     const darkCheck = await page.evaluate(() => {
@@ -238,9 +231,9 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     await page.locator("[data-testid='header-theme-toggle-btn']").click();
     await expect(page.locator("body")).not.toHaveClass(/body--dark/);
     await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-    await expect(page.locator("[data-testid='header-brand-mark']")).toHaveAttribute(
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toHaveAttribute(
       "src",
-      /\/longecho\/longecho-mark\.svg$/
+      /\/longecho\/longecho-lockup-horizontal\.svg$/
     );
     expect(errorCollector.getErrors()).toEqual([]);
   });
@@ -260,25 +253,20 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     await expect(cardHeader).toBeVisible({ timeout: 15000 });
     await expect(cardHeader).toContainText("Mipa Ops");
 
-    await expect(page.locator("[data-testid='header-brand-mark']")).toBeVisible();
-    await expect(page.locator("[data-testid='header-brand-mark']")).toHaveAttribute(
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toBeVisible();
+    await expect(page.locator("[data-testid='header-brand-lockup-img']")).toHaveAttribute(
       "src",
-      /\/longecho\/longecho-mark\.svg$/
-    );
-    await expect(page.locator("img.header-wordmark")).toBeVisible();
-    await expect(page.locator("img.header-wordmark")).toHaveAttribute(
-      "src",
-      /\/longecho\/longecho-wordmark\.svg$/
+      /\/longecho\/longecho-lockup-horizontal\.svg$/
     );
 
     const visualAudit = await page.evaluate(() => {
       const favicon = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
-      const wordmarkImg = document.querySelector("img.header-wordmark");
+      const lockupImg = document.querySelector("[data-testid='header-brand-lockup-img']");
       const headerEl = document.querySelector("[data-testid='org-card-header']");
       const headerStyle = headerEl ? window.getComputedStyle(headerEl) : null;
       return {
         faviconHref: favicon ? favicon.getAttribute("href") : null,
-        wordmarkNaturalWidth: wordmarkImg ? wordmarkImg.naturalWidth : 0,
+        lockupNaturalWidth: lockupImg ? lockupImg.naturalWidth : 0,
         hasBgPrimary: headerEl ? headerEl.classList.contains("bg-primary") : true,
         headerBgImage: headerStyle ? headerStyle.backgroundImage : "",
         headerBorderBottomColor: headerStyle ? headerStyle.borderBottomColor : ""
@@ -286,7 +274,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     });
 
     expect(visualAudit.faviconHref).toBe("/longecho/longecho-mark.svg");
-    expect(visualAudit.wordmarkNaturalWidth).toBeGreaterThan(0);
+    expect(visualAudit.lockupNaturalWidth).toBeGreaterThan(0);
     expect(visualAudit.hasBgPrimary).toBe(false);
     expect(visualAudit.headerBgImage).toContain("rgb(15, 23, 42)");
     expect(visualAudit.headerBgImage).toContain("rgb(30, 41, 59)");
@@ -296,8 +284,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
       await collectFullScreenDomSnapshot(page, {
         requiredSelectors: [
           "[data-testid='app-header']",
-          "[data-testid='header-brand-mark']",
-          "img.header-wordmark",
+          "[data-testid='header-brand-lockup-img']",
           "[data-testid='orgs-page']",
           "[data-testid='org-card-header']"
         ],
