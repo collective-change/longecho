@@ -55,7 +55,8 @@
     "node": ">=22.22.0"
   },
   "overrides": {
-    "@grpc/grpc-js": "^1.14.7"
+    "@grpc/grpc-js": "^1.14.7",
+    "minimatch": "^11.0.8"
   },
   "license": "AGPL-3.0-only"
 }
