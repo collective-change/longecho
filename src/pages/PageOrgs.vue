@@ -1,45 +1,46 @@
 <template>
-  <q-page class="q-pa-md">
-    <template v-if="orgs != null">
-      <div class="row items-center q-mb-md">
-        <div class="text-h5">{{ $t("My organizations") }}</div>
-        <q-space />
-        <q-btn
-          v-if="orgs.length && !hasSample"
-          @click="createSample"
-          :label="$t('sampleTry')"
-          :loading="creatingSample"
-          color="primary"
-          icon="explore"
-          flat
-          no-caps
-          class="q-mr-sm"
-        >
-          <q-tooltip max-width="280px">{{ $t("sampleTryHint") }}</q-tooltip>
-        </q-btn>
-        <q-btn
-          v-if="orgs.length"
-          @click="showAddOrg = true"
-          :label="$t('Add organization')"
-          color="primary"
-          icon="add"
-          unelevated
-          no-caps
+  <q-page class="orgs-page q-pa-md" data-testid="orgs-page">
+    <div class="orgs-container">
+      <template v-if="orgs != null">
+        <div class="row items-center q-mb-md">
+          <div class="text-h5 orgs-page-title">{{ $t("My organizations") }}</div>
+          <q-space />
+          <q-btn
+            v-if="orgs.length && !hasSample"
+            @click="createSample"
+            :label="$t('sampleTry')"
+            :loading="creatingSample"
+            icon="explore"
+            flat
+            no-caps
+            class="q-mr-sm orgs-sample-btn"
+          >
+            <q-tooltip max-width="280px">{{ $t("sampleTryHint") }}</q-tooltip>
+          </q-btn>
+          <q-btn
+            v-if="orgs.length"
+            @click="showAddOrg = true"
+            :label="$t('Add organization')"
+            icon="add"
+            unelevated
+            no-caps
+            class="orgs-add-btn"
+          />
+        </div>
+        <my-invitations />
+        <no-orgs
+          v-if="orgs.length == 0"
+          :creating-sample="creatingSample"
+          :buying-individual="buyingIndividual"
+          @buy-individual="buyIndividual"
+          @add-org="showAddOrg = true"
+          @try-sample="createSample"
         />
+        <orgs v-else :orgs="orgs" />
+      </template>
+      <div v-else class="absolute-center">
+        <q-spinner color="primary" size="3em" />
       </div>
-      <my-invitations />
-      <no-orgs
-        v-if="orgs.length == 0"
-        :creating-sample="creatingSample"
-        :buying-individual="buyingIndividual"
-        @buy-individual="buyIndividual"
-        @add-org="showAddOrg = true"
-        @try-sample="createSample"
-      />
-      <orgs v-else :orgs="orgs" />
-    </template>
-    <div v-else class="absolute-center">
-      <q-spinner color="primary" size="3em" />
     </div>
     <q-dialog v-model="showAddOrg">
       <add-org @close="showAddOrg = false" />
@@ -145,6 +146,50 @@ export default {
 </script>
 
 <style lang="scss">
+.orgs-container {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
+.orgs-page-title {
+  color: var(--le-text-primary, #0f172a);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.orgs-sample-btn {
+  color: var(--le-text-primary, #1e293b);
+
+  .q-icon {
+    color: #0f766e;
+  }
+}
+
+.orgs-add-btn {
+  background: #0f766e;
+  color: #ffffff;
+
+  &:hover {
+    background: #1e293b;
+  }
+}
+
+body.body--dark {
+  .orgs-sample-btn .q-icon {
+    color: #2dd4bf;
+  }
+
+  .orgs-add-btn {
+    background: #0f766e;
+    color: #ffffff;
+
+    &:hover {
+      background: #14b8a6;
+      color: #0f172a;
+    }
+  }
+}
+
 .q-scroll-area-tasks {
   display: flex;
   flex-grow: 1;

@@ -25,8 +25,11 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
   const publicDir = path.resolve(__dirname, "../../public");
   const longechoDir = path.join(publicDir, "longecho");
 
-  it("commits the four Longecho SVGs and their matching 1024px PNGs under public/longecho/", () => {
+  it("commits the Longecho SVGs and their matching 1024px PNGs under public/longecho/", () => {
     const requiredFiles = [
+      "longecho-mark.svg",
+      "longecho-mark-inverted.svg",
+      "longecho-mark-1024.png",
       "longecho-wordmark.svg",
       "longecho-wordmark-1024.png",
       "longecho-wordmark-dark.svg",
@@ -63,13 +66,13 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
     const indexHtmlPath = path.resolve(__dirname, "../../index.html");
     const indexHtml = fs.readFileSync(indexHtmlPath, "utf8");
 
-    // Favicon resolves to the symbol (SVG & PNG)
-    expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/longecho/mipa-mark-icon.svg"');
-    expect(indexHtml).toContain('<link rel="icon" type="image/png" sizes="1024x1024" href="/longecho/mipa-mark-icon-1024.png"');
+    // Favicon resolves to the wave box symbol (SVG & PNG)
+    expect(indexHtml).toContain('<link rel="icon" type="image/svg+xml" href="/longecho/longecho-mark.svg"');
+    expect(indexHtml).toContain('<link rel="icon" type="image/png" sizes="1024x1024" href="/longecho/longecho-mark-1024.png"');
 
     // Social card (Open Graph & Twitter) resolves to the symbol
-    expect(indexHtml).toContain('<meta property="og:image" content="/longecho/mipa-mark-icon-1024.png"');
-    expect(indexHtml).toContain('<meta name="twitter:image" content="/longecho/mipa-mark-icon-1024.png"');
+    expect(indexHtml).toContain('<meta property="og:image" content="/longecho/longecho-mark-1024.png"');
+    expect(indexHtml).toContain('<meta name="twitter:image" content="/longecho/longecho-mark-1024.png"');
 
     // Existing PWA icon set is preserved
     expect(indexHtml).toContain('href="/icons/icon-128x128.png"');
@@ -132,6 +135,10 @@ describe("todo253: Longecho Mark & Brand Asset Adoption", () => {
         }
       }
     });
+
+    const markImg = wrapper.find('img[data-testid="header-brand-mark"]');
+    expect(markImg.exists()).toBe(true);
+    expect(markImg.attributes("src")).toBe("/longecho/longecho-mark.svg");
 
     const wordmarkImg = wrapper.find('img[src="/longecho/longecho-wordmark.svg"]');
     expect(wordmarkImg.exists()).toBe(true);

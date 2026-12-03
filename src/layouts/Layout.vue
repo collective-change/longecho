@@ -52,7 +52,7 @@
               :src="headerWordmarkSrc"
               alt="Longecho"
               class="header-wordmark vertical-middle"
-              style="height: 24px; max-width: 140px;"
+              data-testid="header-brand-wordmark"
             />
           </span>
           <q-toolbar-title shrink class="text-weight-bold text-primary sr-only"
@@ -931,11 +931,18 @@ export default {
 }
 
 .header-brand-mark {
-  height: 26px;
-  width: 26px;
-  border-radius: 6px;
+  height: 28px;
+  width: 28px;
+  border-radius: 7px;
   object-fit: contain;
   flex-shrink: 0;
+}
+
+.header-wordmark {
+  height: 22px;
+  width: auto;
+  max-width: 132px;
+  display: block;
 }
 
 .le-drawer-surface {
