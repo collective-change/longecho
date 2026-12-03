@@ -26,6 +26,27 @@ describe("Security Audit & Hardening", () => {
       expect(earlyAccessSource).not.toContain("collectionGroup");
     });
 
+    it("enforces authenticated invitee-only collectionGroup reads in firestore.rules and defines COLLECTION_GROUP indexes for email and inviteTokenHash (MIPA-18, todo556)", () => {
+      expect(rulesContent).toMatch(/function isInvitee\(invitation\)\s*\{\s*return request\.auth != null/);
+      expect(rulesContent).toMatch(/match \/\{path=\*\*\}\/invitations\/\{invitationId\}\s*\{\s*allow read: if isInvitee\(resource\.data\);\s*\}/);
+
+      const indexesPath = path.resolve(process.cwd(), "firestore.indexes.json");
+      const indexesJson = JSON.parse(fs.readFileSync(indexesPath, "utf8"));
+      const overrides = Array.isArray(indexesJson.fieldOverrides) ? indexesJson.fieldOverrides : [];
+
+      for (const fieldPath of ["email", "inviteTokenHash"]) {
+        const entry = overrides.find(
+          (o) => o.collectionGroup === "invitations" && o.fieldPath === fieldPath
+        );
+        expect(entry, `Missing invitations.${fieldPath} fieldOverride`).toBeDefined();
+        expect(entry.indexes).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ order: "ASCENDING", queryScope: "COLLECTION_GROUP" })
+          ])
+        );
+      }
+    });
+
     it("explicitly denies client access to apiRateLimits (todo567)", () => {
       expect(rulesContent).toMatch(/match \/apiRateLimits\/\{bucketId\}\s*\{\s*allow read, write: if false;\s*\}/);
     });

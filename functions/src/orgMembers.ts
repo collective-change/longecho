@@ -88,6 +88,7 @@ export interface AcceptInvitationInput {
   orgId: string;
   invitationId: string;
   auditEventId?: string;
+  nowMs?: number;
 }
 
 export async function executeAcceptInvitation(
@@ -120,6 +121,9 @@ export async function executeAcceptInvitation(
     ]);
     if (!org.exists || !invitation.exists) {
       throw new HttpsError("not-found", "This invitation no longer exists.");
+    }
+    if (isInvitationExpired(readSnapData(invitation), input.nowMs ?? Date.now())) {
+      throw new HttpsError("failed-precondition", "This invitation has expired.");
     }
     if (invitation.get("email") !== email) {
       throw new HttpsError(
@@ -729,6 +733,7 @@ export const INVITE_VALIDATION_RATE_LIMITS_COLLECTION = "inviteValidationRateLim
 export const INVITE_RATE_LIMIT_MAX_ATTEMPTS = 20;
 export const INVITE_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
 export const INVITE_TOKEN_BYTES = 24;
+export const EMAIL_INVITE_LOOKUP_LIMIT = 10;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -829,13 +834,14 @@ function isInvitationExpired(data: Record<string, unknown>, nowMs: number): bool
   return false;
 }
 
-function extractClientIp(request: CallableRequest): string {
+export function extractClientIp(request: CallableRequest): string {
   const raw = request.rawRequest as
     | { ip?: string; headers?: Record<string, string | string[] | undefined> }
     | undefined;
   const fwd = raw?.headers?.["x-forwarded-for"];
   const first = (Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim();
-  return first || raw?.ip || "unknown";
+  const candidate = (first || raw?.ip || "unknown").trim();
+  return candidate.replace(/^::ffff:/i, "") || "unknown";
 }
 
 export async function enforceInviteValidationRateLimit(
@@ -1006,17 +1012,18 @@ export async function evaluateInviteAccess(
     const invitesSnap = await db
       .collectionGroup("invitations")
       .where("email", "==", rawEmail)
-      .limit(1)
+      .limit(EMAIL_INVITE_LOOKUP_LIMIT)
       .get();
     if (invitesSnap.empty) {
       return { allowed: false, isMember: false, hasInvite: false, reason: "not_invited" };
     }
-    const matchedDoc = invitesSnap.docs[0];
-    const data = readSnapData(matchedDoc);
-    if (isInvitationExpired(data, nowMs)) {
-      return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
+    for (const matchedDoc of invitesSnap.docs) {
+      const data = readSnapData(matchedDoc);
+      if (!isInvitationExpired(data, nowMs)) {
+        return { allowed: true, isMember: false, hasInvite: true, reason: "valid_email_invite" };
+      }
     }
-    return { allowed: true, isMember: false, hasInvite: true, reason: "valid_email_invite" };
+    return { allowed: false, isMember: false, hasInvite: false, reason: "invite_expired" };
   }
 
   return { allowed: false, isMember: false, hasInvite: false, reason: "not_invited" };
@@ -1035,36 +1042,72 @@ export async function evaluateUserAccess(
   };
 }
 
+export interface ExecuteValidateInviteInput {
+  authUid?: string;
+  authEmail?: string;
+  isAuthenticated: boolean;
+  clientIp: string;
+  data?: Record<string, unknown>;
+}
+
+export async function executeValidateInviteAccess(
+  db: Firestore,
+  input: ExecuteValidateInviteInput,
+  options: { now?: () => number } = {}
+): Promise<InviteAccessResult> {
+  if (!isFeatureEnabled("controlledInviteValidation", { userId: input.authUid })) {
+    logger.warn("validateInviteAccess blocked because controlledInviteValidation flag is disabled", {
+      action: "auth.validateInviteAccess",
+      authenticated: input.isAuthenticated
+    });
+    throw new HttpsError(
+      "failed-precondition",
+      "Pre-registration invite validation is temporarily unavailable."
+    );
+  }
+  if (!input.isAuthenticated) {
+    await enforceInviteValidationRateLimit(db, input.clientIp, options.now);
+  }
+  const data = input.data && typeof input.data === "object" ? input.data : {};
+  const authEmail = typeof input.authEmail === "string" ? input.authEmail : "";
+  const inputEmail = typeof data.email === "string" ? data.email : "";
+  // Never allow an authenticated caller without an email claim to probe arbitrary input emails.
+  const effectiveEmail = input.isAuthenticated ? authEmail : inputEmail;
+  const result = await evaluateInviteAccess(
+    db,
+    {
+      uid: input.authUid,
+      email: effectiveEmail,
+      orgId: typeof data.orgId === "string" ? data.orgId : undefined,
+      invitationId: typeof data.invitationId === "string" ? data.invitationId : undefined,
+      inviteToken: typeof data.inviteToken === "string" ? data.inviteToken : undefined
+    },
+    { now: options.now, isAuthenticated: input.isAuthenticated }
+  );
+  logger.info("Evaluated invite access", {
+    action: "auth.validateInviteAccess",
+    allowed: result.allowed,
+    reason: result.reason,
+    authenticated: input.isAuthenticated
+  });
+  return result;
+}
+
 /**
  * Validates an invitation token, invite reference, or email address server-side
  * before account creation (rate-limited per IP when unauthenticated).
  */
 export const validateInviteAccess = onCall(withCorrelation("validateInviteAccess", async (request) => {
   const db = getFirestore();
-  if (!request.auth) {
-    await enforceInviteValidationRateLimit(db, extractClientIp(request));
-  }
   const data = (request.data && typeof request.data === "object" ? request.data : {}) as Record<string, unknown>;
   const authEmail = typeof request.auth?.token?.email === "string" ? request.auth.token.email : "";
-  const inputEmail = typeof data.email === "string" ? data.email : "";
-  const result = await evaluateInviteAccess(
-    db,
-    {
-      uid: request.auth?.uid,
-      email: authEmail || inputEmail,
-      orgId: typeof data.orgId === "string" ? data.orgId : undefined,
-      invitationId: typeof data.invitationId === "string" ? data.invitationId : undefined,
-      inviteToken: typeof data.inviteToken === "string" ? data.inviteToken : undefined
-    },
-    { isAuthenticated: Boolean(request.auth) }
-  );
-  logger.info("Evaluated invite access", {
-    action: "auth.validateInviteAccess",
-    allowed: result.allowed,
-    reason: result.reason,
-    authenticated: Boolean(request.auth)
+  return executeValidateInviteAccess(db, {
+    authUid: request.auth?.uid,
+    authEmail,
+    isAuthenticated: Boolean(request.auth),
+    clientIp: extractClientIp(request),
+    data
   });
-  return result;
 }));
 
 /**
