@@ -1,6 +1,6 @@
 <template>
   <q-card class="org-card mipa-card-hover column" data-testid="org-card">
-    <q-card-section class="org-card-header text-white" data-testid="org-card-header">
+    <q-card-section class="org-card-header" data-testid="org-card-header">
       <div class="text-h6 ellipsis org-card-title">{{ org.name }}</div>
       <q-badge v-if="org.isSample" class="org-sample-badge q-mt-xs" :label="$t('sampleChip')" />
       <div v-if="org.goal" class="text-body2 org-goal q-mt-xs">{{ org.goal }}</div>
@@ -158,33 +158,35 @@ export default {
   height: 100%;
   overflow: hidden;
   background: var(--le-surface, #ffffff);
+  border-top: 3px solid #4682b4;
+  border-radius: 8px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05), 0 1px 2px rgba(0, 0, 0, 0.03);
 }
 
 .org-card-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  border-bottom: 3px solid #0f766e;
-  box-shadow: inset 0 -1px 0 rgba(20, 184, 166, 0.25);
-  color: #f8fafc;
-  padding: 16px 18px;
+  background: #ffffff;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  color: #1e293b;
+  padding: 16px 18px 12px;
 }
 
 .org-card-title {
-  color: #f8fafc;
-  font-weight: 600;
+  color: #1e293b;
+  font-weight: 700;
   letter-spacing: -0.015em;
 }
 
 .org-sample-badge {
-  background: rgba(15, 118, 110, 0.32);
-  color: #5eead4;
-  border: 1px solid rgba(20, 184, 166, 0.5);
+  background: #ebf5ff;
+  color: #1e40af;
+  border: 1px solid rgba(70, 130, 180, 0.25);
   font-weight: 600;
   letter-spacing: 0.01em;
   padding: 3px 8px;
 }
 
 .org-goal {
-  color: #cbd5e1;
+  color: #64748b;
   opacity: 0.96;
   display: -webkit-box;
   -webkit-line-clamp: 3;
@@ -197,36 +199,49 @@ export default {
   transition: background-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background-color: rgba(15, 118, 110, 0.08);
+    background-color: rgba(70, 130, 180, 0.08);
   }
 }
 
 .org-nav-icon {
-  color: #0f766e;
+  color: #4682b4;
 }
 
 .org-card-actions .q-btn {
   color: var(--le-text-secondary, #475569);
 
   &:hover {
-    color: #0f766e;
+    color: #4682b4;
   }
 }
 
+:global(body.body--dark) .org-card {
+  border-top-color: #6ba3d6;
+}
+
 :global(body.body--dark) .org-card-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  border-bottom-color: #14b8a6;
+  background: #1e293b;
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+:global(body.body--dark) .org-card-title {
+  color: #f8fafc;
+}
+
+:global(body.body--dark) .org-goal {
+  color: #94a3b8;
 }
 
 :global(body.body--dark) .org-nav-icon {
-  color: #2dd4bf;
+  color: #6ba3d6;
 }
 
 :global(body.body--dark) .org-nav-item:hover {
-  background-color: rgba(45, 212, 191, 0.12);
+  background-color: rgba(107, 163, 214, 0.12);
 }
 
 :global(body.body--dark) .org-card-actions .q-btn:hover {
-  color: #2dd4bf;
+  color: #6ba3d6;
 }
 </style>
