@@ -13,6 +13,7 @@ import { showErrorMessage } from "@/utils/util-show-error-message";
 import { slugify } from "@/utils/util-slugify";
 import { CURRENT_SCHEMA_VERSION } from "@/utils/schemaVersion";
 import { resolveOrgRole } from "@/utils/rbac";
+import { buildAutoReloadOrgUpdate } from "@/utils/creditWallet";
 import { i18n } from "@/boot/i18n";
 import { buildSampleOrg, sampleCurrencyFor } from "@/utils/sample-org";
 import { compileDraftNodes, roleNodesOf, isCurrencyRoleNode } from "@/utils/util-model-draft";
@@ -82,6 +83,35 @@ export const useOrgsStore = defineStore("orgs", {
         .catch(function (error) {
           showErrorMessage("Error updating organization", error.message);
         });
+    },
+
+    async updateAutoReloadSettings({ orgId, enabled, packageUsd, thresholdCredits }) {
+      if (!orgId) {
+        throw new Error("orgId is required");
+      }
+      const updates = buildAutoReloadOrgUpdate({ enabled, packageUsd, thresholdCredits });
+      logger.info("Updating organization auto-reload preference", {
+        action: "orgs.updateAutoReloadSettings",
+        orgId,
+        enabled: updates.creditAutoReload.enabled,
+        packageUsd: updates.creditAutoReload.packageUsd,
+        thresholdCredits: updates.creditAutoReload.thresholdCredits
+      });
+      await orgsRepository.updateOrg(orgId, updates);
+      if (this.currentOrg && this.currentOrg.id === orgId) {
+        this.currentOrg = {
+          ...this.currentOrg,
+          creditAutoReload: updates.creditAutoReload
+        };
+      }
+      if (Array.isArray(this.orgs)) {
+        this.orgs = this.orgs.map((org) =>
+          org && org.id === orgId
+            ? { ...org, creditAutoReload: updates.creditAutoReload }
+            : org
+        );
+      }
+      return updates.creditAutoReload;
     },
 
     async deleteOrg(orgId) {

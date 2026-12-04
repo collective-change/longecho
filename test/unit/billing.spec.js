@@ -6,7 +6,8 @@ import {
   getAnnualSavingsPercent,
   requestCheckoutUrl,
   requestPersonalCheckout,
-  requestCustomerPortalUrl
+  requestCustomerPortalUrl,
+  requestCreditTopUpCheckout
 } from "@/utils/billing";
 
 // Mock Firebase functions
@@ -139,6 +140,34 @@ describe("billing.js utility", () => {
       const res = await requestCustomerPortalUrl({ orgId: "org-1" });
       expect(res.portalUrl).toContain("mipa.lemonsqueezy.com/billing/portal");
       expect(mockPortalCallable).toHaveBeenCalledWith({ orgId: "org-1" });
+    });
+  });
+
+  describe("requestCreditTopUpCheckout (todo638)", () => {
+    it("rejects missing orgId or unsupported package amounts", async () => {
+      await expect(requestCreditTopUpCheckout({ packageUsd: 50 })).rejects.toThrow("orgId is required");
+      await expect(requestCreditTopUpCheckout({ orgId: "org-1", packageUsd: 25 })).rejects.toThrow(
+        "Unsupported credit package amount"
+      );
+    });
+
+    it("invokes getCheckoutUrl with credit_topup payload and idempotency key", async () => {
+      const res = await requestCreditTopUpCheckout({
+        orgId: "org-1",
+        packageUsd: 100,
+        credits: 1000,
+        autoReload: true,
+        idempotencyKey: "topup-key-1"
+      });
+      expect(res.checkoutUrl).toBeTruthy();
+      expect(mockCallable).toHaveBeenCalledWith({
+        orgId: "org-1",
+        purchaseType: "credit_topup",
+        packageUsd: 100,
+        credits: 1000,
+        autoReload: true,
+        idempotencyKey: "topup-key-1"
+      });
     });
   });
 });

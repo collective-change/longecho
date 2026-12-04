@@ -166,7 +166,22 @@
           >
             <q-tooltip>{{ $t("glossaryDrawer.tooltip") }}</q-tooltip>
           </q-btn>
+          <org-account-menu
+            v-if="loggedIn && orgCreditMenuEnabled"
+            :current-org="currentOrg"
+            :current-user="currentUser"
+            :user-email="currentUserEmail"
+            :is-dark-mode="isDarkMode"
+            :glossary-drawer-enabled="glossaryDrawerEnabled"
+            :primary-links="links1"
+            :secondary-links="visibleDrawerLinks2"
+            :footer-links="buttons1"
+            @open-topup="openCreditTopUpModal"
+            @open-glossary="openGlossaryFromMenu"
+            @logout="logoutUser"
+          />
           <q-btn
+            v-else
             flat
             round
             dense
@@ -330,6 +345,12 @@
       v-if="glossaryDrawerEnabled"
       v-model="glossaryDrawerOpen"
     />
+
+    <credit-top-up-modal
+      v-if="loggedIn && orgCreditMenuEnabled"
+      v-model="creditTopUpModalOpen"
+      :org="currentOrg"
+    />
   </q-layout>
 </template>
 
@@ -346,8 +367,11 @@ import { openURL } from "quasar";
 import { firebaseApp, firebaseDb, firebaseAuth } from "@/boot/firebase";
 import UnreadMessages from "@/components/Chats/UnreadMessages.vue";
 import GlossaryDrawer from "@/components/Help/GlossaryDrawer.vue";
+import OrgAccountMenu from "@/components/Billing/OrgAccountMenu.vue";
+import CreditTopUpModal from "@/components/Billing/CreditTopUpModal.vue";
 import { FEEDBACK_URL } from "@/utils/util-links";
 import { isFeatureEnabled } from "@/utils/featureFlags";
+import { ORG_CREDIT_BALANCE_MENU_FLAG } from "@/utils/creditWallet";
 import { isGlossaryToggleEvent, isDrawerEscapeEvent } from "@/utils/glossaryShortcuts";
 import { toggleThemeMode } from "@/utils/themeManager";
 import { logger } from "@/utils/logger";
@@ -358,6 +382,8 @@ export default {
   components: {
     "unread-messages": UnreadMessages,
     "glossary-drawer": GlossaryDrawer,
+    "org-account-menu": OrgAccountMenu,
+    "credit-top-up-modal": CreditTopUpModal,
   },
   data() {
     return {
@@ -374,6 +400,7 @@ export default {
 
       rightDrawerOpen: false, //this.$q.platform.is.desktop,
       glossaryDrawerOpen: false,
+      creditTopUpModalOpen: false,
       localThemeMode: null,
 
       links1: [{ icon: "home", text: "Home", to: "/orgs" }],
@@ -395,7 +422,7 @@ export default {
     };
   },
   computed: {
-    ...pickState(useAuthStore, ["loggedIn", "userId"]),
+    ...pickState(useAuthStore, ["loggedIn", "userId", "user"]),
     ...pickState(useUsersStore, ["currentUser"]),
     ...pickState(useModelStore, ["currentModel"]),
     ...pickState(useOrgsStore, ["orgs", "currentOrg"]),
@@ -411,6 +438,21 @@ export default {
         orgId: this.currentOrg ? this.currentOrg.id : null,
         userId: this.userId || null,
       });
+    },
+
+    orgCreditMenuEnabled() {
+      return isFeatureEnabled(ORG_CREDIT_BALANCE_MENU_FLAG, {
+        orgId: this.currentOrg ? this.currentOrg.id : null,
+        userId: this.userId || null,
+      });
+    },
+
+    currentUserEmail() {
+      return (
+        (this.user && this.user.email) ||
+        (this.currentUser && this.currentUser.email) ||
+        ""
+      );
     },
 
     zenDesignEnabled() {
@@ -706,6 +748,11 @@ export default {
         source: "mobile_menu",
         route: this.$route?.path || null,
       });
+    },
+    openCreditTopUpModal() {
+      if (!this.orgCreditMenuEnabled || !this.currentOrg) return;
+      this.rightDrawerOpen = false;
+      this.creditTopUpModalOpen = true;
     },
     onToggleTheme(source = "header_button") {
       const nextMode = toggleThemeMode(this.$q, {

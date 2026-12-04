@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { withIdempotencyKey } from "@/utils/idempotencyKey";
 import { firebaseFunctions } from "@/boot/firebase";
+import { ALLOWED_TOPUP_AMOUNTS_USD } from "@/utils/creditWallet";
 
 export const TIER_DEFINITIONS = {
   community: {
@@ -137,6 +138,48 @@ export async function requestCustomerPortalUrl({ orgId }) {
   if (!orgId) throw new Error("orgId is required");
   const fn = httpsCallable(firebaseFunctions, "getCustomerPortalUrl");
   const result = await fn({ orgId });
+  return result.data;
+}
+
+/**
+ * Request an authenticated Paddle checkout session for a prepaid credit top-up package.
+ *
+ * @param {{
+ *   orgId: string,
+ *   packageUsd: number,
+ *   credits?: number,
+ *   priceId?: string,
+ *   autoReload?: boolean,
+ *   idempotencyKey?: string
+ * }} params
+ * @returns {Promise<{ checkoutUrl: string, sandbox?: boolean, provider?: string, transactionId?: string, priceId?: string, clientToken?: string }>}
+ */
+export async function requestCreditTopUpCheckout({
+  orgId,
+  packageUsd,
+  credits,
+  priceId,
+  autoReload = false,
+  idempotencyKey
+}) {
+  if (!orgId) throw new Error("orgId is required");
+  const normalizedUsd = Number(packageUsd);
+  if (!ALLOWED_TOPUP_AMOUNTS_USD.includes(normalizedUsd)) {
+    throw new Error(`Unsupported credit package amount: ${packageUsd}`);
+  }
+  const fn = httpsCallable(firebaseFunctions, "getCheckoutUrl");
+  const basePayload = {
+    orgId,
+    purchaseType: "credit_topup",
+    packageUsd: normalizedUsd,
+    ...(Number.isFinite(Number(credits)) && Number(credits) > 0 ? { credits: Number(credits) } : {}),
+    ...(typeof priceId === "string" && priceId.trim() ? { planId: priceId.trim() } : {}),
+    autoReload: Boolean(autoReload)
+  };
+  const payload = idempotencyKey
+    ? { ...basePayload, idempotencyKey }
+    : withIdempotencyKey(basePayload);
+  const result = await fn(payload);
   return result.data;
 }
 
