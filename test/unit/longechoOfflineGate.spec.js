@@ -96,7 +96,14 @@ describe("longecho-offline deferred milestone gate & architecture blueprint (tod
         { orgId: "org-free", tier: "community", status: "active" },
         { orgId: "org-trial", tier: "trial", status: "active" },
         { orgId: "org-internal", tier: "growth", status: "active", isInternal: true },
-        { orgId: "org-test", tier: "enterprise", status: "active", isTest: true },
+        { orgId: "org-test-tier", tier: "test", status: "active" },
+        {
+          orgId: "org-test-grant",
+          subscriptionTier: "starter",
+          subscriptionStatus: "test-grant",
+          name: "[TEST] Teammates Persona"
+        },
+        { orgId: "org-test-prefixed", tier: "enterprise", status: "active", name: "[TEST] Sandbox Org" },
         { orgId: "org-canceled", tier: "growth", status: "canceled" },
         { orgId: "org-past-due", tier: "growth", status: "past_due" },
         { orgId: "org-paid-1", tier: "growth", status: "active" },

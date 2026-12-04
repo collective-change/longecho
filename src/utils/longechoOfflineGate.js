@@ -116,7 +116,7 @@ function safeLog(logSink, level, message, fields) {
  * Excludes community, free, trial, internal, and test tiers as well as
  * non-active subscriptions. Deduplicates by orgId when present.
  *
- * @param {Array<{ orgId?: string, tier?: string, status?: string, isInternal?: boolean, isTest?: boolean }>} payingOrgs
+ * @param {Array<{ orgId?: string, name?: string, tier?: string, subscriptionTier?: string, status?: string, subscriptionStatus?: string, isInternal?: boolean }>} payingOrgs
  * @returns {number}
  */
 export function countVerifiedPayingCustomers(payingOrgs) {
@@ -126,12 +126,15 @@ export function countVerifiedPayingCustomers(payingOrgs) {
 
   for (const org of payingOrgs) {
     if (!org || typeof org !== "object") continue;
-    if (org.isInternal === true || org.isTest === true) continue;
+    if (org.isInternal === true) continue;
 
-    const status = String(org.status || "").trim().toLowerCase();
+    const orgName = String(org.name || "").trim();
+    if (/^\[test\]/i.test(orgName)) continue;
+
+    const status = String(org.status ?? org.subscriptionStatus ?? "").trim().toLowerCase();
     if (status !== "active") continue;
 
-    const tier = String(org.tier || "").trim().toLowerCase();
+    const tier = String(org.tier ?? org.subscriptionTier ?? "").trim().toLowerCase();
     if (!tier || EXCLUDED_NON_PAYING_TIERS.includes(tier)) continue;
 
     const orgId = typeof org.orgId === "string" && org.orgId.trim() ? org.orgId.trim() : null;
