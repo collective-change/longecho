@@ -43,6 +43,7 @@ export const FLAG_DEFINITIONS: Record<string, FlagDefinition> = {
   opsClockDeltaProjection: { enabled: true, default: true },
   launchFunnelSmokeV2: { enabled: true, default: true },
   orgCreditLedger: { enabled: true, default: true },
+  grossMarginTelemetry: { enabled: true, default: true },
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
