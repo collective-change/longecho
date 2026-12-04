@@ -76,6 +76,7 @@ export {
   getPublicComplaints
 } from "./complaints/complaints";
 export { publishAiUsageDays } from "./ops/aiUsageProjection";
+export { publishMarginTelemetry } from "./ops/marginTelemetryProjection";
 export { runSchemaMigration } from "./schema/runSchemaMigration";
 export {
   generateMfaBackupCodes,
