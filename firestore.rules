@@ -91,6 +91,13 @@ service cloud.firestore {
         allow read, write: if false;
       }
 
+      // Organization credit ledger (todo637): immutable server-written credit
+      // reservations, settlements, rollbacks, grants, and 60-minute bucket flushes.
+      match /creditLedger/{entryId} {
+        allow read: if isOrgAdmin(org);
+        allow write: if false;
+      }
+
       // Enterprise governance immutable audit event log & hash chain (todo565):
       // Written strictly by Cloud Functions via Admin SDK; immutable to all clients
       // (including org admins). Readable only by organization admins.
@@ -234,6 +241,11 @@ service cloud.firestore {
       allow read, write: if false;
     }
 
+    // 60-minute bucketed database usage aggregation windows (todo637): server-only via Admin SDK.
+    match /orgUsageBuckets/{bucketId} {
+      allow read, write: if false;
+    }
+
     // Synthetic launch-funnel monitor state and production alert records (MIPA-36, todo586):
     // written exclusively by Cloud Functions via Admin SDK; closed to browsers.
     match /system_monitor/{docId} {
@@ -290,7 +302,10 @@ service cloud.firestore {
         "customerPortalUrl",
         "updatePaymentMethodUrl",
         "lemonSqueezyCustomerId",
-        "lemonSqueezySubscriptionId"
+        "lemonSqueezySubscriptionId",
+        "wallet",
+        "balanceCredits",
+        "storageBytes"
       ];
     }
 

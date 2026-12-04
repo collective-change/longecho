@@ -14,6 +14,7 @@ export {
 } from "./orgMembers";
 export { setAiSettings, disconnectAi, setAiManagers } from "./ai/aiSettings";
 export { draftModel } from "./ai/draftModel";
+export { detectArchetypes } from "./ai/detectArchetypes";
 export { draftAction, proposeTensionActions } from "./ai/draftAction";
 export { refineTension } from "./ai/refineTension";
 export { getAiAllowanceStatus } from "./ai/starterAllowance";
@@ -37,6 +38,7 @@ export {
 } from "./readerLinks";
 export { paddleWebhook } from "./billing/paddleWebhook";
 export { lemonSqueezyWebhook, getCheckoutUrl, getCustomerPortalUrl } from "./billing/lemonSqueezy";
+export { flushOrgUsageBuckets, getOrgWalletStatus } from "./billing/creditHooks";
 export {
   sendWeeklyStrategicDigest,
   triggerStrategicDigestNow,

@@ -14,6 +14,8 @@ import { getModelContext, resolveAuthorizedModelAndProvider } from "./draftActio
 import { guardCallable } from "../idempotency";
 import { isFeatureEnabled } from "../utils/featureFlags";
 import { logger, withCorrelation } from "../utils/logger";
+import { OrgCreditStore } from "../billing/creditLedger";
+import { DeductionHookOutcome } from "../billing/creditHooks";
 
 export const MAX_TENSION_LENGTH = 4000;
 const MAX_LEVERAGE_POINTS = 4;
@@ -68,12 +70,16 @@ export async function refineTensionWithCreditProtection(params: {
   };
   recordUsage?: boolean;
   month?: string;
+  creditStore?: OrgCreditStore;
+  requireInitializedWallet?: boolean;
+  executionKey?: string;
 }): Promise<{
   refined: RefineTensionReply;
   usage: Usage;
   allowance: AllowanceResult | null;
+  walletDeduction?: DeductionHookOutcome;
 }> {
-  const { result, allowance } = await withAiCreditProtection(
+  const { result, allowance, walletDeduction } = await withAiCreditProtection(
     params.db,
     params.uid,
     params.orgId,
@@ -95,6 +101,12 @@ export async function refineTensionWithCreditProtection(params: {
     {
       ...(params.creditOptions ? { creditOptions: params.creditOptions } : {}),
       reserveEntryPoint: "question round",
+      operationType: "refineTension",
+      ...(params.creditStore ? { creditStore: params.creditStore } : {}),
+      ...(params.requireInitializedWallet !== undefined
+        ? { requireInitializedWallet: params.requireInitializedWallet }
+        : {}),
+      ...(params.executionKey ? { executionKey: params.executionKey } : {}),
       settle: (r) => computeChargeWeight("question round", r.usage, 1)
     }
   );
@@ -115,7 +127,8 @@ export async function refineTensionWithCreditProtection(params: {
   return {
     refined: sanitizeRefineTensionReply(result.reply, params.validSymbols ?? new Set()),
     usage: result.usage,
-    allowance
+    allowance,
+    ...(walletDeduction ? { walletDeduction } : {})
   };
 }
 

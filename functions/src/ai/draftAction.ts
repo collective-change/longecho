@@ -29,6 +29,8 @@ import { guardCallable } from "../idempotency";
 import { isFeatureEnabled } from "../utils/featureFlags";
 import { logger, withCorrelation } from "../utils/logger";
 import { hasOrgCapability, OrgCapability, resolveOrgRole } from "../rbac";
+import { OrgCreditStore } from "../billing/creditLedger";
+import { DeductionHookOutcome } from "../billing/creditHooks";
 
 const MAX_IDEA_LENGTH = 4000;
 const MAX_TENSION_FIELD_LENGTH = 4000;
@@ -208,12 +210,16 @@ export async function draftActionWithCreditProtection(params: {
   };
   recordUsage?: boolean;
   month?: string;
+  creditStore?: OrgCreditStore;
+  requireInitializedWallet?: boolean;
+  executionKey?: string;
 }): Promise<{
   proposal: DraftActionReply;
   usage: Usage;
   allowance: AllowanceResult | null;
+  walletDeduction?: DeductionHookOutcome;
 }> {
-  const { result, allowance } = await withAiCreditProtection(
+  const { result, allowance, walletDeduction } = await withAiCreditProtection(
     params.db,
     params.uid,
     params.orgId,
@@ -235,6 +241,12 @@ export async function draftActionWithCreditProtection(params: {
     {
       ...(params.creditOptions ? { creditOptions: params.creditOptions } : {}),
       reserveEntryPoint: "action draft",
+      operationType: "draftAction",
+      ...(params.creditStore ? { creditStore: params.creditStore } : {}),
+      ...(params.requireInitializedWallet !== undefined
+        ? { requireInitializedWallet: params.requireInitializedWallet }
+        : {}),
+      ...(params.executionKey ? { executionKey: params.executionKey } : {}),
       settle: (r) => computeChargeWeight("action draft", r.usage, 1)
     }
   );
@@ -255,7 +267,8 @@ export async function draftActionWithCreditProtection(params: {
   return {
     proposal: result.reply,
     usage: result.usage,
-    allowance
+    allowance,
+    ...(walletDeduction ? { walletDeduction } : {})
   };
 }
 
@@ -276,13 +289,17 @@ export async function proposeTensionActionsWithCreditProtection(params: {
   };
   recordUsage?: boolean;
   month?: string;
+  creditStore?: OrgCreditStore;
+  requireInitializedWallet?: boolean;
+  executionKey?: string;
 }): Promise<{
   summary: string;
   candidates: TensionActionCandidate[];
   usage: Usage;
   allowance: AllowanceResult | null;
+  walletDeduction?: DeductionHookOutcome;
 }> {
-  const { result, allowance } = await withAiCreditProtection(
+  const { result, allowance, walletDeduction } = await withAiCreditProtection(
     params.db,
     params.uid,
     params.orgId,
@@ -304,6 +321,12 @@ export async function proposeTensionActionsWithCreditProtection(params: {
     {
       ...(params.creditOptions ? { creditOptions: params.creditOptions } : {}),
       reserveEntryPoint: "action draft",
+      operationType: "proposeTensionActions",
+      ...(params.creditStore ? { creditStore: params.creditStore } : {}),
+      ...(params.requireInitializedWallet !== undefined
+        ? { requireInitializedWallet: params.requireInitializedWallet }
+        : {}),
+      ...(params.executionKey ? { executionKey: params.executionKey } : {}),
       settle: (r) => computeChargeWeight("action draft", r.usage, 1)
     }
   );
@@ -326,7 +349,8 @@ export async function proposeTensionActionsWithCreditProtection(params: {
     summary: sanitized.summary,
     candidates: sanitized.candidates,
     usage: result.usage,
-    allowance
+    allowance,
+    ...(walletDeduction ? { walletDeduction } : {})
   };
 }
 

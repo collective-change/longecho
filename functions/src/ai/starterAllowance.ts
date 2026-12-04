@@ -46,6 +46,15 @@ import {
   roundUsd,
   SpendReservationEntry
 } from "../billing/dailySpendCap";
+import {
+  CreditOperationType,
+  firestoreOrgCreditStore,
+  OrgCreditStore
+} from "../billing/creditLedger";
+import {
+  DeductionHookOutcome,
+  withDirectAiCreditDeduction
+} from "../billing/creditHooks";
 
 export interface AllowanceEvaluationParams {
   userCreditsUsed: number;
@@ -1190,6 +1199,23 @@ export async function settleAiCredit(
 export interface CreditProtectionResult<T> {
   result: T;
   allowance: AllowanceResult | null;
+  walletDeduction?: DeductionHookOutcome;
+}
+
+function inferCreditOperationType(entryPoint?: AiEntryPoint): CreditOperationType {
+  switch (entryPoint) {
+    case "parser repair":
+      return "parserRepair";
+    case "action draft":
+      return "draftAction";
+    case "question round":
+      return "refineTension";
+    case "review":
+      return "modelReview";
+    case "model draft":
+    default:
+      return "draftModel";
+  }
 }
 
 /**
@@ -1216,45 +1242,84 @@ export async function withAiCreditProtection<T>(
     reserveEntryPoint?: AiEntryPoint;
     reserveWeight?: number;
     settle?: (result: T) => number;
+    operationType?: CreditOperationType;
+    creditStore?: OrgCreditStore;
+    walletReserveCredits?: number;
+    walletSettleCredits?: (result: T) => number;
+    requireInitializedWallet?: boolean;
+    executionKey?: string;
   } = {}
 ): Promise<CreditProtectionResult<T>> {
   const reserve =
     options.reserveWeight ??
     (options.reserveEntryPoint ? AI_METER_TABLE.reserveWeights[options.reserveEntryPoint] : undefined) ??
     options.creditOptions?.weight;
-  const allowance = useSystemFallback
-    ? await verifyAndConsumeAiCredit(db, uid, orgId, auth, {
-        ...options.creditOptions,
-        ...(reserve !== undefined ? { weight: reserve } : {})
-      })
-    : null;
 
-  try {
-    const result = await work(allowance);
-    if (allowance && options.settle) {
-      try {
-        const finalWeight = options.settle(result);
-        const settled = await settleAiCredit(db, uid, orgId, allowance, finalWeight);
-        if (settled.settled) allowance.creditsCharged = Math.max(0, finalWeight);
-      } catch (settleError) {
-        // The reservation stands (it is never lower than a failed settlement's intent by more than one op).
-        logger.error("[AI Credit Settle] Failed to settle credit to measured weight", {}, settleError);
-        options.onRefundError?.(settleError);
+  const runAllowanceProtectedWork = async (): Promise<{ result: T; allowance: AllowanceResult | null }> => {
+    const allowance = useSystemFallback
+      ? await verifyAndConsumeAiCredit(db, uid, orgId, auth, {
+          ...options.creditOptions,
+          ...(reserve !== undefined ? { weight: reserve } : {})
+        })
+      : null;
+
+    try {
+      const result = await work(allowance);
+      if (allowance && options.settle) {
+        try {
+          const finalWeight = options.settle(result);
+          const settled = await settleAiCredit(db, uid, orgId, allowance, finalWeight);
+          if (settled.settled) allowance.creditsCharged = Math.max(0, finalWeight);
+        } catch (settleError) {
+          // The reservation stands (it is never lower than a failed settlement's intent by more than one op).
+          logger.error("[AI Credit Settle] Failed to settle credit to measured weight", {}, settleError);
+          options.onRefundError?.(settleError);
+        }
       }
-    }
-    return { result, allowance };
-  } catch (error) {
-    if (allowance) {
-      try {
-        const reason = error instanceof Error ? error.message : String(error);
-        await refundAiCredit(db, uid, orgId, allowance, reason);
-      } catch (refundError) {
-        logger.error("[AI Credit Refund] Failed to refund credit after provider error", {}, refundError);
-        options.onRefundError?.(refundError);
+      return { result, allowance };
+    } catch (error) {
+      if (allowance) {
+        try {
+          const reason = error instanceof Error ? error.message : String(error);
+          await refundAiCredit(db, uid, orgId, allowance, reason);
+        } catch (refundError) {
+          logger.error("[AI Credit Refund] Failed to refund credit after provider error", {}, refundError);
+          options.onRefundError?.(refundError);
+        }
       }
+      throw error;
     }
-    throw error;
+  };
+
+  const shouldCheckOrgWallet =
+    useSystemFallback || Boolean(options.requireInitializedWallet) || Boolean(options.creditStore);
+
+  if (!shouldCheckOrgWallet) {
+    return runAllowanceProtectedWork();
   }
+
+  const operationType = options.operationType ?? inferCreditOperationType(options.reserveEntryPoint);
+  const settleFn = options.walletSettleCredits ?? options.settle;
+  const walletProtected = await withDirectAiCreditDeduction(
+    {
+      orgId,
+      uid,
+      operationType,
+      executionKey: options.executionKey,
+      reserveCredits: options.walletReserveCredits ?? reserve,
+      ...(settleFn ? { settleCredits: (inner: { result: T; allowance: AllowanceResult | null }) => settleFn(inner.result) } : {}),
+      store: options.creditStore ?? firestoreOrgCreditStore(() => db),
+      requireInitializedWallet: options.requireInitializedWallet,
+      onRollbackError: options.onRefundError
+    },
+    runAllowanceProtectedWork
+  );
+
+  return {
+    result: walletProtected.result.result,
+    allowance: walletProtected.result.allowance,
+    walletDeduction: walletProtected.deduction
+  };
 }
 /**
  * Callable endpoint to inspect the current AI allowance status for a user/org.

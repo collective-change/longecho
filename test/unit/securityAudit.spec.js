@@ -79,6 +79,14 @@ describe("Security Audit & Hardening", () => {
       expect(rulesContent).toContain("function hasValidActorProvenanceOnUpdate(existing, incoming)");
       expect(rulesContent).toContain("hasValidActorProvenanceOnUpdate(resource.data, request.resource.data)");
     });
+
+    it("protects org credit wallet fields, immutable creditLedger, and server-only orgUsageBuckets (todo637)", () => {
+      expect(rulesContent).toMatch(/match \/creditLedger\/\{entryId\}\s*\{\s*allow read: if isOrgAdmin\(org\);\s*allow write: if false;\s*\}/);
+      expect(rulesContent).toMatch(/match \/orgUsageBuckets\/\{bucketId\}\s*\{\s*allow read, write: if false;\s*\}/);
+      expect(rulesContent).toContain('"wallet"');
+      expect(rulesContent).toContain('"balanceCredits"');
+      expect(rulesContent).toContain('"storageBytes"');
+    });
   });
 
   describe("Public Dossier Route Security & Hardening (/m/:modelId)", () => {

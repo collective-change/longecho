@@ -5,6 +5,8 @@ export * from "./providerFactory";
 export * from "./billingWebhook";
 export * from "./exchangeRateCache";
 export * from "./dailySpendCap";
+export * from "./creditLedger";
+export * from "./creditHooks";
 export {
   PADDLE_EVENTS_COLLECTION,
   PADDLE_SUBSCRIPTIONS_COLLECTION,

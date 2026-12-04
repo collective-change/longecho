@@ -27,8 +27,10 @@ import {
   DraftLintResult
 } from "./draftLinter";
 import { isFeatureEnabled } from "../utils/featureFlags";
-import { logger } from "../utils/logger";
+import { logger, withCorrelation } from "../utils/logger";
 import { hasOrgCapability, resolveOrgRole } from "../rbac";
+import { OrgCreditStore } from "../billing/creditLedger";
+import { DeductionHookOutcome } from "../billing/creditHooks";
 
 export {
   lintAndRepairDraft,
@@ -116,14 +118,18 @@ export async function draftModelWithCreditProtection(params: {
   month?: string;
   existingFactors?: ExistingFactorLike[];
   orgCurrency?: string;
+  creditStore?: OrgCreditStore;
+  requireInitializedWallet?: boolean;
+  executionKey?: string;
 }): Promise<{
   reply: DraftReply;
   usage: Usage;
   requests: number;
   allowance: AllowanceResult | null;
+  walletDeduction?: DeductionHookOutcome;
   lintResult?: DraftLintResult;
 }> {
-  const { result, allowance } = await withAiCreditProtection(
+  const { result, allowance, walletDeduction } = await withAiCreditProtection(
     params.db,
     params.uid,
     params.orgId,
@@ -160,6 +166,12 @@ export async function draftModelWithCreditProtection(params: {
       // Hold the largest weight while the provider works, then settle to what the request measured. Only the
       // reply that was accepted is charged: the retry our own parser forces is not.
       reserveEntryPoint: "model draft",
+      operationType: params.repair ? "parserRepair" : "draftModel",
+      ...(params.creditStore ? { creditStore: params.creditStore } : {}),
+      ...(params.requireInitializedWallet !== undefined
+        ? { requireInitializedWallet: params.requireInitializedWallet }
+        : {}),
+      ...(params.executionKey ? { executionKey: params.executionKey } : {}),
       settle: (r) => computeChargeWeight(draftEntryPoint(params, r.reply), r.usage, 1)
     }
   );
@@ -207,13 +219,14 @@ export async function draftModelWithCreditProtection(params: {
     ...result,
     reply: finalReply,
     allowance,
+    ...(walletDeduction ? { walletDeduction } : {}),
     ...(lintResult ? { lintResult } : {})
   };
 }
 
 export const draftModel = onCall(
   { secrets: [aiKeyEncryptionKey, systemAiProviderKey], timeoutSeconds: 300, memory: "512MiB" },
-  async (request) => {
+  withCorrelation("draftModel", async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in.");
     const uid = request.auth.uid;
     const { orgId, modelId, draftId } = request.data || {};
@@ -389,5 +402,5 @@ export const draftModel = onCall(
     );
 
     return { draftId: sessionRef.id, reply, allowance, ...(lintReport ? { lintReport } : {}) };
-  }
+  })
 );
