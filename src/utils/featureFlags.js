@@ -41,7 +41,8 @@ export const FLAG_DEFINITIONS = {
   opsClockDeltaProjection: { enabled: true, default: true },
   launchFunnelSmokeV2: { enabled: true, default: true },
   // Deferred until paying customer count >= 1 (todo635); ships dark by default.
-  longechoOfflineRepoGate: { enabled: false, default: false }
+  longechoOfflineRepoGate: { enabled: false, default: false },
+  orgCreditLedger: { enabled: true, default: true }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
