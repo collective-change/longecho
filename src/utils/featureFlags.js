@@ -39,7 +39,9 @@ export const FLAG_DEFINITIONS = {
   actionsMatrixRedesign: { enabled: true, default: true },
   globalDesignSystemZen: { enabled: true, default: true },
   opsClockDeltaProjection: { enabled: true, default: true },
-  launchFunnelSmokeV2: { enabled: true, default: true }
+  launchFunnelSmokeV2: { enabled: true, default: true },
+  // Deferred until paying customer count >= 1 (todo635); ships dark by default.
+  longechoOfflineRepoGate: { enabled: false, default: false }
 };
 
 let config = { flags: FLAG_DEFINITIONS, environment: "prod" };
