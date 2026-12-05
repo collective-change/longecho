@@ -277,46 +277,54 @@ describe("todo647: Factor label alignment, optical centering, and tick stability
 
     expect(seededNodes).toHaveLength(5);
 
-    const wrapper = mountGraph({
-      nodes: seededNodes,
-      roleNodes: modelDoc.roleNodes || {}
-    });
-    const vm = wrapper.vm;
-    vm.simulation.stop();
+    const nodeOrderings = [
+      seededNodes,
+      [...seededNodes].sort((a, b) => a.id.localeCompare(b.id))
+    ];
 
-    // Run simulation deterministically until alpha decays below alphaMin (end event fires)
-    while (vm.simulation.alpha() >= vm.simulation.alphaMin()) {
-      vm.simulation.tick();
-      vm.tick();
+    for (const orderedNodes of nodeOrderings) {
+      const wrapper = mountGraph({
+        nodes: orderedNodes,
+        roleNodes: modelDoc.roleNodes || {}
+      });
+      const vm = wrapper.vm;
+      vm.simulation.stop();
+
+      // Run simulation deterministically until alpha decays below alphaMin (end event fires)
+      while (vm.simulation.alpha() >= vm.simulation.alphaMin()) {
+        vm.simulation.tick();
+        vm.tick();
+      }
+      vm.refreshLabelOverlaps();
+
+      expect(vm.selections.svg.attr("data-settled")).toBe("true");
+
+      const lineCounts = new Set();
+      const groups = vm.selections.labelsLayer.selectAll("g.node-label-group").nodes();
+      expect(groups).toHaveLength(5);
+
+      for (const group of groups) {
+        const nodeId = group.getAttribute("data-node-id");
+        const circle = vm.selections.nodesLayer
+          .select(`circle.factor-node[data-node-id='${nodeId}']`)
+          .node();
+        const content = group.querySelector("g.node-label-content");
+        const leader = group.querySelector("line.node-label-leader");
+        const tspans = group.querySelectorAll("text.node-label tspan");
+        lineCounts.add(tspans.length);
+
+        expect(group.getAttribute("transform")).toBe(circle.getAttribute("transform"));
+        expect(Number(group.getAttribute("data-offset-y"))).toBe(0);
+        expect(content.getAttribute("transform")).toBe("translate(0,0)");
+        expect(leader.style.display).toBe("none");
+        expect(leader.style.opacity).toBe("0");
+      }
+
+      expect(lineCounts.has(1)).toBe(true);
+      expect(lineCounts.has(2)).toBe(true);
+      expect(lineCounts.has(3)).toBe(true);
+      wrapper.unmount();
     }
-    vm.refreshLabelOverlaps();
-
-    expect(vm.selections.svg.attr("data-settled")).toBe("true");
-
-    const lineCounts = new Set();
-    const groups = vm.selections.labelsLayer.selectAll("g.node-label-group").nodes();
-    expect(groups).toHaveLength(5);
-
-    for (const group of groups) {
-      const nodeId = group.getAttribute("data-node-id");
-      const circle = vm.selections.nodesLayer
-        .select(`circle.factor-node[data-node-id='${nodeId}']`)
-        .node();
-      const content = group.querySelector("g.node-label-content");
-      const leader = group.querySelector("line.node-label-leader");
-      const tspans = group.querySelectorAll("text.node-label tspan");
-      lineCounts.add(tspans.length);
-
-      expect(group.getAttribute("transform")).toBe(circle.getAttribute("transform"));
-      expect(Number(group.getAttribute("data-offset-y"))).toBe(0);
-      expect(content.getAttribute("transform")).toBe("translate(0,0)");
-      expect(leader.style.display).toBe("none");
-      expect(leader.style.opacity).toBe("0");
-    }
-
-    expect(lineCounts.has(1)).toBe(true);
-    expect(lineCounts.has(2)).toBe(true);
-    expect(lineCounts.has(3)).toBe(true);
   });
 
   it("bounds overlap separation to stay attached to its factor circle with a short leader and keeps end.labelOverlaps active after savePositions", () => {
@@ -369,5 +377,53 @@ describe("todo647: Factor label alignment, optical centering, and tick stability
       expect(leader.style.opacity).toBe("1");
       expect(leader.style.display).not.toBe("none");
     }
+  });
+
+  it("defers overlap resolution during mid-simulation watcher updates until refreshLabelOverlaps runs", () => {
+    const wrapper = mountGraph({
+      nodes: [
+        { id: "a", name: "Operational Readiness", class: "input", symbolFormula: "1", x: 250, y: 250 },
+        { id: "b", name: "Annual Program Budget", class: "input", symbolFormula: "2", x: 254, y: 254 }
+      ]
+    });
+    const vm = wrapper.vm;
+    vm.simulation.stop();
+
+    // Simulate active mid-flight simulation state with overlapping nodes
+    vm.d3Data.nodes[0].x = 250;
+    vm.d3Data.nodes[0].y = 250;
+    vm.d3Data.nodes[1].x = 254;
+    vm.d3Data.nodes[1].y = 254;
+    vm.simulation.alpha(0.8);
+    vm.isSimulationRunning = true;
+    vm.labelOffsetsById = {};
+    vm.selections.svg.attr("data-settled", "false");
+
+    // Mimic roleNodesMap / nodeClick and selectedNodeGroup watchers firing mid-simulation
+    vm.updateNodeClassAndText(false);
+    expect(vm.selections.svg.attr("data-settled")).toBe("false");
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      expect(group.getAttribute("data-offset-y")).toBe("0");
+    }
+
+    vm.updateNodeClassAndText(true, 0.001);
+    expect(vm.selections.svg.attr("data-settled")).toBe("false");
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      expect(group.getAttribute("data-offset-y")).toBe("0");
+    }
+
+    // Once simulation settles, refreshLabelOverlaps clears running flag and applies bounded offsets
+    vm.refreshLabelOverlaps();
+    expect(vm.isSimulationRunning).toBe(false);
+    expect(vm.selections.svg.attr("data-settled")).toBe("true");
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      const offY = Number(group.getAttribute("data-offset-y"));
+      const leader = group.querySelector("line.node-label-leader");
+      expect(Math.abs(offY)).toBeGreaterThan(0);
+      expect(Math.abs(offY)).toBeLessThanOrEqual(LABEL_OVERLAP_MAX_OFFSET_PX);
+      expect(leader.style.opacity).toBe("1");
+      expect(leader.style.display).not.toBe("none");
+    }
+    wrapper.unmount();
   });
 });

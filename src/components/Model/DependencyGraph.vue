@@ -262,6 +262,7 @@ export default {
       lastClickType: null,
       labelMetricsById: {},
       labelOffsetsById: {},
+      isSimulationRunning: false,
     };
   },
 
@@ -346,6 +347,16 @@ export default {
       .velocityDecay(0.1)
       .on("tick", this.tick)
       .on("end.labelOverlaps", this.refreshLabelOverlaps);
+    const origRestart = this.simulation.restart.bind(this.simulation);
+    const origStop = this.simulation.stop.bind(this.simulation);
+    this.simulation.restart = () => {
+      this.isSimulationRunning = true;
+      return origRestart();
+    };
+    this.simulation.stop = () => {
+      this.isSimulationRunning = false;
+      return origStop();
+    };
     // Call first time to setup default values
     this.updateForces();
 
@@ -511,6 +522,11 @@ export default {
   },
   updated() {
     //console.log("updated()");
+  },
+  beforeUnmount() {
+    if (this.simulation) {
+      this.simulation.stop();
+    }
   },
 
   methods: {
@@ -717,6 +733,7 @@ export default {
 
     refreshLabelOverlaps() {
       if (!this.d3Data || !this.selections || !this.selections.graph) return;
+      this.isSimulationRunning = false;
       this.labelOffsetsById = resolveLabelOverlaps(
         this.d3Data.nodes,
         this.labelMetricsById || {}
@@ -1663,9 +1680,13 @@ export default {
         labelMetricsById[d.id] = wrapLabelLines(displayText, 88, 3);
       });
       this.labelMetricsById = labelMetricsById;
-      const deferOverlapResolution = Boolean(
-        options && options.deferOverlapResolution
+      const willRestart = Boolean(
+        restartSimulation && alpha > this.simulation.alpha()
       );
+      const deferOverlapResolution =
+        options && options.deferOverlapResolution !== undefined
+          ? Boolean(options.deferOverlapResolution)
+          : Boolean(this.isSimulationRunning || willRestart);
       this.labelOffsetsById = deferOverlapResolution
         ? {}
         : resolveLabelOverlaps(this.d3Data.nodes, labelMetricsById);
@@ -1762,7 +1783,7 @@ export default {
 
       this.applyLabelOffsets();
 
-      if (restartSimulation && alpha > this.simulation.alpha()) {
+      if (willRestart) {
         if (this.selections.svg) {
           this.selections.svg.attr("data-settled", "false");
         }

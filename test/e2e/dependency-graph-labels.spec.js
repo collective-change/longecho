@@ -29,6 +29,23 @@ async function collectRenderedLabelMetrics(page) {
   return page.evaluate(() => {
     const svg = document.querySelector("svg#dependencyGraph");
     if (!svg) return { found: false, nodes: [] };
+    const rawSvgRect = svg.getBoundingClientRect();
+    const svgRect = {
+      left: rawSvgRect.left,
+      right: rawSvgRect.right,
+      top: rawSvgRect.top,
+      bottom: rawSvgRect.bottom
+    };
+    const toolbarEl = document.querySelector(".graph-floating-toolbar");
+    const rawToolbarRect = toolbarEl ? toolbarEl.getBoundingClientRect() : null;
+    const toolbarRect = rawToolbarRect
+      ? {
+          left: rawToolbarRect.left,
+          right: rawToolbarRect.right,
+          top: rawToolbarRect.top,
+          bottom: rawToolbarRect.bottom
+        }
+      : null;
 
     const circles = Array.from(svg.querySelectorAll("circle.factor-node[data-node-id]"));
     const nodes = circles.map((circle) => {
@@ -119,6 +136,8 @@ async function collectRenderedLabelMetrics(page) {
       found: true,
       settled: svg.getAttribute("data-settled"),
       tickCount: Number(svg.getAttribute("data-tick-count") || "0"),
+      svgRect,
+      toolbarRect,
       nodes
     };
   });
@@ -256,33 +275,54 @@ test.describe("todo647: DependencyGraph Factor Label Alignment & Stability", () 
     expect(lineCounts.has(2)).toBe(true);
     expect(lineCounts.has(3)).toBe(true);
 
-    // Drag a factor circle to re-heat the simulation and verify stability across re-settlement
-    const firstCircleBox = snapshot.nodes[0].circleRect;
+    // Drag a visible, unobstructed factor circle to re-heat the simulation and verify stability
+    const isDraggableTarget = (node) => {
+      const r = node.circleRect;
+      const svgBox = snapshot.svgRect;
+      const insideSvg =
+        r.left >= svgBox.left + 20 &&
+        r.right <= svgBox.right - 20 &&
+        r.top >= svgBox.top + 20 &&
+        r.bottom <= svgBox.bottom - 20;
+      if (!insideSvg) return false;
+      const tb = snapshot.toolbarRect;
+      if (!tb) return true;
+      return r.right < tb.left || r.left > tb.right || r.bottom < tb.top || r.top > tb.bottom;
+    };
+    const preferredDragOrder = [
+      snapshot.nodes.find((n) => n.nodeId === "node_long"),
+      snapshot.nodes.find((n) => n.nodeId === "node_1"),
+      ...snapshot.nodes
+    ].filter(Boolean);
+    const dragTarget = preferredDragOrder.find(isDraggableTarget) || snapshot.nodes[0];
+    const dragCircleBox = dragTarget.circleRect;
+    const tickCountBeforeDrag = snapshot.tickCount;
+
     await page.evaluate(() => {
       window.__todo647TickSamples = [];
     });
-    await page.mouse.move(firstCircleBox.cx, firstCircleBox.cy);
+    await page.mouse.move(dragCircleBox.cx, dragCircleBox.cy);
     await page.mouse.down();
-    await page.mouse.move(firstCircleBox.cx + 60, firstCircleBox.cy + 40, { steps: 6 });
+    await page.mouse.move(dragCircleBox.cx + 60, dragCircleBox.cy + 40, { steps: 6 });
     await page.mouse.up();
 
     await page.waitForFunction(
-      () => {
+      (minTickCount) => {
         const svg = document.querySelector("svg#dependencyGraph");
         if (!svg) return false;
         return (
           svg.getAttribute("data-settled") === "true" &&
+          Number(svg.getAttribute("data-tick-count") || "0") > minTickCount &&
           svg.querySelectorAll("circle.factor-node[data-node-id]").length >= 5
         );
       },
-      null,
+      tickCountBeforeDrag,
       { timeout: 25000 }
     );
 
     const dragTickSamples = await page.evaluate(() => window.__todo647TickSamples || []);
-    if (dragTickSamples.length >= 2) {
-      assertNoTickOffsetChanges(dragTickSamples);
-    }
+    expect(dragTickSamples.length).toBeGreaterThanOrEqual(2);
+    assertNoTickOffsetChanges(dragTickSamples);
 
     const afterDrag = await collectRenderedLabelMetrics(page);
     expect(afterDrag.settled).toBe("true");
