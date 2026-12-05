@@ -203,7 +203,7 @@ export function buildE2eSeedPlan({ viewer, cfo, funder }) {
         unit: "points",
         class: "input",
         influencers: [],
-        influencees: [],
+        influencees: ["node_long"],
         blockingInfluencers: [],
         unusedInfluencers: [],
         isNew: false
@@ -238,6 +238,40 @@ export function buildE2eSeedPlan({ viewer, cfo, funder }) {
         class: "input",
         isHourlyCost: true,
         influencers: [],
+        influencees: [],
+        blockingInfluencers: [],
+        unusedInfluencers: [],
+        isNew: false
+      }
+    },
+    {
+      path: `models/${E2E_MODEL_ID}/nodes/node_short`,
+      data: {
+        id: "node_short",
+        name: "Volunteers",
+        symbol: "volunteers",
+        symbolFormula: "50",
+        sysFormula: "50",
+        unit: "people",
+        class: "input",
+        influencers: [],
+        influencees: ["node_long"],
+        blockingInfluencers: [],
+        unusedInfluencers: [],
+        isNew: false
+      }
+    },
+    {
+      path: `models/${E2E_MODEL_ID}/nodes/node_long`,
+      data: {
+        id: "node_long",
+        name: "Community Emergency Relief Distribution Capacity",
+        symbol: "reliefCapacity",
+        symbolFormula: "readiness + volunteers",
+        sysFormula: "node_1 + node_short",
+        unit: "kits",
+        class: "output",
+        influencers: ["node_1", "node_short"],
         influencees: [],
         blockingInfluencers: [],
         unusedInfluencers: [],

@@ -393,22 +393,32 @@ describe("todo569: DependencyGraph.vue Modern Causal Canvas Redesign", () => {
     vm.updateNodeClassAndText(false);
     vm.tick();
 
+    const groups = vm.selections.labelsLayer.selectAll("g.node-label-group").nodes();
     const pills = vm.selections.labelsLayer.selectAll("rect.node-label-pill").nodes();
     const texts = vm.selections.labelsLayer.selectAll("text.node-label").nodes();
+    expect(groups).toHaveLength(3);
     expect(pills).toHaveLength(3);
     expect(texts).toHaveLength(3);
 
-    // Colliding pills n1 & n2 receive separated vertical transforms
-    const yTransform1 = pills[0].getAttribute("transform");
-    const yTransform2 = pills[1].getAttribute("transform");
-    expect(yTransform1).not.toBe("translate(250,250)");
-    expect(yTransform2).not.toBe("translate(254,254)");
+    // Colliding pills n1 & n2 anchor their group on circle center and share a bounded g.node-label-content offset
+    expect(groups[0].getAttribute("transform")).toBe("translate(250,250)");
+    expect(groups[1].getAttribute("transform")).toBe("translate(254,254)");
+    const off1 = Number(groups[0].getAttribute("data-offset-y"));
+    const off2 = Number(groups[1].getAttribute("data-offset-y"));
+    expect(off1).toBeLessThan(0);
+    expect(off2).toBeGreaterThan(0);
+    expect(Math.abs(off1)).toBeLessThanOrEqual(12);
+    expect(Math.abs(off2)).toBeLessThanOrEqual(12);
+    expect(pills[0].parentElement).toBe(texts[0].parentElement);
+    expect(pills[0].parentElement.getAttribute("transform")).toBe(`translate(0,${off1})`);
+    expect(pills[1].parentElement).toBe(texts[1].parentElement);
+    expect(pills[1].parentElement.getAttribute("transform")).toBe(`translate(0,${off2})`);
+    expect(groups[0].querySelector("line.node-label-leader").style.opacity).toBe("1");
+    expect(groups[1].querySelector("line.node-label-leader").style.opacity).toBe("1");
 
     // Unpositioned stray node remains offscreen with opacity 0
-    expect(texts[2].getAttribute("transform")).toBe("translate(-9999,-9999)");
-    expect(texts[2].style.opacity).toBe("0");
-    expect(pills[2].getAttribute("transform")).toBe("translate(-9999,-9999)");
-    expect(pills[2].style.opacity).toBe("0");
+    expect(groups[2].getAttribute("transform")).toBe("translate(-9999,-9999)");
+    expect(groups[2].style.opacity).toBe("0");
   });
 
   it("distinguishes circular dependency feedback loops with amber glow filter and marker", () => {

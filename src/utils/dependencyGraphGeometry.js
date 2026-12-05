@@ -12,6 +12,32 @@ export const ROLE_BADGE_ICON_PATHS = {
   unlinked: "M-2.8,0 H2.8"
 };
 
+export const LABEL_FONT_SIZE_PX = 11;
+export const LABEL_LINE_HEIGHT_PX = 14;
+export const LABEL_PILL_PADDING_Y_PX = 8;
+export const LABEL_OVERLAP_MAX_OFFSET_PX = 12;
+
+/**
+ * Computes symmetric vertical line center offsets (px) relative to y=0 for
+ * optically centered multi-line SVG labels with dominant-baseline="central".
+ *
+ * @param {number} lineCount
+ * @param {number} [lineHeight=LABEL_LINE_HEIGHT_PX]
+ * @returns {number[]}
+ */
+export function computeLabelLineOffsets(lineCount, lineHeight = LABEL_LINE_HEIGHT_PX) {
+  const count = Math.max(1, Math.floor(Number(lineCount) || 1));
+  const lh =
+    Number.isFinite(Number(lineHeight)) && Number(lineHeight) > 0
+      ? Number(lineHeight)
+      : LABEL_LINE_HEIGHT_PX;
+  const offsets = [];
+  for (let idx = 0; idx < count; idx++) {
+    offsets.push(round2((idx - (count - 1) / 2) * lh));
+  }
+  return offsets;
+}
+
 function round2(value) {
   return Math.round(value * 100) / 100;
 }
@@ -290,18 +316,19 @@ function truncateLineWithEllipsis(line, maxWidthPx) {
  * @param {string} text
  * @param {number} [maxWidthPx=88]
  * @param {number} [maxLines=3]
- * @returns {{ lines: string[], maxLineWidth: number, pillWidth: number, pillHeight: number, lineHeight: number }}
+ * @returns {{ lines: string[], maxLineWidth: number, pillWidth: number, pillHeight: number, lineHeight: number, lineOffsets: number[] }}
  */
 export function wrapLabelLines(text, maxWidthPx = 88, maxLines = 3) {
-  const lineHeight = 13.5;
+  const lineHeight = LABEL_LINE_HEIGHT_PX;
   const cleanText = String(text || "").trim().replace(/\s+/g, " ");
   if (!cleanText) {
     return {
       lines: [""],
       maxLineWidth: 0,
       pillWidth: 44,
-      pillHeight: Math.round(lineHeight + 8),
-      lineHeight
+      pillHeight: Math.round(lineHeight + LABEL_PILL_PADDING_Y_PX),
+      lineHeight,
+      lineOffsets: computeLabelLineOffsets(1, lineHeight)
     };
   }
 
@@ -345,14 +372,15 @@ export function wrapLabelLines(text, maxWidthPx = 88, maxLines = 3) {
     lines.reduce((maxW, line) => Math.max(maxW, estimateTextWidth(line)), 0)
   );
   const pillWidth = Math.round(Math.min(maxWidthPx + 20, Math.max(44, maxLineWidth + 16)));
-  const pillHeight = Math.round(lines.length * lineHeight + 8);
+  const pillHeight = Math.round(lines.length * lineHeight + LABEL_PILL_PADDING_Y_PX);
 
   return {
     lines,
     maxLineWidth,
     pillWidth,
     pillHeight,
-    lineHeight
+    lineHeight,
+    lineOffsets: computeLabelLineOffsets(lines.length, lineHeight)
   };
 }
 
@@ -368,7 +396,9 @@ export function wrapLabelLines(text, maxWidthPx = 88, maxLines = 3) {
 export function resolveLabelOverlaps(nodes = [], labelMetricsById = {}, options = {}) {
   const padX = Number.isFinite(Number(options.padX)) ? Number(options.padX) : 4;
   const padY = Number.isFinite(Number(options.padY)) ? Number(options.padY) : 4;
-  const maxOffset = Number.isFinite(Number(options.maxOffset)) ? Number(options.maxOffset) : 28;
+  const maxOffset = Number.isFinite(Number(options.maxOffset))
+    ? Number(options.maxOffset)
+    : LABEL_OVERLAP_MAX_OFFSET_PX;
 
   const offsets = {};
   const positioned = [];
@@ -389,7 +419,11 @@ export function resolveLabelOverlaps(nodes = [], labelMetricsById = {}, options 
     });
   }
 
-  positioned.sort((a, b) => (a.y !== b.y ? a.y - b.y : a.x - b.x));
+  positioned.sort((a, b) => {
+    if (a.y !== b.y) return a.y - b.y;
+    if (a.x !== b.x) return a.x - b.x;
+    return String(a.id).localeCompare(String(b.id));
+  });
 
   for (let pass = 0; pass < 2; pass++) {
     for (let i = 0; i < positioned.length; i++) {
