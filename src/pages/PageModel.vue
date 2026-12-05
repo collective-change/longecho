@@ -494,7 +494,7 @@ export default {
       //selectedNodeGroupId: null,
       expanded: [],
       initialCirclePositions: null,
-      nodesLimit: 50,
+      nodesLimit: null, // null = every factor (todo648); a number caps the graph
     };
   },
   computed: {
@@ -793,7 +793,7 @@ export default {
     },
 
     loadMoreNodes() {
-      this.nodesLimit += 50;
+      this.nodesLimit = (this.nodesLimit || 0) + 50;
       this.dispatchBindNodes();
     },
 
@@ -801,7 +801,7 @@ export default {
       if (this.nodesTotalCount) {
         this.nodesLimit = this.nodesTotalCount;
       } else {
-        this.nodesLimit += 100;
+        this.nodesLimit = (this.nodesLimit || 0) + 100;
       }
       this.dispatchBindNodes();
     },
@@ -873,7 +873,7 @@ export default {
       handler: function (modelId, oldModelId) {
         //if we are changing from one model to another one
         if (oldModelId) {
-          this.nodesLimit = 50;
+          this.nodesLimit = null;
           this.loadData();
         }
       },
