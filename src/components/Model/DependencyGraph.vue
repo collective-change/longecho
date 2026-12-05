@@ -178,7 +178,9 @@ import {
   resolveNodeRole,
   buildNodeDisplayLabel,
   wrapLabelLines,
-  resolveLabelOverlaps
+  resolveLabelOverlaps,
+  LABEL_LINE_HEIGHT_PX,
+  computeLabelLineOffsets
 } from "@/utils/dependencyGraphGeometry";
 
 // based on https://bl.ocks.org/agnjunio/fd86583e176ecd94d37f3d2de3a56814
@@ -259,6 +261,7 @@ export default {
       selectedNodeGroup: null,
       lastClickType: null,
       labelMetricsById: {},
+      labelOffsetsById: {},
     };
   },
 
@@ -341,7 +344,8 @@ export default {
       .alphaDecay(0.0667457) //about 100 iterations
       .alphaTarget(0)
       .velocityDecay(0.1)
-      .on("tick", this.tick);
+      .on("tick", this.tick)
+      .on("end.labelOverlaps", this.refreshLabelOverlaps);
     // Call first time to setup default values
     this.updateForces();
 
@@ -666,30 +670,64 @@ export default {
         .attr("transform", badgeTransform)
         .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
 
-      const overlapOffsets = resolveLabelOverlaps(
+      labelsLayer
+        .selectAll("g.node-label-group")
+        .attr("transform", transform)
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      this.iterationCount++;
+      if (this.selections.svg) {
+        this.selections.svg.attr("data-tick-count", String(this.iterationCount));
+      }
+      //this.simulation.stop();
+    },
+
+    applyLabelOffsets() {
+      if (!this.selections || !this.selections.graph) return;
+      const labelsLayer = this.selections.labelsLayer || this.selections.graph;
+      const offsets = this.labelOffsetsById || {};
+
+      labelsLayer
+        .selectAll("g.node-label-group")
+        .attr("data-offset-y", (d) => String(offsets[d.id] || 0))
+        .each(function (d) {
+          const offY = offsets[d.id] || 0;
+          const groupSel = d3.select(this);
+          groupSel.select("g.node-label-content").attr("transform", `translate(0,${offY})`);
+          const leader = groupSel.select("line.node-label-leader");
+          if (Math.abs(offY) > 0.5) {
+            leader
+              .attr("x1", 0)
+              .attr("y1", 0)
+              .attr("x2", 0)
+              .attr("y2", offY)
+              .style("display", null)
+              .style("opacity", 1);
+          } else {
+            leader
+              .attr("x1", 0)
+              .attr("y1", 0)
+              .attr("x2", 0)
+              .attr("y2", 0)
+              .style("display", "none")
+              .style("opacity", 0);
+          }
+        });
+    },
+
+    refreshLabelOverlaps() {
+      if (!this.d3Data || !this.selections || !this.selections.graph) return;
+      this.labelOffsetsById = resolveLabelOverlaps(
         this.d3Data.nodes,
         this.labelMetricsById || {}
       );
-
-      labelsLayer
-        .selectAll("rect.node-label-pill")
-        .attr("transform", (d) => {
-          if (!isPositioned(d)) return "translate(-9999,-9999)";
-          const offY = overlapOffsets[d.id] || 0;
-          return `translate(${d.x},${d.y + offY})`;
-        })
-        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
-
-      labelsLayer
-        .selectAll("text")
-        .attr("transform", transform)
-        .style("opacity", (d) => (isPositioned(d) ? 1 : 0))
-        .each(function (d) {
-          const offY = overlapOffsets[d.id] || 0;
-          d3.select(this).selectAll("tspan").attr("y", offY);
-        });
-      this.iterationCount++;
-      //this.simulation.stop();
+      this.applyLabelOffsets();
+      if (this.selections.svg) {
+        this.selections.svg.attr(
+          "data-settled",
+          this.d3Data.nodes.length > 0 ? "true" : "false"
+        );
+      }
     },
 
     savePositions() {
@@ -707,7 +745,7 @@ export default {
           y: xy[1],
         });
       });
-      this.simulation.on("end", null); //remove savePositions function from simulation on end
+      this.simulation.on("end.savePositions", null); //remove savePositions function from simulation on end
 
       (async () => {
         while (
@@ -1290,6 +1328,7 @@ export default {
         .data(this.d3Data.nodes)
         .enter()
         .append("circle")
+        .attr("data-node-id", (d) => d.id)
         .attr("transform", (d) =>
           d.x != null && !isNaN(d.x) && d.y != null && !isNaN(d.y)
             ? `translate(${d.x},${d.y})`
@@ -1508,16 +1547,21 @@ export default {
         .on("click", function (event, d) {
           that.nodeClick(event, d, "regularClick");
         });
-      this.updateNodeClassAndText(false);
+      this.updateNodeClassAndText(false, undefined, {
+        deferOverlapResolution: restartForceSimulation,
+      });
 
       if (restartForceSimulation) {
-        this.simulation.on("end", this.savePositions);
+        this.simulation.on("end.savePositions", this.savePositions);
         this.iterationCount = 0;
+        if (this.selections.svg) {
+          this.selections.svg.attr("data-settled", "false");
+        }
         const alphaToUse = isGroupToggle ? 0.6 : 1;
         this.simulation.alpha(alphaToUse).restart();
       }
     },
-    updateNodeClassAndText(restartSimulation, alpha) {
+    updateNodeClassAndText(restartSimulation, alpha, options = {}) {
       const graph = this.selections.graph;
       const nodesLayer = this.selections.nodesLayer || graph;
       const badgesLayer = this.selections.badgesLayer || graph;
@@ -1540,6 +1584,7 @@ export default {
       nodesLayer
         .selectAll("circle")
         .data(this.d3Data.nodes)
+        .attr("data-node-id", (d) => d.id)
         .attr("data-role", (d) => resolveNodeRole(d, roleNodesMap).key)
         .attr("class", (d) => {
           const roleMeta = resolveNodeRole(d, roleNodesMap);
@@ -1618,18 +1663,52 @@ export default {
         labelMetricsById[d.id] = wrapLabelLines(displayText, 88, 3);
       });
       this.labelMetricsById = labelMetricsById;
-      const overlapOffsets = resolveLabelOverlaps(
-        this.d3Data.nodes,
-        labelMetricsById
+      const deferOverlapResolution = Boolean(
+        options && options.deferOverlapResolution
       );
+      this.labelOffsetsById = deferOverlapResolution
+        ? {}
+        : resolveLabelOverlaps(this.d3Data.nodes, labelMetricsById);
 
-      labelsLayer.selectAll("rect.node-label-pill").remove();
-      labelsLayer.selectAll("text").remove();
+      labelsLayer.selectAll("g.node-label-group, rect.node-label-pill, text").remove();
 
-      labelsLayer
-        .selectAll("rect.node-label-pill")
+      const labelGroups = labelsLayer
+        .selectAll("g.node-label-group")
         .data(this.d3Data.nodes)
         .enter()
+        .append("g")
+        .attr("class", (d) => {
+          const roleMeta = resolveNodeRole(d, roleNodesMap);
+          return (
+            `node-label-group ${roleMeta.cssClass}` +
+            (d.isInCircularDependency ? " inCircularDependency" : "")
+          );
+        })
+        .attr("data-node-id", (d) => d.id)
+        .attr("data-offset-y", (d) => String(this.labelOffsetsById[d.id] || 0))
+        .attr("transform", (d) =>
+          isPositioned(d)
+            ? `translate(${d.x},${d.y})`
+            : "translate(-9999,-9999)"
+        )
+        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+
+      labelGroups
+        .append("line")
+        .attr("class", "node-label-leader")
+        .attr("x1", 0)
+        .attr("y1", 0)
+        .attr("x2", 0)
+        .attr("y2", 0)
+        .style("display", "none")
+        .style("opacity", 0);
+
+      const labelContent = labelGroups
+        .append("g")
+        .attr("class", "node-label-content")
+        .attr("transform", (d) => `translate(0,${this.labelOffsetsById[d.id] || 0})`);
+
+      labelContent
         .append("rect")
         .attr("class", (d) => {
           const roleMeta = resolveNodeRole(d, roleNodesMap);
@@ -1644,18 +1723,9 @@ export default {
         .attr("width", (d) => labelMetricsById[d.id]?.pillWidth || 64)
         .attr("height", (d) => labelMetricsById[d.id]?.pillHeight || 22)
         .attr("rx", 6)
-        .attr("ry", 6)
-        .attr("transform", (d) => {
-          if (!isPositioned(d)) return "translate(-9999,-9999)";
-          const offY = overlapOffsets[d.id] || 0;
-          return `translate(${d.x},${d.y + offY})`;
-        })
-        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+        .attr("ry", 6);
 
-      const textSelection = labelsLayer
-        .selectAll("text")
-        .data(this.d3Data.nodes)
-        .enter()
+      const textSelection = labelContent
         .append("text")
         .attr("class", (d) => {
           const roleMeta = resolveNodeRole(d, roleNodesMap);
@@ -1664,35 +1734,46 @@ export default {
             (d.isInCircularDependency ? " inCircularDependency" : "")
           );
         })
+        .attr("data-node-id", (d) => d.id)
         .attr("x", 0)
         .attr("y", 0)
         .attr("text-anchor", "middle")
-        .attr("transform", (d) =>
-          isPositioned(d)
-            ? `translate(${d.x},${d.y})`
-            : "translate(-9999,-9999)"
-        )
-        .style("opacity", (d) => (isPositioned(d) ? 1 : 0));
+        .attr("dominant-baseline", "central");
 
       textSelection.each(function (d) {
         const textEl = d3.select(this);
-        const metric = labelMetricsById[d.id] || wrapLabelLines(buildNodeDisplayLabel(d), 88, 3);
+        const metric =
+          labelMetricsById[d.id] || wrapLabelLines(buildNodeDisplayLabel(d), 88, 3);
         const lines = metric.lines;
-        const offY = overlapOffsets[d.id] || 0;
-        const totalLines = lines.length;
+        const lineOffsets =
+          metric.lineOffsets ||
+          computeLabelLineOffsets(
+            lines.length,
+            metric.lineHeight || LABEL_LINE_HEIGHT_PX
+          );
         lines.forEach((line, idx) => {
-          const dyEm = (idx - (totalLines - 1) / 2) * 1.18 + 0.34;
           textEl
             .append("tspan")
             .attr("x", 0)
-            .attr("y", offY)
-            .attr("dy", `${dyEm.toFixed(2)}em`)
+            .attr("y", lineOffsets[idx])
             .text(line);
         });
       });
 
+      this.applyLabelOffsets();
+
       if (restartSimulation && alpha > this.simulation.alpha()) {
+        if (this.selections.svg) {
+          this.selections.svg.attr("data-settled", "false");
+        }
         this.simulation.alpha(alpha).restart();
+      } else if (!deferOverlapResolution) {
+        if (this.selections.svg) {
+          this.selections.svg.attr(
+            "data-settled",
+            this.d3Data.nodes.length > 0 ? "true" : "false"
+          );
+        }
       }
     },
     updateForces() {
@@ -1747,6 +1828,9 @@ export default {
 
       // updates ignored until this is run
       // restarts the simulation (important if simulation has already slowed down)
+      if (this.selections && this.selections.svg) {
+        this.selections.svg.attr("data-settled", "false");
+      }
       simulation.alpha(1).restart();
     },
     zoomed(event, d) {
@@ -1790,6 +1874,11 @@ export default {
     nodeDragStarted(event, d) {
       if (!event.active) {
         dragStartTime = new Date();
+        this.labelOffsetsById = {};
+        this.applyLabelOffsets();
+        if (this.selections && this.selections.svg) {
+          this.selections.svg.attr("data-settled", "false");
+        }
         this.simulation.alphaTarget(0.3).restart();
       }
       d.fx = d.x;
@@ -1805,7 +1894,7 @@ export default {
         //if dragged for more than 300ms, then save the final position
         dragEndTime = new Date();
         if (dragEndTime - dragStartTime > 300)
-          this.simulation.on("end", this.savePositions);
+          this.simulation.on("end.savePositions", this.savePositions);
         this.simulation.alphaTarget(0);
       }
       d.fx = null;
@@ -1821,8 +1910,7 @@ export default {
       const circles = nodesLayer.selectAll("circle");
       const paths = linksLayer.selectAll("path.link");
       const badges = badgesLayer.selectAll("g.node-role-badge");
-      const pills = labelsLayer.selectAll("rect.node-label-pill");
-      const texts = labelsLayer.selectAll("text");
+      const labelGroups = labelsLayer.selectAll("g.node-label-group");
 
       const related = [];
       related.push(d);
@@ -1854,13 +1942,8 @@ export default {
         .filter((df) => df.source === d || df.target === d)
         .classed("faded", false)
         .classed("highlight", true);
-      pills.classed("faded", true);
-      pills
-        .filter((df) => related.indexOf(df) > -1)
-        .classed("faded", false)
-        .classed("highlight", true);
-      texts.classed("faded", true);
-      texts
+      labelGroups.classed("faded", true);
+      labelGroups
         .filter((df) => related.indexOf(df) > -1)
         .classed("faded", false)
         .classed("highlight", true);
@@ -1875,14 +1958,12 @@ export default {
       const circles = nodesLayer.selectAll("circle");
       const paths = linksLayer.selectAll("path.link");
       const badges = badgesLayer.selectAll("g.node-role-badge");
-      const pills = labelsLayer.selectAll("rect.node-label-pill");
-      const texts = labelsLayer.selectAll("text");
+      const labelGroups = labelsLayer.selectAll("g.node-label-group");
 
       circles.classed("faded", false).classed("highlight", false);
       badges.classed("faded", false).classed("highlight", false);
       paths.classed("faded", false).classed("highlight", false);
-      pills.classed("faded", false).classed("highlight", false);
-      texts.classed("faded", false).classed("highlight", false);
+      labelGroups.classed("faded", false).classed("highlight", false);
     },
     nodeClick(event, d, clickType) {
       //console.log("nodeClick", clickType);
@@ -2573,6 +2654,13 @@ body.body--dark .dependency-graph-container .glass-panel {
   stroke: none;
 }
 
+.dependency-graph-container line.node-label-leader {
+  stroke: var(--graph-pill-border);
+  stroke-width: 1.25px;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+
 .dependency-graph-container rect.node-label-pill {
   fill: var(--graph-pill-bg);
   stroke: var(--graph-pill-border);
@@ -2589,6 +2677,7 @@ body.body--dark .dependency-graph-container .glass-panel {
   font-size: 11px;
   font-weight: 500;
   letter-spacing: -0.01em;
+  dominant-baseline: central;
   fill: var(--graph-label-text);
   pointer-events: none;
   user-select: none;

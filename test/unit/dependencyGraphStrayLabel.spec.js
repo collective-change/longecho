@@ -87,14 +87,19 @@ describe("DependencyGraph Stray Node Label & Clipping (MIPA-7)", () => {
     const texts = vm.selections.graph.selectAll("text").nodes();
     expect(texts.length).toBe(2);
 
+    const labelGroups = vm.selections.graph.selectAll("g.node-label-group").nodes();
+    expect(labelGroups.length).toBe(2);
+
     // Unpositioned node n1 must not be drawn at (0, 0)
     const n1Text = texts[0];
-    expect(n1Text.getAttribute("transform")).toBe("translate(-9999,-9999)");
-    expect(n1Text.style.opacity).toBe("0");
+    const n1Group = n1Text.closest("g.node-label-group");
+    expect(n1Group.getAttribute("transform")).toBe("translate(-9999,-9999)");
+    expect(n1Group.style.opacity).toBe("0");
 
     // Positioned node n2 must be drawn at its defined coordinates
     const n2Text = texts[1];
-    expect(n2Text.getAttribute("transform")).toBe("translate(120,150)");
-    expect(n2Text.style.opacity).toBe("1");
+    const n2Group = n2Text.closest("g.node-label-group");
+    expect(n2Group.getAttribute("transform")).toBe("translate(120,150)");
+    expect(n2Group.style.opacity).toBe("1");
   });
 });
