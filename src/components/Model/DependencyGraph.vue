@@ -732,8 +732,8 @@ export default {
     },
 
     refreshLabelOverlaps() {
-      if (!this.d3Data || !this.selections || !this.selections.graph) return;
       this.isSimulationRunning = false;
+      if (!this.d3Data || !this.selections || !this.selections.graph) return;
       this.labelOffsetsById = resolveLabelOverlaps(
         this.d3Data.nodes,
         this.labelMetricsById || {}
@@ -1777,6 +1777,7 @@ export default {
             .append("tspan")
             .attr("x", 0)
             .attr("y", lineOffsets[idx])
+            .attr("dominant-baseline", "central")
             .text(line);
         });
       });
@@ -1849,6 +1850,8 @@ export default {
 
       // updates ignored until this is run
       // restarts the simulation (important if simulation has already slowed down)
+      this.labelOffsetsById = {};
+      this.applyLabelOffsets();
       if (this.selections && this.selections.svg) {
         this.selections.svg.attr("data-settled", "false");
       }

@@ -177,6 +177,7 @@ describe("todo647: Factor label alignment, optical centering, and tick stability
       tspans.forEach((tspan, lineIdx) => {
         expect(Number(tspan.getAttribute("y"))).toBe(expectedOffsets[lineIdx]);
         expect(tspan.getAttribute("dy")).toBeNull();
+        expect(tspan.getAttribute("dominant-baseline")).toBe("central");
       });
 
       const pillY = Number(pill.getAttribute("y"));
@@ -423,6 +424,90 @@ describe("todo647: Factor label alignment, optical centering, and tick stability
       expect(Math.abs(offY)).toBeLessThanOrEqual(LABEL_OVERLAP_MAX_OFFSET_PX);
       expect(leader.style.opacity).toBe("1");
       expect(leader.style.display).not.toBe("none");
+    }
+    wrapper.unmount();
+  });
+
+  it("clears isSimulationRunning in refreshLabelOverlaps even if selections.graph is not yet ready", () => {
+    const wrapper = mountGraph({
+      nodes: [
+        { id: "a", name: "Operational Readiness", class: "input", symbolFormula: "1", x: 250, y: 250 }
+      ]
+    });
+    const vm = wrapper.vm;
+    vm.simulation.stop();
+
+    const savedGraph = vm.selections.graph;
+    vm.isSimulationRunning = true;
+    vm.selections.graph = null;
+
+    vm.refreshLabelOverlaps();
+    expect(vm.isSimulationRunning).toBe(false);
+
+    vm.selections.graph = savedGraph;
+    wrapper.unmount();
+  });
+
+  it("resets settled overlap offsets before updateForces restarts the simulation so ticks stay invariant", () => {
+    const wrapper = mountGraph({
+      nodes: [
+        { id: "a", name: "Operational Readiness", class: "input", symbolFormula: "1", x: 250, y: 250 },
+        { id: "b", name: "Annual Program Budget", class: "input", symbolFormula: "2", x: 254, y: 254 }
+      ]
+    });
+    const vm = wrapper.vm;
+    vm.simulation.stop();
+
+    vm.d3Data.nodes[0].x = 250;
+    vm.d3Data.nodes[0].y = 250;
+    vm.d3Data.nodes[1].x = 254;
+    vm.d3Data.nodes[1].y = 254;
+    vm.tick();
+    vm.refreshLabelOverlaps();
+
+    expect(vm.selections.svg.attr("data-settled")).toBe("true");
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      const offY = Number(group.getAttribute("data-offset-y"));
+      const leader = group.querySelector("line.node-label-leader");
+      expect(Math.abs(offY)).toBe(LABEL_OVERLAP_MAX_OFFSET_PX);
+      expect(leader.style.opacity).toBe("1");
+    }
+
+    // Restart via updateForces and freeze timer immediately while keeping active-simulation state
+    vm.updateForces();
+    expect(vm.isSimulationRunning).toBe(true);
+    expect(vm.selections.svg.attr("data-settled")).toBe("false");
+    vm.simulation.stop();
+    vm.isSimulationRunning = true;
+
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      const content = group.querySelector("g.node-label-content");
+      const leader = group.querySelector("line.node-label-leader");
+      expect(group.getAttribute("data-offset-y")).toBe("0");
+      expect(content.getAttribute("transform")).toBe("translate(0,0)");
+      expect(leader.style.display).toBe("none");
+      expect(leader.style.opacity).toBe("0");
+    }
+
+    vm.tick();
+    vm.updateNodeClassAndText(false);
+    vm.tick();
+
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      const content = group.querySelector("g.node-label-content");
+      expect(group.getAttribute("data-offset-y")).toBe("0");
+      expect(content.getAttribute("transform")).toBe("translate(0,0)");
+    }
+
+    vm.refreshLabelOverlaps();
+    expect(vm.isSimulationRunning).toBe(false);
+    expect(vm.selections.svg.attr("data-settled")).toBe("true");
+    for (const group of vm.selections.labelsLayer.selectAll("g.node-label-group").nodes()) {
+      const offY = Number(group.getAttribute("data-offset-y"));
+      const leader = group.querySelector("line.node-label-leader");
+      expect(Math.abs(offY)).toBeGreaterThan(0);
+      expect(Math.abs(offY)).toBeLessThanOrEqual(LABEL_OVERLAP_MAX_OFFSET_PX);
+      expect(leader.style.opacity).toBe("1");
     }
     wrapper.unmount();
   });
