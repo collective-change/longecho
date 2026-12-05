@@ -500,7 +500,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     });
   });
 
-  it("todo600: renders OrgCard.vue with Modern Slate Indigo header & Coastal Teal icons (no bg-primary or dull pine green)", () => {
+  it("renders OrgCard.vue as a light card with a Coastal Teal accent strip (no bg-primary, no dark filled header)", () => {
     const store = createPinia();
     setActivePinia(store);
     useAuthStore(store).$patch({ loggedIn: true, userId: "u1" });
@@ -542,14 +542,16 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
 
     for (const relPath of ["src/components/Orgs/OrgCard.vue", "src/pages/PageOrgs.vue"]) {
       const content = fs.readFileSync(path.join(rootDir, relPath), "utf8");
-      expect(content.toLowerCase(), `${relPath} must use Slate Indigo #0f172a`).toContain("#0f172a");
-      expect(content.toLowerCase(), `${relPath} must use Slate Indigo #1e293b`).toContain("#1e293b");
       expect(content.toLowerCase(), `${relPath} must use Coastal Teal #0f766e`).toContain("#0f766e");
+      expect(content.toLowerCase(), `${relPath} must not retain #4682b4`).not.toContain("#4682b4");
       expect(content.toLowerCase(), `${relPath} must not retain #1f6f63`).not.toContain("#1f6f63");
       expect(content.toLowerCase(), `${relPath} must not retain #26a69a`).not.toContain("#26a69a");
-      expect(content.toLowerCase(), `${relPath} must not retain #4682b4`).not.toContain("#4682b4");
     }
+
     const orgCardSrc = fs.readFileSync(path.join(rootDir, "src/components/Orgs/OrgCard.vue"), "utf8");
     expect(orgCardSrc).not.toContain("bg-primary");
+    // The card header carries no filled dark block; the accent is a top border on the card.
+    expect(orgCardSrc).not.toContain("linear-gradient");
+    expect(orgCardSrc).toContain("border-top: 3px solid #0f766e");
   });
 });

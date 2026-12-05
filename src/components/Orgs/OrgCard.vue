@@ -1,6 +1,6 @@
 <template>
   <q-card class="org-card mipa-card-hover column" data-testid="org-card">
-    <q-card-section class="org-card-header text-white" data-testid="org-card-header">
+    <q-card-section class="org-card-header" data-testid="org-card-header">
       <div class="text-h6 ellipsis org-card-title">{{ org.name }}</div>
       <q-badge v-if="org.isSample" class="org-sample-badge q-mt-xs" :label="$t('sampleChip')" />
       <div v-if="org.goal" class="text-body2 org-goal q-mt-xs">{{ org.goal }}</div>
@@ -158,34 +158,36 @@ export default {
   height: 100%;
   overflow: hidden;
   background: var(--le-surface, #ffffff);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-top: 3px solid #0f766e;
+  border-radius: 10px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
 .org-card-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  border-bottom: 3px solid #0f766e;
-  box-shadow: inset 0 -1px 0 rgba(20, 184, 166, 0.25);
-  color: #f8fafc;
-  padding: 16px 18px;
+  background: var(--le-surface, #ffffff);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  padding: 16px 18px 12px;
 }
 
 .org-card-title {
-  color: #f8fafc;
-  font-weight: 600;
+  color: #0f172a;
+  font-weight: 700;
   letter-spacing: -0.015em;
 }
 
 .org-sample-badge {
-  background: rgba(15, 118, 110, 0.32);
-  color: #5eead4;
-  border: 1px solid rgba(20, 184, 166, 0.5);
+  background: rgba(15, 118, 110, 0.08);
+  color: #0f766e;
+  border: 1px solid rgba(15, 118, 110, 0.24);
   font-weight: 600;
   letter-spacing: 0.01em;
   padding: 3px 8px;
 }
 
 .org-goal {
-  color: #cbd5e1;
-  opacity: 0.96;
+  color: #475569;
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -213,9 +215,29 @@ export default {
   }
 }
 
+:global(body.body--dark) .org-card {
+  border-color: rgba(255, 255, 255, 0.08);
+  border-top-color: #2dd4bf;
+}
+
 :global(body.body--dark) .org-card-header {
-  background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
-  border-bottom-color: #14b8a6;
+  background: var(--le-surface, #0f172a);
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+  color: #f8fafc;
+}
+
+:global(body.body--dark) .org-card-title {
+  color: #f8fafc;
+}
+
+:global(body.body--dark) .org-sample-badge {
+  background: rgba(45, 212, 191, 0.12);
+  color: #2dd4bf;
+  border-color: rgba(45, 212, 191, 0.32);
+}
+
+:global(body.body--dark) .org-goal {
+  color: #cbd5e1;
 }
 
 :global(body.body--dark) .org-nav-icon {
