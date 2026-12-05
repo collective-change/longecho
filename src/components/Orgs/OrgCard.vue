@@ -159,7 +159,7 @@ export default {
   overflow: hidden;
   background: var(--le-surface, #ffffff);
   border: 1px solid rgba(15, 23, 42, 0.08);
-  border-top: 3px solid #0f766e;
+  border-top: 3px solid #4682b4;
   border-radius: 10px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
@@ -178,9 +178,9 @@ export default {
 }
 
 .org-sample-badge {
-  background: rgba(15, 118, 110, 0.08);
-  color: #0f766e;
-  border: 1px solid rgba(15, 118, 110, 0.24);
+  background: rgba(70, 130, 180, 0.08);
+  color: #4682b4;
+  border: 1px solid rgba(70, 130, 180, 0.24);
   font-weight: 600;
   letter-spacing: 0.01em;
   padding: 3px 8px;
@@ -199,25 +199,25 @@ export default {
   transition: background-color 0.16s ease, color 0.16s ease;
 
   &:hover {
-    background-color: rgba(15, 118, 110, 0.08);
+    background-color: rgba(70, 130, 180, 0.08);
   }
 }
 
 .org-nav-icon {
-  color: #0f766e;
+  color: #4682b4;
 }
 
 .org-card-actions .q-btn {
   color: var(--le-text-secondary, #475569);
 
   &:hover {
-    color: #0f766e;
+    color: #4682b4;
   }
 }
 
 :global(body.body--dark) .org-card {
   border-color: rgba(255, 255, 255, 0.08);
-  border-top-color: #2dd4bf;
+  border-top-color: #7fb2da;
 }
 
 :global(body.body--dark) .org-card-header {
@@ -231,9 +231,9 @@ export default {
 }
 
 :global(body.body--dark) .org-sample-badge {
-  background: rgba(45, 212, 191, 0.12);
-  color: #2dd4bf;
-  border-color: rgba(45, 212, 191, 0.32);
+  background: rgba(107, 163, 214, 0.12);
+  color: #7fb2da;
+  border-color: rgba(107, 163, 214, 0.32);
 }
 
 :global(body.body--dark) .org-goal {
@@ -241,14 +241,14 @@ export default {
 }
 
 :global(body.body--dark) .org-nav-icon {
-  color: #2dd4bf;
+  color: #7fb2da;
 }
 
 :global(body.body--dark) .org-nav-item:hover {
-  background-color: rgba(45, 212, 191, 0.12);
+  background-color: rgba(107, 163, 214, 0.12);
 }
 
 :global(body.body--dark) .org-card-actions .q-btn:hover {
-  color: #2dd4bf;
+  color: #7fb2da;
 }
 </style>

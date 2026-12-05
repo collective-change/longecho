@@ -161,12 +161,12 @@ export default {
   color: var(--le-text-primary, #1e293b);
 
   .q-icon {
-    color: #0f766e;
+    color: #4682b4;
   }
 }
 
 .orgs-add-btn {
-  background: #0f766e;
+  background: #4682b4;
   color: #ffffff;
 
   &:hover {
@@ -176,15 +176,15 @@ export default {
 
 body.body--dark {
   .orgs-sample-btn .q-icon {
-    color: #2dd4bf;
+    color: #7fb2da;
   }
 
   .orgs-add-btn {
-    background: #0f766e;
+    background: #4682b4;
     color: #ffffff;
 
     &:hover {
-      background: #14b8a6;
+      background: #3b82f6;
       color: #0f172a;
     }
   }

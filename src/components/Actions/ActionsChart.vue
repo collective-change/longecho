@@ -870,21 +870,21 @@ export default {
   --matrix-axis-label: #334155;
 
   --matrix-hl-start: rgba(16, 185, 129, 0.14);
-  --matrix-hl-end: rgba(20, 184, 166, 0.03);
+  --matrix-hl-end: rgba(59, 130, 246, 0.03);
   --matrix-hl-label: #047857;
   --matrix-quad-muted: rgba(241, 245, 249, 0.24);
 
   --matrix-node-glass-start: rgba(56, 189, 248, 0.42);
-  --matrix-node-glass-mid: rgba(20, 184, 166, 0.26);
-  --matrix-node-glass-end: rgba(15, 118, 110, 0.36);
+  --matrix-node-glass-mid: rgba(59, 130, 246, 0.26);
+  --matrix-node-glass-end: rgba(70, 130, 180, 0.36);
   --matrix-node-hover-start: rgba(56, 189, 248, 0.58);
   --matrix-node-hover-mid: rgba(16, 185, 129, 0.42);
-  --matrix-node-hover-end: rgba(13, 148, 136, 0.52);
+  --matrix-node-hover-end: rgba(58, 109, 150, 0.52);
   --matrix-node-selected-start: rgba(96, 165, 250, 0.65);
-  --matrix-node-selected-mid: rgba(45, 212, 191, 0.48);
+  --matrix-node-selected-mid: rgba(107, 163, 214, 0.48);
   --matrix-node-selected-end: rgba(37, 99, 235, 0.58);
 
-  --matrix-node-stroke: rgba(15, 118, 110, 0.72);
+  --matrix-node-stroke: rgba(70, 130, 180, 0.72);
   --matrix-node-hover-stroke: #0284c7;
   --matrix-node-selected-stroke: #2563eb;
   --matrix-node-rim-stroke: rgba(255, 255, 255, 0.55);
@@ -922,21 +922,21 @@ body.body--dark .actions-matrix-container {
   --matrix-axis-label: #cbd5e1;
 
   --matrix-hl-start: rgba(52, 211, 153, 0.16);
-  --matrix-hl-end: rgba(20, 184, 166, 0.03);
+  --matrix-hl-end: rgba(59, 130, 246, 0.03);
   --matrix-hl-label: #34d399;
   --matrix-quad-muted: rgba(30, 41, 59, 0.28);
 
   --matrix-node-glass-start: rgba(56, 189, 248, 0.38);
-  --matrix-node-glass-mid: rgba(45, 212, 191, 0.24);
+  --matrix-node-glass-mid: rgba(107, 163, 214, 0.24);
   --matrix-node-glass-end: rgba(16, 185, 129, 0.3);
   --matrix-node-hover-start: rgba(125, 211, 252, 0.56);
   --matrix-node-hover-mid: rgba(52, 211, 153, 0.38);
-  --matrix-node-hover-end: rgba(20, 184, 166, 0.48);
+  --matrix-node-hover-end: rgba(59, 130, 246, 0.48);
   --matrix-node-selected-start: rgba(96, 165, 250, 0.62);
   --matrix-node-selected-mid: rgba(56, 189, 248, 0.45);
-  --matrix-node-selected-end: rgba(45, 212, 191, 0.54);
+  --matrix-node-selected-end: rgba(107, 163, 214, 0.54);
 
-  --matrix-node-stroke: rgba(94, 234, 212, 0.65);
+  --matrix-node-stroke: rgba(169, 204, 232, 0.65);
   --matrix-node-hover-stroke: #38bdf8;
   --matrix-node-selected-stroke: #60a5fa;
   --matrix-node-rim-stroke: rgba(255, 255, 255, 0.34);
@@ -974,21 +974,21 @@ body.body--dark .actions-matrix-container {
     --matrix-axis-label: #cbd5e1;
 
     --matrix-hl-start: rgba(52, 211, 153, 0.16);
-    --matrix-hl-end: rgba(20, 184, 166, 0.03);
+    --matrix-hl-end: rgba(59, 130, 246, 0.03);
     --matrix-hl-label: #34d399;
     --matrix-quad-muted: rgba(30, 41, 59, 0.28);
 
     --matrix-node-glass-start: rgba(56, 189, 248, 0.38);
-    --matrix-node-glass-mid: rgba(45, 212, 191, 0.24);
+    --matrix-node-glass-mid: rgba(107, 163, 214, 0.24);
     --matrix-node-glass-end: rgba(16, 185, 129, 0.3);
     --matrix-node-hover-start: rgba(125, 211, 252, 0.56);
     --matrix-node-hover-mid: rgba(52, 211, 153, 0.38);
-    --matrix-node-hover-end: rgba(20, 184, 166, 0.48);
+    --matrix-node-hover-end: rgba(59, 130, 246, 0.48);
     --matrix-node-selected-start: rgba(96, 165, 250, 0.62);
     --matrix-node-selected-mid: rgba(56, 189, 248, 0.45);
-    --matrix-node-selected-end: rgba(45, 212, 191, 0.54);
+    --matrix-node-selected-end: rgba(107, 163, 214, 0.54);
 
-    --matrix-node-stroke: rgba(94, 234, 212, 0.65);
+    --matrix-node-stroke: rgba(169, 204, 232, 0.65);
     --matrix-node-hover-stroke: #38bdf8;
     --matrix-node-selected-stroke: #60a5fa;
     --matrix-node-rim-stroke: rgba(255, 255, 255, 0.34);

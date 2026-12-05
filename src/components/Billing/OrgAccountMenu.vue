@@ -333,7 +333,7 @@ export default {
   font-weight: 500;
 
   &:hover {
-    color: var(--le-primary, #0f766e);
+    color: var(--le-primary, #4682b4);
   }
 }
 </style>

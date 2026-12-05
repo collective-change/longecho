@@ -4,13 +4,14 @@
 // 1. Unified Theme Tokens (Light Mode Default)
 :root {
   // Brand & Accent Tokens
-  --le-primary: #0f766e;
-  --le-primary-hover: #0b5e58;
-  --le-primary-rgb: 15, 118, 110;
-  --le-primary-soft: rgba(15, 118, 110, 0.1);
+  --le-brand: #4682b4;
+  --le-primary: #3a6d96;
+  --le-primary-hover: #2b5370;
+  --le-primary-rgb: 58, 109, 150;
+  --le-primary-soft: rgba(70, 130, 180, 0.1);
   --le-secondary: #0f172a;
-  --le-accent: #14b8a6;
-  --le-focus-ring: #0f766e;
+  --le-accent: #4682b4;
+  --le-focus-ring: #4682b4;
 
   // Surface Tokens
   --le-bg-canvas: #f8fafc;
@@ -51,13 +52,13 @@
 // Dark Mode Tokens (Quasar Dark Plugin sets body.body--dark; themeManager sets data-theme="dark")
 :root[data-theme="dark"],
 body.body--dark {
-  --le-primary: #2dd4bf;
-  --le-primary-hover: #5eead4;
-  --le-primary-rgb: 45, 212, 191;
-  --le-primary-soft: rgba(45, 212, 191, 0.16);
+  --le-primary: #7fb2da;
+  --le-primary-hover: #a9cce8;
+  --le-primary-rgb: 107, 163, 214;
+  --le-primary-soft: rgba(107, 163, 214, 0.16);
   --le-secondary: #94a3b8;
-  --le-accent: #14b8a6;
-  --le-focus-ring: #2dd4bf;
+  --le-accent: #3b82f6;
+  --le-focus-ring: #7fb2da;
 
   --le-bg-canvas: #0b1219;
   --le-surface: #111c26;
@@ -270,8 +271,8 @@ body.body--dark {
 
   .bg-blue-1,
   .bg-teal-1 {
-    background-color: rgba(45, 212, 191, 0.14) !important;
-    border: 1px solid rgba(45, 212, 191, 0.26);
+    background-color: rgba(107, 163, 214, 0.14) !important;
+    border: 1px solid rgba(107, 163, 214, 0.26);
   }
 
   .bg-green-1 {
@@ -292,7 +293,7 @@ body.body--dark {
 
   .text-blue-10,
   .text-teal-9 {
-    color: #99f6e4 !important;
+    color: #dbeafe !important;
   }
 
   .text-amber-10,
@@ -392,5 +393,36 @@ body.body--dark {
   .mipa-card-hover:hover,
   .q-btn:not(:disabled):not(.q-btn--flat):not(.q-btn--round):hover {
     transform: none !important;
+  }
+}
+
+// 8. Brand colour ramp
+// ---------------------------------------------------------------------------
+// The product's accent is steel blue (#4682b4). Quasar's utility colour names
+// still appear in markup as `teal-1` .. `teal-9`, chosen when the palette was
+// teal; those names are remapped here onto the steel-blue ramp so one token
+// sheet describes the brand and no template has to carry raw hex values.
+$le-brand-ramp: (
+  "teal-1": #e8f1f8,
+  "teal-2": #c7def0,
+  "teal-3": #a3c6e4,
+  "teal-4": #7fb2da,
+  "teal-5": #5b95c7,
+  "teal-6": #4682b4,
+  "teal-7": #3d739e,
+  "teal-8": #346386,
+  "teal-9": #2b5370,
+  "teal-10": #22425a
+);
+
+@each $name, $value in $le-brand-ramp {
+  .bg-#{$name} {
+    background: $value !important;
+  }
+  .text-#{$name} {
+    color: $value !important;
+  }
+  .border-#{$name} {
+    border-color: $value !important;
   }
 }

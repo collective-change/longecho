@@ -833,11 +833,11 @@ export default {
   transition: border-color 0.16s ease, background-color 0.16s ease;
 
   &:hover:not(:disabled) {
-    border-color: var(--le-primary, #0f766e);
+    border-color: var(--le-primary, #4682b4);
   }
 
   &:focus-visible {
-    outline: 2px solid var(--le-focus-ring, #0f766e);
+    outline: 2px solid var(--le-focus-ring, #4682b4);
     outline-offset: 2px;
   }
 
@@ -848,12 +848,12 @@ export default {
 }
 
 .credit-package-option--selected {
-  border-color: var(--le-primary, #0f766e);
-  background: var(--le-primary-soft, rgba(15, 118, 110, 0.08));
+  border-color: var(--le-primary, #4682b4);
+  background: var(--le-primary-soft, rgba(70, 130, 180, 0.08));
 }
 
 .credit-package-tag {
-  color: var(--le-primary, #0f766e);
+  color: var(--le-primary, #4682b4);
   font-weight: 600;
 }
 
