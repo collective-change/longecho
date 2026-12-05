@@ -42,7 +42,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
       };
     });
 
-    expect(tokens.primary.toLowerCase()).toBe("#0f766e");
+    expect(tokens.primary.toLowerCase()).toBe("#3a6d96");
     expect(tokens.glassBlur).toBe("14px");
     expect(tokens.radiusSm).toBe("8px");
     expect(tokens.radiusLg).toBe("12px");
@@ -84,16 +84,16 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
       "/longecho/longecho-lockup-stacked.svg"
     ]) {
       expect(svgChecks[coastalTealPath].ok).toBe(true);
-      expect(svgChecks[coastalTealPath].text).toContain("#0F766E");
+      expect(svgChecks[coastalTealPath].text).toContain("#4682B4");
       expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#1F6F63");
-      expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#4682B4");
+      expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#0F766E");
       expect(svgChecks[coastalTealPath].text.toUpperCase()).not.toContain("#26A69A");
     }
     for (const waveMarkPath of ["/favicon.svg", "/longecho/longecho-mark.svg"]) {
       const markText = svgChecks[waveMarkPath].text;
       expect(markText).toContain("M114.32 90.21");
       expect(markText).toContain('fill="#F7F8F8"');
-      expect(markText).toContain('stroke="#0F766E"');
+      expect(markText).toContain('stroke="#4682B4"');
     }
     expect(svgChecks["/longecho/longecho-lockup-horizontal.svg"].text).toContain(
       'viewBox="0 0 1339.46 410.92"'
@@ -102,11 +102,11 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     expect(svgChecks["/longecho/longecho-lockup-horizontal-inverted.svg"].text).toContain(
       'fill="#fff"'
     );
-    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain('fill="#0F766E"');
+    expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain('fill="#4682B4"');
     expect(svgChecks["/longecho/longecho-mark-inverted.svg"].text).toContain('stroke="#fff"');
     expect(svgChecks["/longecho/mipa-mark-icon.svg"].text).toContain('cx="256" cy="256" r="150"');
     expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].ok).toBe(true);
-    expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].text).toContain("#2DD4BF");
+    expect(svgChecks["/longecho/longecho-wordmark-dark.svg"].text).toContain("#7FB2DA");
 
     await expect(page.locator("[data-testid='header-brand-lockup-img']")).toBeVisible();
     await expect(page.locator("[data-testid='header-brand-lockup-img']")).toHaveAttribute(
@@ -161,7 +161,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
         color: styles.color
       };
     });
-    expect(darkCheck.primary.toLowerCase()).toBe("#2dd4bf");
+    expect(darkCheck.primary.toLowerCase()).toBe("#7fb2da");
     expect(darkCheck.bg).not.toBe(darkCheck.color);
 
     // Reload and verify persistence
@@ -238,7 +238,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     expect(errorCollector.getErrors()).toEqual([]);
   });
 
-  test("todo600: verifies restored wave box lockup, unified wordmark, and Slate Indigo / Coastal Teal /orgs cards with optical screenshot", async ({
+  test("todo600: verifies restored wave box lockup, unified wordmark, and steel-blue /orgs cards with optical screenshot", async ({
     page
   }) => {
     const errorCollector = attachRuntimeErrorCollector(page);
@@ -282,7 +282,7 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
     // Light card header: no dark filled block, the accent moved to the card's top border.
     expect(visualAudit.headerBgImage).toBe("none");
     expect(visualAudit.headerBackgroundColor).toBe("rgb(255, 255, 255)");
-    expect(visualAudit.cardBorderTopColor).toBe("rgb(15, 118, 110)");
+    expect(visualAudit.cardBorderTopColor).toBe("rgb(70, 130, 180)");
 
     const orgsDomAudit = evaluateDomAuditReport(
       await collectFullScreenDomSnapshot(page, {

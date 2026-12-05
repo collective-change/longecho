@@ -99,10 +99,10 @@ export default {
   border-radius: 50%;
   background: linear-gradient(
     135deg,
-    rgba(var(--le-primary-rgb, 15, 118, 110), 0.12) 0%,
-    rgba(var(--le-primary-rgb, 15, 118, 110), 0.06) 100%
+    rgba(var(--le-primary-rgb, 58, 109, 150), 0.12) 0%,
+    rgba(var(--le-primary-rgb, 58, 109, 150), 0.06) 100%
   );
-  border: 1px solid rgba(var(--le-primary-rgb, 15, 118, 110), 0.18);
+  border: 1px solid rgba(var(--le-primary-rgb, 58, 109, 150), 0.18);
 }
 .max-w-sm {
   max-width: 420px;

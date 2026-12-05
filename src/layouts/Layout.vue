@@ -980,7 +980,7 @@ export default {
 
 .q-btn-dropdown {
   .q-router-link--exact-active {
-    color: var(--le-primary, #0f766e) !important;
+    color: var(--le-primary, #4682b4) !important;
     font-weight: 600;
   }
 }
@@ -993,7 +993,7 @@ export default {
   transition: color 0.16s ease;
 
   &:hover {
-    color: var(--le-primary, #0f766e);
+    color: var(--le-primary, #4682b4);
   }
 }
 .org-name {

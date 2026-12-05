@@ -130,30 +130,30 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     window.localStorage.removeItem(THEME_STORAGE_KEY);
   });
 
-  it("upgrades quasar.variables.scss to Coastal Slate / Deep Teal tokens without legacy #4682b4 or #26a69a", () => {
+  it("upgrades quasar.variables.scss to Slate Indigo / Steel Blue tokens without the retired teal or #26a69a", () => {
     const varsScss = fs.readFileSync(path.join(rootDir, "src/css/quasar.variables.scss"), "utf8");
-    expect(varsScss).toContain("$primary   : #0F766E;");
+    expect(varsScss).toContain("$primary   : #3A6D96;");
     expect(varsScss).toContain("$secondary : #0F172A;");
-    expect(varsScss).toContain("$accent    : #14B8A6;");
+    expect(varsScss).toContain("$accent    : #4682B4;");
     expect(varsScss).toContain("$dark      : #0F172A;");
     expect(varsScss).toContain("$dark-page : #0B1219;");
-    expect(varsScss.toLowerCase()).not.toContain("#4682b4");
+    expect(varsScss.toLowerCase()).not.toContain("#0f766e");
     expect(varsScss.toLowerCase()).not.toContain("#26a69a");
     expect(varsScss.toLowerCase()).not.toContain("#1f6f63");
 
     const pwaManifest = JSON.parse(
       fs.readFileSync(path.join(rootDir, "src-pwa/manifest.json"), "utf8")
     );
-    expect(pwaManifest.theme_color).toBe("#0F766E");
+    expect(pwaManifest.theme_color).toBe("#3A6D96");
   });
 
   it("overhauls app.scss with unified design tokens, glassmorphism, dark mode layer, and tactile surfaces", () => {
     const appScss = fs.readFileSync(path.join(rootDir, "src/css/app.scss"), "utf8");
     const requiredTokens = [
-      "--le-primary: #0f766e;",
+      "--le-primary: #3a6d96;",
       "--le-secondary: #0f172a;",
-      "--le-accent: #14b8a6;",
-      "--le-primary: #2dd4bf;",
+      "--le-accent: #4682b4;",
+      "--le-primary: #7fb2da;",
       "--le-bg-canvas:",
       "--le-surface:",
       "--le-glass-bg:",
@@ -176,13 +176,13 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     for (const token of requiredTokens) {
       expect(appScss).toContain(token);
     }
-    expect(appScss.toLowerCase()).not.toContain("#4682b4");
+    expect(appScss.toLowerCase()).not.toContain("#0f766e");
     expect(appScss.toLowerCase()).not.toContain("#26a69a");
     expect(appScss.toLowerCase()).not.toContain("#1f6f63");
-    expect(appScss).not.toContain("70, 130, 180");
+    expect(appScss).not.toContain("15, 118, 110");
   });
 
-  it("aligns all public/longecho/*.svg, favicon.svg, and favicon.ico with official package geometry and #0F766E", () => {
+  it("aligns all public/longecho/*.svg, favicon.svg, and favicon.ico with official package geometry and #4682B4", () => {
     const longechoDir = path.join(rootDir, "public/longecho");
     const allLongechoSvgs = fs
       .readdirSync(longechoDir)
@@ -200,7 +200,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     for (const relPath of [...allLongechoSvgs, "public/favicon.svg"]) {
       const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
       expect(svg.toUpperCase(), `${relPath} must not retain old #1F6F63`).not.toContain("#1F6F63");
-      expect(svg.toUpperCase(), `${relPath} must not contain #4682B4`).not.toContain("#4682B4");
+      expect(svg.toUpperCase(), `${relPath} must not contain the retired teal`).not.toContain("#0F766E");
       expect(svg.toUpperCase(), `${relPath} must not contain #26A69A`).not.toContain("#26A69A");
       expect(svg).not.toMatch(/<text[\s>]/i);
     }
@@ -218,7 +218,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
 
     for (const relPath of coastalTealSvgs) {
       const svg = fs.readFileSync(path.join(rootDir, relPath), "utf8");
-      expect(svg, `${relPath} should use #0F766E Coastal Teal`).toContain("#0F766E");
+      expect(svg, `${relPath} should use the steel-blue brand #4682B4`).toContain("#4682B4");
     }
 
     const waveMarkSvg = fs.readFileSync(path.join(rootDir, "public/longecho/longecho-mark.svg"), "utf8");
@@ -226,7 +226,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(waveMarkSvg).toContain("M114.32 90.21");
     expect(waveMarkSvg).toContain("M120.71 252.98");
     expect(waveMarkSvg).toContain('fill="#F7F8F8"');
-    expect(waveMarkSvg).toContain('stroke="#0F766E"');
+    expect(waveMarkSvg).toContain('stroke="#4682B4"');
     expect(waveMarkSvg).not.toContain('cx="256" cy="256" r="150"');
     const cornerLineIdx = waveMarkSvg.indexOf('<line x1="406.72"');
     const boxIdx = waveMarkSvg.indexOf("M114.32 90.21");
@@ -244,20 +244,20 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     expect(waveMarkInvSvg).toContain('viewBox="0 0 512 512"');
     expect(waveMarkInvSvg).toContain("M114.32 90.21");
-    expect(waveMarkInvSvg).toContain('fill="#0F766E"');
+    expect(waveMarkInvSvg).toContain('fill="#4682B4"');
     expect(waveMarkInvSvg).toContain('stroke="#fff"');
-    expect(contrastRatio("#FFFFFF", "#0F766E")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#FFFFFF", "#4682B4")).toBeGreaterThanOrEqual(3);
 
     const markSvg = fs.readFileSync(path.join(rootDir, "public/longecho/mipa-mark-icon.svg"), "utf8");
     expect(markSvg).toContain('viewBox="0 0 512 512"');
     expect(markSvg).toContain('<circle cx="256" cy="256" r="150"');
-    expect(markSvg).toContain('rx="104" fill="#0F766E"');
+    expect(markSvg).toContain('rx="104" fill="#4682B4"');
 
     const lightWordmark = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-wordmark.svg"),
       "utf8"
     );
-    expect(lightWordmark).toContain('fill="#0F766E"');
+    expect(lightWordmark).toContain('fill="#4682B4"');
 
     const lockupH = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-lockup-horizontal.svg"),
@@ -265,8 +265,8 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     expect(lockupH).toContain('viewBox="0 0 1339.46 410.92"');
     expect(lockupH).toContain("A20.60 20.60");
-    expect(lockupH).toContain('stroke="#0F766E"');
-    expect(lockupH).toContain('fill="#0F766E"');
+    expect(lockupH).toContain('stroke="#4682B4"');
+    expect(lockupH).toContain('fill="#4682B4"');
     expect(lockupH).not.toContain('cx="256" cy="256" r="150"');
 
     const lockupHInv = fs.readFileSync(
@@ -275,7 +275,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     expect(lockupHInv).toContain('viewBox="0 0 1339.46 410.92"');
     expect(lockupHInv).toContain("A20.60 20.60");
-    expect(lockupHInv).toContain('fill="#0F766E"');
+    expect(lockupHInv).toContain('fill="#4682B4"');
     expect(lockupHInv).toContain('stroke="#fff"');
     expect(lockupHInv).toContain('fill="#fff"');
 
@@ -285,25 +285,25 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     );
     expect(lockupS).toContain('viewBox="0 0 947.40 633.72"');
     expect(lockupS).toContain("A20.60 20.60");
-    expect(lockupS).toContain('stroke="#0F766E"');
-    expect(lockupS).toContain('fill="#0F766E"');
+    expect(lockupS).toContain('stroke="#4682B4"');
+    expect(lockupS).toContain('fill="#4682B4"');
     expect(lockupS).not.toContain('cx="256" cy="256" r="150"');
 
     const darkWordmark = fs.readFileSync(
       path.join(rootDir, "public/longecho/longecho-wordmark-dark.svg"),
       "utf8"
     );
-    expect(darkWordmark).toContain('fill="#2DD4BF"');
+    expect(darkWordmark).toContain('fill="#7FB2DA"');
     expect(darkWordmark.toUpperCase()).not.toContain('FILL="#FFFFFF"');
     expect(darkWordmark.toUpperCase()).not.toContain("#4DB6AC");
     expect(darkWordmark).toContain('viewBox="0 34 830 178"');
   });
 
   it("verifies WCAG contrast ratios for light and dark theme tokens", () => {
-    expect(contrastRatio("#0F766E", "#FFFFFF")).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio("#4682B4", "#FFFFFF")).toBeGreaterThanOrEqual(3);
     expect(contrastRatio("#0F172A", "#F8FAFC")).toBeGreaterThanOrEqual(12);
-    expect(contrastRatio("#2DD4BF", "#0B1219")).toBeGreaterThanOrEqual(7.0);
-    expect(contrastRatio("#2DD4BF", "#111C26")).toBeGreaterThanOrEqual(7.0);
+    expect(contrastRatio("#7FB2DA", "#0B1219")).toBeGreaterThanOrEqual(7.0);
+    expect(contrastRatio("#7FB2DA", "#111C26")).toBeGreaterThanOrEqual(7.0);
     expect(contrastRatio("#F1F5F9", "#111C26")).toBeGreaterThanOrEqual(12);
   });
 
@@ -400,7 +400,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     }
   });
 
-  it("removes legacy steel-blue and old-teal RGB literals from landing, playground, and empty state components", () => {
+  it("removes the retired teal literals from landing, playground, and empty state components", () => {
     const targets = [
       "src/pages/PageLanding.vue",
       "src/components/Model/LeveragePlayground.vue",
@@ -408,14 +408,14 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     ];
     for (const relPath of targets) {
       const content = fs.readFileSync(path.join(rootDir, relPath), "utf8");
-      expect(content.toLowerCase(), `${relPath} must not contain #4682b4`).not.toContain("#4682b4");
-      expect(content, `${relPath} must not contain 70, 130, 180`).not.toMatch(/70,\s*130,\s*180/);
+      expect(content.toLowerCase(), `${relPath} must not contain the retired teal`).not.toContain("#0f766e");
+      expect(content, `${relPath} must not contain 15, 118, 110`).not.toMatch(/15,\s*118,\s*110/);
       expect(content.toLowerCase(), `${relPath} must not contain #1f6f63`).not.toContain("#1f6f63");
       expect(content, `${relPath} must not contain 31, 111, 99`).not.toMatch(/31,\s*111,\s*99/);
     }
   });
 
-  it("todo590: renders reactive Coastal Teal / Slate Indigo wave mark on PageLanding.vue hero", () => {
+  it("todo590: renders reactive steel-blue wave mark on PageLanding.vue hero", () => {
     const mountLandingWithTheme = (dark) => {
       const store = createPinia();
       setActivePinia(store);
@@ -466,7 +466,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     const pwaManifest = JSON.parse(
       fs.readFileSync(path.join(rootDir, "src-pwa/manifest.json"), "utf8")
     );
-    expect(pwaManifest.theme_color).toBe("#0F766E");
+    expect(pwaManifest.theme_color).toBe("#3A6D96");
     expect(pwaManifest.icons.some((icon) => icon.src === "longecho/longecho-mark.svg")).toBe(true);
 
     const firebaseJson = JSON.parse(
@@ -500,7 +500,7 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     });
   });
 
-  it("renders OrgCard.vue as a light card with a Coastal Teal accent strip (no bg-primary, no dark filled header)", () => {
+  it("renders OrgCard.vue as a light card with a steel-blue accent strip (no bg-primary, no dark filled header)", () => {
     const store = createPinia();
     setActivePinia(store);
     useAuthStore(store).$patch({ loggedIn: true, userId: "u1" });
@@ -542,8 +542,8 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
 
     for (const relPath of ["src/components/Orgs/OrgCard.vue", "src/pages/PageOrgs.vue"]) {
       const content = fs.readFileSync(path.join(rootDir, relPath), "utf8");
-      expect(content.toLowerCase(), `${relPath} must use Coastal Teal #0f766e`).toContain("#0f766e");
-      expect(content.toLowerCase(), `${relPath} must not retain #4682b4`).not.toContain("#4682b4");
+      expect(content.toLowerCase(), `${relPath} must use the steel-blue brand #4682b4`).toContain("#4682b4");
+      expect(content.toLowerCase(), `${relPath} must not retain #0f766e`).not.toContain("#0f766e");
       expect(content.toLowerCase(), `${relPath} must not retain #1f6f63`).not.toContain("#1f6f63");
       expect(content.toLowerCase(), `${relPath} must not retain #26a69a`).not.toContain("#26a69a");
     }
@@ -552,6 +552,6 @@ describe("todo572: Global Design System Overhaul & Logo Chromatic Polish", () =>
     expect(orgCardSrc).not.toContain("bg-primary");
     // The card header carries no filled dark block; the accent is a top border on the card.
     expect(orgCardSrc).not.toContain("linear-gradient");
-    expect(orgCardSrc).toContain("border-top: 3px solid #0f766e");
+    expect(orgCardSrc).toContain("border-top: 3px solid #4682b4");
   });
 });

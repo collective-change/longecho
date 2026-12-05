@@ -51,6 +51,6 @@ export default {
 }
 
 .no-orgs-icon {
-  color: var(--le-primary, #0f766e);
+  color: var(--le-primary, #4682b4);
 }
 </style>

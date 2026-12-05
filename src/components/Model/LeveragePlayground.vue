@@ -509,10 +509,10 @@ export default {
   --pg-bg: rgba(255, 255, 255, 0.94);
   --pg-glass-bg: rgba(255, 255, 255, 0.84);
   --pg-surface-soft: #f7f5f0;
-  --pg-border: rgba(15, 118, 110, 0.14);
+  --pg-border: rgba(70, 130, 180, 0.14);
   --pg-border-subtle: rgba(148, 163, 184, 0.28);
-  --pg-teal: #0f766e;
-  --pg-teal-deep: #0b5e58;
+  --pg-teal: #4682b4;
+  --pg-teal-deep: #3a6d96;
   --pg-teal-soft: #e6f4f1;
   --pg-winner-bg: linear-gradient(180deg, rgba(231, 243, 240, 0.72) 0%, rgba(255, 255, 255, 0.96) 100%);
   --pg-ink: #1e293b;
@@ -537,7 +537,7 @@ export default {
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   box-shadow: none;
-  border-color: rgba(15, 118, 110, 0.12);
+  border-color: rgba(70, 130, 180, 0.12);
 }
 
 .leverage-playground.is-dark,
@@ -545,12 +545,12 @@ body.body--dark .leverage-playground {
   --pg-bg: rgba(18, 25, 27, 0.92);
   --pg-glass-bg: rgba(20, 29, 31, 0.84);
   --pg-surface-soft: rgba(30, 41, 44, 0.85);
-  --pg-border: rgba(45, 212, 191, 0.24);
+  --pg-border: rgba(107, 163, 214, 0.24);
   --pg-border-subtle: rgba(148, 163, 184, 0.22);
-  --pg-teal: #2dd4bf;
-  --pg-teal-deep: #14b8a6;
-  --pg-teal-soft: rgba(15, 118, 110, 0.28);
-  --pg-winner-bg: linear-gradient(180deg, rgba(15, 118, 110, 0.24) 0%, rgba(20, 29, 31, 0.94) 100%);
+  --pg-teal: #7fb2da;
+  --pg-teal-deep: #3b82f6;
+  --pg-teal-soft: rgba(70, 130, 180, 0.28);
+  --pg-winner-bg: linear-gradient(180deg, rgba(70, 130, 180, 0.24) 0%, rgba(20, 29, 31, 0.94) 100%);
   --pg-ink: #f1f5f9;
   --pg-ink-muted: #94a3b8;
   --pg-negative: #f87171;
@@ -675,7 +675,7 @@ body.body--dark .leverage-playground .scenario-pill--active {
 .option-card-winner {
   border-color: var(--pg-teal);
   background: var(--pg-winner-bg);
-  box-shadow: 0 8px 22px rgba(15, 118, 110, 0.1);
+  box-shadow: 0 8px 22px rgba(70, 130, 180, 0.1);
 }
 
 .option-card-negative {
