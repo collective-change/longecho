@@ -263,22 +263,26 @@ test.describe("todo572: Global Design System, Chromatic SVGs & Dark/Light Theme 
       const favicon = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
       const lockupImg = document.querySelector("[data-testid='header-brand-lockup-img']");
       const headerEl = document.querySelector("[data-testid='org-card-header']");
+      const cardEl = document.querySelector("[data-testid='org-card']");
       const headerStyle = headerEl ? window.getComputedStyle(headerEl) : null;
+      const cardStyle = cardEl ? window.getComputedStyle(cardEl) : null;
       return {
         faviconHref: favicon ? favicon.getAttribute("href") : null,
         lockupNaturalWidth: lockupImg ? lockupImg.naturalWidth : 0,
         hasBgPrimary: headerEl ? headerEl.classList.contains("bg-primary") : true,
         headerBgImage: headerStyle ? headerStyle.backgroundImage : "",
-        headerBorderBottomColor: headerStyle ? headerStyle.borderBottomColor : ""
+        headerBackgroundColor: headerStyle ? headerStyle.backgroundColor : "",
+        cardBorderTopColor: cardStyle ? cardStyle.borderTopColor : ""
       };
     });
 
     expect(visualAudit.faviconHref).toBe("/longecho/longecho-mark.svg");
     expect(visualAudit.lockupNaturalWidth).toBeGreaterThan(0);
     expect(visualAudit.hasBgPrimary).toBe(false);
-    expect(visualAudit.headerBgImage).toContain("rgb(15, 23, 42)");
-    expect(visualAudit.headerBgImage).toContain("rgb(30, 41, 59)");
-    expect(visualAudit.headerBorderBottomColor).toBe("rgb(15, 118, 110)");
+    // Light card header: no dark filled block, the accent moved to the card's top border.
+    expect(visualAudit.headerBgImage).toBe("none");
+    expect(visualAudit.headerBackgroundColor).toBe("rgb(255, 255, 255)");
+    expect(visualAudit.cardBorderTopColor).toBe("rgb(15, 118, 110)");
 
     const orgsDomAudit = evaluateDomAuditReport(
       await collectFullScreenDomSnapshot(page, {
